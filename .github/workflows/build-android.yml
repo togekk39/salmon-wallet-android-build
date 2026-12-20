@@ -71,7 +71,9 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            21
           verify-signature: true
           cache-jdk: false
       - run: scripts/sdk.sh build
@@ -90,6 +92,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-test-${{ env.CHANNEL }}-${{ env.PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/upgrade/upgrade.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
   inspect:
     needs: compile
     runs-on: ubuntu-24.04
@@ -120,7 +129,15 @@ jobs:
           path: work/verification.json
           if-no-files-found: error
           retention-days: 14
-      - name: Offline launch on an isolated, disposable emulator
+      - name: Stop stable builds with unresolved endpoint warnings before requesting a signature
+        if: env.CHANNEL == 'stable'
+        run: jq -e '.apk.warnings == []' work/verification.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-test-${{ env.CHANNEL }}-${{ env.PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/upgrade
+          digest-mismatch: error
+      - name: Offline launch and upgrade on an isolated, disposable emulator
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: scripts/emulator-smoke.sh work/input/unsigned.apk
+        run: scripts/emulator-smoke.sh work/input/unsigned.apk work/upgrade/upgrade.apk

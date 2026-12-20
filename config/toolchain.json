@@ -3,6 +3,7 @@
   "pnpm": "10.34.5",
   "pnpmSha512": "pO4F8vc2WCVb1qiYWcBlpFwopX2u+uLIk6Fo7itzFow3uR6D5X6mdlStA/AwMXRkMOi84442LgQmBfuKvIAZLg==",
   "java": "21",
+  "reactNativeJava": "17",
   "expo": "58.0.23",
   "react-native": "0.88.1",
   "minSdk": "24",

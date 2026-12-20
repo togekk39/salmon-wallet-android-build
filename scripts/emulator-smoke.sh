@@ -5,7 +5,9 @@ set -euo pipefail
 umask 077
 
 fail() { echo "Emulator smoke failed: $1" >&2; exit 1; }
-[[ $# == 1 && -f $1 && ! -L $1 ]] || fail 'expected one unsigned APK'
+[[ $# == 2 && -f $1 && ! -L $1 && -f $2 && ! -L $2 ]] || fail 'expected candidate and upgrade APK'
+[[ ${CODE:?} =~ ^[1-9][0-9]{0,9}$ ]] || fail 'expected code'
+next=$((CODE + 1))
 [[ ${GITHUB_ACTIONS:-} == true && ${SMOKE_RUNNER:-} == github-hosted &&
    ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 ]] || fail 'requires a fresh hosted Linux x64 job'
 for var in GH_TOKEN GITHUB_TOKEN ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_KEYSTORE_PASSWORD; do
@@ -20,6 +22,7 @@ private=$(mktemp -d "${RUNNER_TEMP:?}/smoke.XXXXXXXX")
 export ANDROID_USER_HOME="$private/user" ANDROID_AVD_HOME="$private/avd"
 mkdir "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 sdk=${ANDROID_HOME:?}
+export PATH="$sdk/platform-tools:$PATH"
 adb="$sdk/platform-tools/adb"
 tools="$sdk/build-tools/37.0.0"
 image='system-images;android-36;default;x86_64'
@@ -37,16 +40,10 @@ trap 'exit 1' INT TERM
 echo 'Preparing isolated Android 36 emulator'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' emulator "$image"
 "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "$image" <<<no
-# Keep every app-controlled string off the Actions command stream.
+# The candidate was verified by candidate.py in this same job.
+python3 -I scripts/verify-apk.py candidate "$2" "$pkg" "${VERSION:?}" "$next" >/dev/null
 cp -- "$1" "$private/input.apk"
-"$tools/aapt" dump badging "$private/input.apk" > "$private/badging" 2>&1
-grep -Fq "package: name='$pkg'" "$private/badging" || fail 'wrong package'
-grep -Eq "^native-code: .*'x86_64'" "$private/badging" || fail 'missing x86_64 ABI'
-if grep -q '^application-debuggable' "$private/badging"; then fail 'debuggable package'; fi
-if "$tools/apksigner" verify "$private/input.apk" > "$private/verify" 2>&1; then
-  fail 'input is already signed'
-fi
-grep -Fq 'ERROR: Missing META-INF/MANIFEST.MF' "$private/verify" || fail 'unexpected APK signature state'
+cp -- "$2" "$private/higher.apk"
 
 # This throwaway identity exists solely for Android's local install requirement.
 export SMOKE_PASS
@@ -54,9 +51,18 @@ SMOKE_PASS=$(openssl rand -hex 32)
 keytool -genkeypair -alias smoke -keystore "$private/test.p12" -storetype PKCS12 \
   -keyalg RSA -keysize 3072 -validity 1 -dname 'CN=Ephemeral smoke test only' \
   -storepass:env SMOKE_PASS -keypass:env SMOKE_PASS >/dev/null 2>&1 || fail 'temporary key generation'
-"$tools/apksigner" sign --ks "$private/test.p12" --ks-pass env:SMOKE_PASS --key-pass env:SMOKE_PASS \
-  --v4-signing-enabled false --out "$private/test.apk" "$private/input.apk" >/dev/null 2>&1 ||
-  fail 'temporary signing'
+sign_for_test() {
+  local src=$1 target=$2
+  "$tools/apksigner" sign --ks "$private/test.p12" --ks-pass env:SMOKE_PASS --key-pass env:SMOKE_PASS \
+    --v4-signing-enabled false --out "$target.apk" "$src" >/dev/null 2>&1 || fail 'temporary signing'
+  "$tools/apksigner" verify --verbose --print-certs "$target.apk" > "$target.verify" 2>&1 || fail 'test signature'
+  grep -Fxq 'Number of signers: 1' "$target.verify" || fail 'unexpected signer count'
+  sed -nE 's/^V3.0 Signer: certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "$target.verify" > "$target.cert"
+  [[ $(wc -c < "$target.cert") == 65 ]] || fail 'temporary certificate fingerprint'
+}
+sign_for_test "$private/input.apk" "$private/test"
+sign_for_test "$private/higher.apk" "$private/upgrade"
+cmp -s "$private/test.cert" "$private/upgrade.cert" || fail 'different test identities'
 unset SMOKE_PASS
 rm -f -- "$private/test.p12"
 
@@ -124,3 +130,8 @@ for launch in first restart; do
   if device shell pidof "$pkg" >/dev/null; then fail 'process survived force-stop'; fi
 done
 echo 'PASS emulator offline install, onboarding and cold restart (temporary signature)'
+offline
+python3 -I scripts/upgrade-smoke.py "$private/upgrade.apk" "$next"
+offline
+device logcat -b events -d -s am_crash:I am_anr:I > "$private/events" || fail 'crash events unavailable'
+if grep -Fq "$pkg" "$private/events"; then fail 'crash or ANR'; fi

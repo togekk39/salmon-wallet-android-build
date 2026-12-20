@@ -53,13 +53,13 @@ class Gates(unittest.TestCase):
             tools = {k: v for k, v in p.TOOLS.items() if k != "pnpmSha512"}
             apk, manifest, sums = (p.INPUT / s for s in ("unsigned.apk", "tools.json", "SHA256SUMS.txt"))
             apk.write_bytes(b"test")
-            manifest.write_text(json.dumps(dict(tools, javac="21.0.13")))
+            manifest.write_text(json.dumps(dict(tools, javac="21.0.13", rnJavac="17.0.21.1")))
             sums.write_text(p.checksums([apk, manifest]))
             self.assertEqual(p.read_tools()["javac"], "21.0.13")
             apk.write_bytes(b"tampered")
             with self.assertRaises(ValueError):
                 p.read_tools()
-            manifest.write_text(json.dumps(dict(tools, javac="21.0.13", extra="unapproved")))
+            manifest.write_text(json.dumps(dict(tools, javac="21.0.13", rnJavac="17.0.21.1", extra="unapproved")))
             sums.write_text(p.checksums([apk, manifest]))
             with self.assertRaises(ValueError):
                 p.read_tools()

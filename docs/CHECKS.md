@@ -15,6 +15,12 @@
 
 腳本會繼續跑完其餘檢查，只要有一項失敗就傳回非零狀態。公開日誌只列出檢查名稱與結果，避免測試失敗時把資料樣本帶進日誌。詳細紀錄在忽略的 `work/checks.*` 目錄，僅供本機檢查，不要上傳。若結果不一致，先確認 SHA、工具版本及鎖檔相符，再查私人日誌內的隨機測試順序編號，保留原始失敗紀錄。
 
+## 首次驗證結果
+
+[配方 135b690](https://github.com/togekk39/salmon-wallet-android-build/commit/135b690edeb8af307feff254aaf6f92896932680) 在 [GitHub Actions 的 quality 工作](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50692130604/job/156421590438) 上完成全部 21 項檢查。mobile、shared、ui 的型別檢查、lint、單元測試及覆蓋率門檻均通過，執行後的追蹤檔案沒有變動。這個結果只涵蓋上游原始碼，不代表同一次執行的其他工作、APK 或簽署流程也通過。
+
+本機另跑至安全性測試，170 項檢查工具測試及 13 項 shared 安全性測試均通過。原生指紋與上游 1.5.0 基準 `83f5a328ab5ac69ce8528e59741e8b82ecf252cf` 一致。後端契約涵蓋 23 條路由，46 個錯誤碼均有分類。確認上述 Actions 工作完成後，停止本機重複的型別檢查，其餘套件結果以該次 Actions 紀錄為準。
+
 ## 首次鎖檔稽核
 
 本機檢查 [22c5a0b9](https://github.com/Salmon-HQ/salmon-wallet-frontend/commit/22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1) 時，Node 24.21.0、pnpm 10.34.5 的 `pnpm check:audit` 通過上游 high 門檻。`pnpm audit --json` 回傳 1，列出 0 個 high、0 個 critical 及 9 筆 moderate，涉及下列 5 項不同的通報。

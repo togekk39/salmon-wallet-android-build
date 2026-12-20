@@ -1,0 +1,8 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -93,4 +93,4 @@
+         minSdkVersion rootProject.ext.minSdkVersion
+         targetSdkVersion rootProject.ext.targetSdkVersion
+-        versionCode @CODE@
++        versionCode @NEXT@
+         versionName "@VERSION@"

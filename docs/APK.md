@@ -35,3 +35,32 @@ scripts/sign-apk.sh "$unsigned" "$signed" "$package" "$version" "$code" "$pin"
 ```
 
 測試用 `python3 tests/test_apk.py -v`。需安裝 `platforms;android-37.0` 才能執行 SDK 整合測試。測試在暫存目錄以 aapt2、javac、d8 和 SDK 的 ARM64 範例程式庫建一個非錢包測試 APK，使用隨機密碼和一次性測試金鑰，結束後清除。測試不需 Secrets，不能證明錢包已經建好、可安裝或可覆蓋更新。仍須在測試裝置驗證啟動、資料保留、MWA、Seed Vault 及離線狀態。
+
+## 首次 Hermes 匯出的端點檢查
+
+針對 [初次查核基準](VALIDATION.md) 的 Android Expo 匯出執行同一個掃描函式，結果為**阻擋正式簽署**。掃描對象為獨立匯出的 `index-10bcaac1f41deba129716a4857a4355d.hbc`，共 13,973,619 位元組，該 JS 檔 SHA-256 為 `b7373b9efee6ea14e4e4893fe7664c59d4c170ecde21eeff035f8325fb1fef6b`。此雜湊不可用於驗證 APK。
+
+- 已找到預期的正式 API、靜態服務及 Solana 主網備援網址。
+- 同時找到上游 staging API、`https://api.devnet.solana.com`、mempool.space 和 blockstream.info 的測試網網址及 `http://localhost:8081`。未找到 `https://u.expo.dev`。
+- 掃描結果另含 `debug`。Hermes 的相鄰字串可能產生誤報。字串存在無法證實實際有連線，也無法證明只使用正式端點。請保留阻擋，審閱合約、分支及實機流量。
+
+以本機 Expo Android 匯出目錄 `work/js-export` 重查時，可在 recipe 根目錄執行以下指令。記憶體中的 ZIP 只傳遞單一 bundle 給掃描函式，完整 APK 仍需另驗。
+
+```bash
+python3 -I - <<'PY'
+import hashlib, io, json, runpy, zipfile
+from pathlib import Path
+root = Path("work/js-export")
+bundle = json.loads((root / "metadata.json").read_text())["fileMetadata"]["android"]["bundle"]
+path = (root / bundle).resolve()
+assert path.is_relative_to(root.resolve())
+data = path.read_bytes()
+print(len(data), hashlib.sha256(data).hexdigest())
+policy = runpy.run_path("scripts/verify-apk.py")
+warnings = set()
+with zipfile.ZipFile(io.BytesIO(), "w") as z:
+    z.writestr(policy["BUNDLE"], data)
+    policy["scan"](z, z.getinfo(policy["BUNDLE"]), warnings)
+print(sorted(warnings))
+PY
+```

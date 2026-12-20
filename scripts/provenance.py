@@ -93,7 +93,9 @@ def read_tools():
             and checksums(files[:2]) == files[2].read_text(), "Bad build checksums")
     tools = json.loads(files[1].read_text())
     expected = {k: v for k, v in TOOLS.items() if k != "pnpmSha512"}
-    require(re.fullmatch(r"21(?:\.\d+){0,3}", tools["javac"]) and tools == dict(expected, javac=tools["javac"]),
+    require(re.fullmatch(r"21(?:\.\d+){0,3}", tools["javac"])
+            and re.fullmatch(r"17(?:\.\d+){0,3}", tools["rnJavac"])
+            and tools == dict(expected, javac=tools["javac"], rnJavac=tools["rnJavac"]),
             "Unexpected tools")
     return tools
 
@@ -138,7 +140,8 @@ def seal(env, stable):
     require(info["abi"] == apk["abi"] and info["permissions"] == apk["permissions"], "Signed APK mismatch")
     info.update(apk_sha256=apk["sha256"], certificateSha256=apk["certificateSha256"],
                 tests={"upstream": "passed", "emulator": "passed", "signed_apk": "passed",
-                       "scope": "Offline cold launch and relaunch on disposable AVD; no real funds or hardware"})
+                       "scope": "Offline cold launch, test wallet and same-key upgrade on a disposable AVD. "
+                                "No real funds, persistent signing credentials or hardware in the emulator test."})
     (OUTPUT / "build-info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     sums = checksums(sorted(OUTPUT.iterdir()))
     (OUTPUT / "SHA256SUMS.txt").write_text(sums)

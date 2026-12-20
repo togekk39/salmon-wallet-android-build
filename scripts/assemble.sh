@@ -11,16 +11,35 @@ grep -Fxq "distributionUrl=https\\://services.gradle.org/distributions/gradle-$(
 grep -Fq "applicationId '$pkg'" app/build.gradle
 grep -Fq 'signingConfig null' app/build.gradle
 grep -Fq 'android:name="expo.modules.updates.ENABLED" android:value="false"' app/src/main/AndroidManifest.xml
+rn_java=$("${JAVA_HOME_17_X64:?Install JDK 17 for React Native}/bin/javac" -version | awk '{print $2}')
+[[ $rn_java == "$(jq -r .reactNativeJava "$tools")".* ]]
 java_version=$(javac -version | awk '{print $2}')
 [[ $java_version == "$(jq -r .java "$tools")".* ]]
 # Same heap as the upstream Android post-install hook. Keep all four template ABIs.
-gradle=(./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g')
+gradle=(./gradlew --no-daemon --max-workers=2
+  -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64
+  -Porg.gradle.java.installations.auto-download=false
+  '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g')
 "${gradle[@]}" :app:assembleRelease --dry-run
 "${gradle[@]}" :app:assembleRelease
 mapfile -t apks < <(find app/build/outputs/apk -type f -name '*-release-unsigned.apk')
 [[ ${#apks[@]} == 1 ]]
 mkdir -p "$out"
-"$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/zipalign" -P 16 -f 4 "${apks[0]}" "$out/unsigned.apk"
+align="$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/zipalign"
+"$align" -P 16 -f 4 "${apks[0]}" "$out/unsigned.apk"
 python3 "$root/scripts/verify-apk.py" candidate "$out/unsigned.apk" "$pkg" "$1" "$2"
-jq --arg javac "$java_version" '. + {javac:$javac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
+jq --arg javac "$java_version" --arg rnJavac "$rn_java" '. + {javac:$javac,rnJavac:$rnJavac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
 (cd "$out" && sha256sum unsigned.apk tools.json > SHA256SUMS.txt)
+
+# The second version is solely for an isolated adb install -r test. It never
+# enters the candidate archive or the signing workflow.
+next=$(($2 + 1))
+cd ../../..
+sed -e "s/@CODE@/$2/" -e "s/@NEXT@/$next/" -e "s/@VERSION@/$1/" "$root/tests/upgrade.patch" |
+  git apply --directory=apps/mobile/android --whitespace=error -
+cd apps/mobile/android
+"${gradle[@]}" :app:assembleRelease
+mkdir -p "$root/work/upgrade"
+"$align" -P 16 -f 4 "${apks[0]}" "$root/work/upgrade/upgrade.apk"
+python3 "$root/scripts/verify-apk.py" candidate "$root/work/upgrade/upgrade.apk" "$pkg" "$1" "$next"
+(cd "$out" && sha256sum --check --strict SHA256SUMS.txt)
