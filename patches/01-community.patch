@@ -1,0 +1,30 @@
+diff --git a/apps/mobile/app.json b/apps/mobile/app.json
+index b7cbec4..9c6c7a3 100644
+--- a/apps/mobile/app.json
++++ b/apps/mobile/app.json
+@@ -2,5 +2,4 @@
+   "expo": {
+-    "name": "Salmon Wallet",
++    "name": "Salmon Wallet (Unofficial Community Build)",
+     "slug": "salmon-wallet",
+-    "owner": "salmon-wallet",
+     "version": "1.5.0",
+@@ -28,3 +27,4 @@
+     "android": {
+-      "package": "io.salmonwallet.app",
++      "package": "io.github.togekk39.salmonwallet",
++      "versionCode": 1,
+       "allowBackup": false,
+@@ -97,6 +97,3 @@
+     "extra": {
+-      "router": {},
+-      "eas": {
+-        "projectId": "4f3b188a-9144-4b0c-ae3d-9df7badd881d"
+-      }
++      "router": {}
+     },
+@@ -106,3 +103,3 @@
+     "updates": {
+-      "url": "https://u.expo.dev/4f3b188a-9144-4b0c-ae3d-9df7badd881d"
++      "enabled": false
+     }

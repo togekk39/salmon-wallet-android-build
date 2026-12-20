@@ -1,0 +1,124 @@
+name: Android candidate
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      code:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+    outputs:
+      digest:
+        value: ${{ jobs.inspect.outputs.digest }}
+      artifact_id:
+        value: ${{ jobs.compile.outputs.artifact_id }}
+permissions:
+  contents: read
+concurrency:
+  group: candidate-${{ github.event.pull_request.number || github.run_id }}-${{ inputs.channel || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CI: 'true'
+  PIN: ${{ inputs.sha || '22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1' }}
+  VERSION: ${{ inputs.version || '1.5.0' }}
+  CODE: ${{ inputs.code || '1' }}
+  CHANNEL: ${{ inputs.channel || 'pr' }}
+jobs:
+  recipe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - run: scripts/lint-ci.sh
+      - run: python3 -m unittest discover -s tests -v
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: scripts/check-upstream.sh work/upstream
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh build
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: scripts/build-android.sh "$PIN" "$VERSION" "$CODE"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ env.CHANNEL }}-${{ env.PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/output/unsigned.apk
+            work/output/tools.json
+            work/output/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  inspect:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.apk.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ env.CHANNEL }}-${{ env.PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/input
+          digest-mismatch: error
+      - id: apk
+        run: |
+          python3 scripts/verify-apk.py candidate work/input/unsigned.apk io.github.togekk39.salmonwallet "$VERSION" "$CODE" > work/verification.json
+          cat work/verification.json
+          echo "digest=$(jq -er .sha256 work/verification.json)" >> "$GITHUB_OUTPUT"
+          cat work/verification.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Offline launch on an isolated, disposable emulator
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/input/unsigned.apk

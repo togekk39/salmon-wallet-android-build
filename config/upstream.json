@@ -1,0 +1,18 @@
+{
+  "repository": "Salmon-HQ/salmon-wallet-frontend",
+  "development": {
+    "ref": "refs/heads/staging",
+    "baseline": "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1"
+  },
+  "stable": null,
+  "applicationId": "io.github.togekk39.salmonwallet",
+  "certificateSha256": null,
+  "public_config": {
+    "NODE_ENV": "production",
+    "EXPO_PUBLIC_SALMON_ENV": "production",
+    "EXPO_PUBLIC_POWERUPS": "on",
+    "EXPO_PUBLIC_API_URL": "https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod",
+    "EXPO_PUBLIC_STATIC_API_URL": "https://d1fh2pwo7kzely.cloudfront.net",
+    "EXPO_PUBLIC_ANALYTICS_URL": "https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod"
+  }
+}
