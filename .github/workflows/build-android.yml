@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: candidate-${{ github.event.pull_request.number || github.run_id }}-${{ inputs.channel || 'pr' }}
+  group: android-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ inputs.channel || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CI: 'true'
@@ -113,11 +113,13 @@ jobs:
           path: work/input
           digest-mismatch: error
       - id: apk
-        run: |
-          python3 scripts/verify-apk.py candidate work/input/unsigned.apk io.github.togekk39.salmonwallet "$VERSION" "$CODE" > work/verification.json
-          cat work/verification.json
-          echo "digest=$(jq -er .sha256 work/verification.json)" >> "$GITHUB_OUTPUT"
-          cat work/verification.json >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/candidate.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inspection-${{ env.CHANNEL }}-${{ env.PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/verification.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Offline launch on an isolated, disposable emulator
         env:
           SMOKE_RUNNER: ${{ runner.environment }}

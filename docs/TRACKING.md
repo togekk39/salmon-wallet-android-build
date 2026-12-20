@@ -35,5 +35,6 @@ python3 -m unittest discover -s tests -p 'test_resolve.py' -v
 | `sha` | 官方倉庫的完整 40 字元小寫 commit SHA |
 | `ref` | 優先使用對應的 `refs/tags/mobile/vX.Y.Z`。如有其他可靠的官方版本對應，可填入與 `sha` 完全相同的值，此時另檢查該提交可從上游 `main` 追溯。只存在於 fork 的物件不接受 |
 | `evidence` | 指向上游 GitHub 倉庫、`docs.salmonwallet.io` 或 `www.salmonwallet.io` 的 HTTPS 連結。腳本限制來源，審查者須親自核對內容能證明該行動版出自指定提交 |
+| `reviewed` | 完成來源、相容性、風險及發布審查後，才可在核准 PR 設為布林值 `true`。每次簽署另需受保護 Environment 的獨立審核。 |
 
 證據僅以人工審查確認。不可只因出現標籤、版本號相同或 `main` 前進就放行。另依[簽署手冊](SIGNING.md)設定憑證及保護機制。已發布的同一組來源與建置提交會略過，即使指定強制重建也不會再發布。

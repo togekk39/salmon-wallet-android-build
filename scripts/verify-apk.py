@@ -49,11 +49,11 @@ def require(ok, reason):
 def sdk(tool, *args, expect=0):
     folder = "cmdline-tools/latest/bin" if tool == "apkanalyzer" else "build-tools/37.0.0"
     command = Path(os.environ["ANDROID_HOME"]) / folder / tool
-    result = subprocess.run([command, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    result = subprocess.run([command, *args], capture_output=True,
                             text=True, errors="replace", timeout=120, check=False)
     # Avoid printing arbitrary APK strings or Actions workflow commands.
     require(result.returncode == expect, f"{tool} validation failed")
-    return result.stdout
+    return result.stdout if expect == 0 else result.stdout + result.stderr
 
 
 def check_manifest(apk, name, code):
@@ -165,8 +165,10 @@ def verify(args):
     sdk("zipalign", "-c", "-P", "16", "4", apk)
     report = sdk("apksigner", "verify", "--verbose", "--print-certs", apk, expect=0 if signed else 1)
     if signed:
-        certs = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$", report, re.M)
-        require(certs == [args.pin] and "Number of signers: 1" in report, "wrong signing certificate")
+        # Build Tools 37 labels a single v3 signer as "V3.0 Signer:".
+        certs = [line for line in report.splitlines() if "certificate SHA-256 digest:" in line]
+        require(certs == [f"V3.0 Signer: certificate SHA-256 digest: {args.pin}"]
+                and "Number of signers: 1" in report.splitlines(), "wrong signing certificate")
         for scheme in ("v2", "v3"):
             require(f"Verified using {scheme} scheme (APK Signature Scheme {scheme}): true" in report,
                     f"missing {scheme} signature")
