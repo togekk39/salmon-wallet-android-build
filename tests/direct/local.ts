@@ -280,6 +280,8 @@ import {
   getSyncNativeInstruction,
   getTokenSize,
   getMintSize,
+  getInitializeTokenMetadataInstruction,
+  getSetAuthorityInstruction,
   getPreInitializeInstructionsForMintExtensions,
   getPauseInstruction,
   getInitializeTransferHookInstruction,
@@ -687,6 +689,109 @@ assert.equal(
 );
 console.log('PASS independent wrapped SOL balance, checked SPL transfer, native balance unchanged');
 console.log('PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe');
+const { getStakeAccounts } =
+  await import('../../work/upstream/packages/shared/src/api/services/staking');
+const { StakeProgram, PublicKey, Authorized } = await import('@solana/web3.js');
+const stake = await generateKeyPairSigner();
+const stakeOwner = new PublicKey(sender.address);
+const principal = 50000000;
+const stakeTx = StakeProgram.createAccount({
+  fromPubkey: stakeOwner,
+  stakePubkey: new PublicKey(stake.address),
+  authorized: new Authorized(stakeOwner, stakeOwner),
+  lamports: principal,
+});
+await submit(
+  stakeTx.instructions.map((ix) => ({
+    programAddress: ix.programId.toBase58(),
+    data: ix.data,
+    accounts: ix.keys.map((k) => ({
+      address: k.pubkey.toBase58(),
+      role: (k.isWritable ? 1 : 0) + (k.isSigner ? 2 : 0),
+      ...(k.isSigner ? { signer: k.pubkey.equals(stakeOwner) ? sender : stake } : {}),
+    })),
+  })),
+);
+const readStake = await getStakeAccounts(chain, sender.address);
+const firstStake = readStake.data.find((s) => s.address === stake.address);
+assert.equal(firstStake?.lamports, String(principal));
+assert.equal(firstStake.state, 'inactive');
+assert.equal((await getStakeAccounts(chain, receiver.address)).data.length, 0);
+console.log('PASS real initialized stake account, withdrawer filter, balance and epoch read');
+const nft = await generateKeyPairSigner();
+const pointer = {
+  __kind: 'MetadataPointer',
+  authority: sender.address,
+  metadataAddress: nft.address,
+};
+const original = BigInt(getMintSize([pointer]));
+const [token] = await findAssociatedTokenPda({
+  owner: sender.address,
+  mint: nft.address,
+  tokenProgram: TOKEN_2022_PROGRAM_ADDRESS,
+});
+await submit([
+  getCreateAccountInstruction({
+    payer: sender,
+    newAccount: nft,
+    space: original,
+    lamports: await r.getMinimumBalanceForRentExemption(original + 512n).send(),
+    programAddress: TOKEN_2022_PROGRAM_ADDRESS,
+  }),
+  ...getPreInitializeInstructionsForMintExtensions(nft.address, [pointer]),
+  getInitializeMint2Instruction({ mint: nft.address, decimals: 0, mintAuthority: sender.address }),
+  getInitializeTokenMetadataInstruction({
+    metadata: nft.address,
+    updateAuthority: sender.address,
+    mint: nft.address,
+    mintAuthority: sender,
+    name: 'Agave local collectible',
+    symbol: 'LOCAL',
+    uri: 'https://example.invalid/test-collectible',
+  }),
+  getCreateAssociatedTokenIdempotentInstruction({
+    payer: sender,
+    ata: token,
+    owner: sender.address,
+    mint: nft.address,
+    tokenProgram: TOKEN_2022_PROGRAM_ADDRESS,
+  }),
+  getMintToInstruction({ mint: nft.address, token, mintAuthority: sender, amount: 1n }),
+  getSetAuthorityInstruction({
+    owned: nft.address,
+    owner: sender,
+    authorityType: 0,
+    newAuthority: null,
+  }),
+]);
+const { getSolanaNfts } =
+  await import('../../work/upstream/packages/shared/src/api/services/solana-nft');
+const { createBurnTransaction } =
+  await import('../../work/upstream/packages/shared/src/api/services/nft-burn');
+const { createNftTransferTransaction } =
+  await import('../../work/upstream/packages/shared/src/api/services/nft-transfer');
+const view = await getSolanaNfts(chain, sender.address, false);
+assert.equal(view.nfts.length, 1);
+assert.equal(view.nfts[0].mint.address, nft.address);
+assert.equal(view.nfts[0].name, 'Agave local collectible');
+assert.equal((await getSolanaNfts(chain, receiver.address, false)).nfts.length, 0);
+await assert.rejects(
+  createBurnTransaction({ mintAddress: nft.address, ownerAddress: receiver.address }, chain),
+);
+await assert.rejects(
+  createNftTransferTransaction(
+    {
+      mintAddress: nft.address,
+      ownerAddress: receiver.address,
+      destinationAddress: sender.address,
+    },
+    chain,
+  ),
+);
+console.log(
+  'PASS Token-2022 collectible with on-chain metadata, supply one, revoked mint authority and wrong-owner refusal',
+);
+
 // Refusal is exercised through the actual REST interceptors. The loopback server
 // would see a URL if a legacy request escaped.
 const { apiClient, staticApiClient } =

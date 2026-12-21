@@ -151,6 +151,1022 @@ index 27ba9c5..d235112 100644
    // The OS reader lives here: `packages/shared` stays runtime-agnostic, so the
    // platform's colour scheme is passed in rather than looked up inside the
    // provider. Under the 'system' preference this is what picks the mode.
+diff --git a/packages/shared/src/api/services/dapp.ts b/packages/shared/src/api/services/dapp.ts
+index 394c6d2..8198a41 100644
+--- a/packages/shared/src/api/services/dapp.ts
++++ b/packages/shared/src/api/services/dapp.ts
+@@ -1,50 +1,13 @@
+-/**
+- * DApp Service
+- * Migrated from salmon-wallet-v2/src/adapter/services/dapp-service.js
+- *
+- * Provides metadata fetching for decentralized applications (dApps).
+- * Used for displaying dApp information during wallet connections and transactions.
+- *
+- * API Endpoints:
+- * - GET /v1/dapp/metadata - Fetch metadata for a dApp by URL
+- */
+-
+-import { apiClient } from '../client';
+ import type { DappMetadata } from '../../types/trusted-app';
+ 
+-// ============================================================================
+-// DApp Service Functions
+-// ============================================================================
+-
+-/**
+- * Fetch metadata for a decentralized application (dApp)
+- *
+- * Retrieves icon, name, description, and other metadata for a dApp
+- * based on its URL. This is typically used when connecting to a dApp
+- * to display information to the user about what they're connecting to.
+- *
+- * Endpoint: GET /v1/dapp/metadata
+- *
+- * @param url - The URL of the dApp to fetch metadata for
+- * @returns DApp metadata or null if unavailable
+- *
+- * @example
+- * ```typescript
+- * const metadata = await getMetadata('https://raydium.io');
+- * if (metadata) {
+- *   console.log(metadata.name); // "Raydium"
+- *   console.log(metadata.icon); // "https://raydium.io/favicon.ico"
+- * }
+- * ```
+- */
++// Derive a label from the canonical HTTPS origin. Never send the URL or
++// a request to an untrusted dApp just to obtain an icon or a display name.
+ export async function getMetadata(url: string): Promise<DappMetadata | null> {
+   try {
+-    const { data } = await apiClient.get<DappMetadata>('/v1/dapp/metadata', {
+-      params: { url },
+-    });
+-    return data;
+-  } catch (error) {
+-    console.error('[DappService] Failed to fetch metadata for', url, error);
++    const origin = new URL(url);
++    if (origin.protocol !== 'https:' || origin.username || origin.password) return null;
++    return { name: origin.hostname, url: origin.origin };
++  } catch {
+     return null;
+   }
+ }
+diff --git a/packages/shared/src/api/services/exchangeRates.ts b/packages/shared/src/api/services/exchangeRates.ts
+index a114f64..ffa5369 100644
+--- a/packages/shared/src/api/services/exchangeRates.ts
++++ b/packages/shared/src/api/services/exchangeRates.ts
+@@ -1,14 +1,14 @@
+ /**
+  * Exchange Rates Service
+  *
+- * Fetches fiat exchange rates from the backend for multi-currency display.
++ * Fetches fiat exchange rates from the optional market provider for multi-currency display.
+  * Implements a 15-minute in-memory cache. On failure, falls back to USD-only
+  * so the app degrades gracefully.
+  *
+  * @module api/services/exchangeRates
+  */
+ 
+-import { apiClient } from '../client';
++import { endpoints } from '../../direct/endpoints';
+ import { SmartCache } from '../../utils/cache';
+ import type { ExchangeRates } from '../../types/currency';
+ 
+@@ -39,31 +39,59 @@ export const FALLBACK_RATES: ExchangeRates = {
+ // ============================================================================
+ 
+ /**
+- * Fetch exchange rates from the backend.
++ * Fetch exchange rates from the optional market provider.
+  * Returns cached data if still fresh (15 min TTL).
+  * On failure, returns fallback with usd=1 only.
+  */
+ export async function getExchangeRates(): Promise<ExchangeRates> {
+-  const cached = rateCache.get(RATE_CACHE_KEY);
++  if (endpoints.optional?.prices !== 'coingecko') return FALLBACK_RATES;
++  const cacheKey = RATE_CACHE_KEY + endpoints.version();
++  const cached = rateCache.get(cacheKey);
+   if (cached) {
+     return cached;
+   }
+ 
+   try {
+-    const { data } = await apiClient.get<ExchangeRates>('/v1/exchange-rates');
++    const raw = JSON.parse(
++      await endpoints.request(
++        'https://api.coingecko.com/api/v3/exchange_rates',
++        {},
++        [endpoints.signal],
++        3000
++      )
++    );
++    const usd = raw.rates?.usd?.value;
++    if (!Number.isFinite(usd) || usd <= 0) throw Error('Bad USD rate');
++    const rates: Record<string, number> = { usd: 1 };
++    for (const [name, item] of Object.entries(
++      raw.rates as Record<string, { value: number; type: string }>
++    )) {
++      if (
++        /^[a-z]{3}$/.test(name) &&
++        item.type === 'fiat' &&
++        Number.isFinite(item.value) &&
++        item.value > 0
++      )
++        rates[name] = item.value / usd;
++    }
++    const data: ExchangeRates = {
++      base: 'usd',
++      timestamp: Date.now(),
++      rates: rates as ExchangeRates['rates'],
++    };
+ 
+     if (data?.rates) {
+-      rateCache.set(RATE_CACHE_KEY, data);
++      rateCache.set(cacheKey, data);
+       return data;
+     }
+ 
+     return FALLBACK_RATES;
+-  } catch (error) {
++  } catch {
+     // Expected, handled degradation — an unreachable backend is a normal
+     // condition for a wallet, and the caller gets FALLBACK_RATES. Logged at
+     // warn so it stays diagnosable without React Native's LogBox throwing a
+     // full-screen error overlay over the app in development.
+-    console.warn('[ExchangeRatesService] Failed to fetch rates, using fallback:', error);
++    console.warn('[ExchangeRatesService] Rates unavailable');
+     return FALLBACK_RATES;
+   }
+ }
+diff --git a/packages/shared/src/api/services/network.ts b/packages/shared/src/api/services/network.ts
+index 4cbe56f..7807491 100644
+--- a/packages/shared/src/api/services/network.ts
++++ b/packages/shared/src/api/services/network.ts
+@@ -21,7 +21,7 @@ export async function getNetworks(): Promise<NetworkCatalogEntry[]> {
+       environment:
+         n.id === 'solana-mainnet' ? 'mainnet' : n.id === 'solana-testnet' ? 'testnet' : 'devnet',
+       enabled: true,
+-      sections,
++      sections: { ...sections, collectibles: { active: true } },
+     })),
+     ...Object.values(BITCOIN_NETWORKS).map((n): NetworkCatalogEntry => ({
+       id: n.id,
+diff --git a/packages/shared/src/api/services/nft-burn.ts b/packages/shared/src/api/services/nft-burn.ts
+index 2b4e21c..337d4c4 100644
+--- a/packages/shared/src/api/services/nft-burn.ts
++++ b/packages/shared/src/api/services/nft-burn.ts
+@@ -1,47 +1,14 @@
+-/**
+- * NFT Burn Service
+- *
+- * Provides serialized transactions for NFT burn operations.
+- *
+- * API Endpoints:
+- * - POST /v1/{networkId}/nft/{mintAddress}?owner={owner} - Create burn transaction
+- */
+-
+-import { apiClient } from '../client';
++import { address } from '@solana/kit';
++import { prepareCollectible } from '../../direct/collectibles';
+ import type { SolanaNetworkId } from '../../types/blockchain';
+ import type {
+   BurnNftParams,
+   PreparedNftTransactionResponse as TransactionResponse,
+ } from '../../types/nft';
+ 
+-/**
+- * Create a transaction to burn an NFT
+- *
+- * Endpoint: POST /v1/{networkId}/nft/{mintAddress}?owner={owner}
+- *
+- * @param params - Burn parameters (mintAddress, ownerAddress)
+- * @param networkId - Network identifier (default: 'solana-mainnet')
+- * @returns Serialized transaction ready for signing
+- */
+ export async function createBurnTransaction(
+   params: BurnNftParams,
+   networkId: SolanaNetworkId = 'solana-mainnet'
+ ): Promise<TransactionResponse> {
+-  const { mintAddress, ownerAddress } = params;
+-
+-  const { data } = await apiClient.post<TransactionResponse>(
+-    `/v1/${networkId}/nft/${mintAddress}`,
+-    undefined,
+-    {
+-      params: {
+-        owner: ownerAddress,
+-      },
+-    }
+-  );
+-
+-  if (!data?.transaction && !data?.transactions?.length) {
+-    throw new Error('Burn transaction was not returned by the API');
+-  }
+-
+-  return data;
++  return prepareCollectible(networkId, address(params.ownerAddress), address(params.mintAddress));
+ }
+diff --git a/packages/shared/src/api/services/nft-transfer.ts b/packages/shared/src/api/services/nft-transfer.ts
+index df113fa..4aa0c8b 100644
+--- a/packages/shared/src/api/services/nft-transfer.ts
++++ b/packages/shared/src/api/services/nft-transfer.ts
+@@ -1,22 +1,5 @@
+-/**
+- * NFT Transfer Service
+- *
+- * Provides serialized transactions for NFT transfer operations.
+- *
+- * API Endpoints:
+- * - POST /v1/{networkId}/nft/{mintAddress}/transfer?owner={owner}&destination={destination}
+- *
+- * Why go through the backend at all, when a token transfer is normally a plain
+- * SPL instruction the client can build itself: a programmable NFT (pNFT) keeps
+- * its token account permanently frozen, so an SPL transfer always fails with
+- * `Account is frozen` (custom program error 0x11). Moving a pNFT requires Token
+- * Metadata's `transferV1`, which needs the metadata, edition, token-record and
+- * authorization-rule accounts. The backend already owns the Metaplex stack (it
+- * builds burn transactions the same way), so it builds the transaction and the
+- * client only signs it.
+- */
+-
+-import { apiClient } from '../client';
++import { address } from '@solana/kit';
++import { prepareCollectible } from '../../direct/collectibles';
+ import type { SolanaNetworkId } from '../../types/blockchain';
+ import type { PreparedNftTransactionResponse as TransactionResponse } from '../../types/nft';
+ 
+@@ -29,37 +12,14 @@ export interface TransferNftParams {
+   destinationAddress: string;
+ }
+ 
+-/**
+- * Create an unsigned transaction that transfers an NFT.
+- *
+- * Handles every Metaplex variant the wallet can hold — classic NFTs,
+- * programmable NFTs and compressed NFTs — because the backend dispatches on the
+- * asset's token standard.
+- *
+- * @param params - mint, current owner, recipient
+- * @param networkId - Network identifier (default: 'solana-mainnet')
+- * @returns Serialized transaction ready for signing
+- */
+ export async function createNftTransferTransaction(
+   params: TransferNftParams,
+   networkId: SolanaNetworkId = 'solana-mainnet'
+ ): Promise<TransactionResponse> {
+-  const { mintAddress, ownerAddress, destinationAddress } = params;
+-
+-  const { data } = await apiClient.post<TransactionResponse>(
+-    `/v1/${networkId}/nft/${mintAddress}/transfer`,
+-    undefined,
+-    {
+-      params: {
+-        owner: ownerAddress,
+-        destination: destinationAddress,
+-      },
+-    }
++  return prepareCollectible(
++    networkId,
++    address(params.ownerAddress),
++    address(params.mintAddress),
++    address(params.destinationAddress)
+   );
+-
+-  if (!data?.transaction && !data?.transactions?.length) {
+-    throw new Error('Transfer transaction was not returned by the API');
+-  }
+-
+-  return data;
+ }
+diff --git a/packages/shared/src/api/services/price.ts b/packages/shared/src/api/services/price.ts
+index 38c2ce9..4d4974c 100644
+--- a/packages/shared/src/api/services/price.ts
++++ b/packages/shared/src/api/services/price.ts
+@@ -1,235 +1,147 @@
+-/**
+- * Price Service
+- *
+- * Cross-platform market chart and coin info endpoints.
+- *
+- * API endpoints used here:
+- * - GET /v1/chart/{coinId} - Market chart data (price history)
+- * - GET /v1/chart/{platform}/contract/{address} - Market chart by contract address (mint)
+- * - GET /v1/coin/{coinId}  - Detailed coin info
+- * - GET /v1/coin/{platform}/contract/{address} - Coin info by contract address (mint)
+- */
+-
+-import { apiClient, ApiError } from '../client';
++/** Optional data only. Unknown contract addresses are never sent to a data vendor. */
++import { endpoints } from '../../direct/endpoints';
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++import { SOL_CONSTANTS, splMint } from '../../utils/balance';
+ import type { MarketChartData, CoinInfo } from '../../types/price';
+ 
+-// ============================================================================
+-// Resolved coin-id cache
+-// ============================================================================
+-
+-/**
+- * mint -> resolved CoinGecko coin id, learned from contract coin-info
+- * responses (they always include the resolved `id`). Once a mint is
+- * resolved, both dispatchers route subsequent calls through the classic
+- * coin-id endpoints.
+- *
+- * ponytail: module-local Map, session-lifetime only — the mapping is
+- * immutable, so no TTL/storage layer; persist it if cold-start lookups
+- * ever matter.
+- */
+-const resolvedCoinIds = new Map<string, string>();
+-
+-/** Test hook: reset the mint -> coin id cache. */
+-export function clearResolvedCoinIdCache(): void {
+-  resolvedCoinIds.clear();
++type Period = 1 | 7 | 30 | 90 | 365;
++type Token = { coingeckoId?: string; address?: string };
++const assets = new Set(['bitcoin', 'solana', 'usd-coin']);
++const inFlight = new Map<string, Promise<unknown>>();
++export function clearResolvedCoinIdCache() {
++  inFlight.clear();
+ }
+-
+-// ============================================================================
+-// Price Service Functions
+-// ============================================================================
+-
+-/**
+- * Get market chart data for a coin (price history)
+- *
+- * Endpoint: GET /v1/chart/{coinId}
+- *
+- * @param coinId - CoinGecko coin ID (e.g., 'bitcoin', 'solana')
+- * @param days - Number of days (1, 7, 30, 90, 365)
+- * @param currency - Currency for prices (default: 'usd')
+- * @returns Chart data with prices, marketCaps, totalVolumes or null
+- */
+-export async function getMarketChart(
+-  coinId: string,
+-  days: 1 | 7 | 30 | 90 | 365 = 7,
+-  currency: string = 'usd'
+-): Promise<MarketChartData | null> {
++function known(platform: string, mint: string) {
++  if (platform !== 'solana') return;
++  if (splMint(mint) === SOL_CONSTANTS.ADDRESS) return 'solana';
++  if (mint === USDC_MINT_BY_NETWORK['solana-mainnet']) return 'usd-coin';
++}
++async function read(id: string, path: string) {
++  if (!assets.has(id) || endpoints.optional?.prices !== 'coingecko') return null;
++  const version = endpoints.version();
++  const route = version + ' ' + path;
++  let pending = inFlight.get(route);
++  if (!pending) {
++    pending = endpoints
++      .request('https://api.coingecko.com/api/v3/coins/' + path, {}, [endpoints.signal], 4500)
++      .then((raw) => JSON.parse(raw));
++    inFlight.set(route, pending);
++  }
+   try {
+-    const { data } = await apiClient.get<MarketChartData>(`/v1/chart/${coinId}`, {
+-      params: { days, currency },
+-    });
+-    return data;
+-  } catch (error) {
+-    // Handled degradation: the caller gets null and renders a chart-less
+-    // state. Warn, not error — see exchangeRates.ts for the rationale.
+-    console.warn(`[PriceService] Failed to fetch chart for ${coinId}:`, error);
++    const data = await pending;
++    return endpoints.version() === version ? data : null;
++  } catch {
+     return null;
++  } finally {
++    if (inFlight.get(route) === pending) inFlight.delete(route);
+   }
+ }
+-
+-/**
+- * Get market chart data for a token by contract address (mint)
+- *
+- * Endpoint: GET /v1/chart/{platform}/contract/{address}
+- *
+- * Fallback for SPL tokens whose metadata has no CoinGecko coin ID.
+- * A 404 (`chart_not_found`) is an expected outcome for long-tail tokens
+- * not listed on CoinGecko — it means "no chart", not a failure — so it
+- * resolves to null. Real failures (5xx, network) are logged and rethrown
+- * so callers can surface an error state.
+- *
+- * @param platform - CoinGecko asset platform (e.g., 'solana')
+- * @param address - Token contract address (mint)
+- * @param days - Number of days (1, 7, 30, 90, 365)
+- * @param currency - Currency for prices (default: 'usd')
+- * @returns Chart data, or null when the contract has no chart (404)
+- */
+-export async function getContractMarketChart(
+-  platform: string,
+-  address: string,
+-  days: 1 | 7 | 30 | 90 | 365 = 7,
+-  currency: string = 'usd'
+-): Promise<MarketChartData | null> {
+-  try {
+-    const { data } = await apiClient.get<MarketChartData>(
+-      `/v1/chart/${platform}/contract/${address}`,
+-      { params: { days, currency } }
+-    );
+-    return data;
+-  } catch (error) {
+-    if (error instanceof ApiError && error.isNotFound()) {
+-      return null;
+-    }
+-    console.error(
+-      `[PriceService] Failed to fetch contract chart for ${platform}:${address}:`,
+-      error
+-    );
+-    throw error;
+-  }
++function series(values: unknown): values is [number, number][] {
++  return (
++    Array.isArray(values) &&
++    values.length > 0 &&
++    values.length <= 10000 &&
++    values.every(
++      (v, n) =>
++        Array.isArray(v) &&
++        v.length === 2 &&
++        Number.isSafeInteger(v[0]) &&
++        v[0] > 0 &&
++        (n === 0 || v[0] >= values[n - 1][0]) &&
++        Number.isFinite(v[1]) &&
++        v[1] >= 0
++    )
++  );
+ }
+-
+-/**
+- * Get market chart data for a token, resolving the best endpoint.
+- *
+- * Single dispatch point shared by all apps: tokens with a CoinGecko coin ID
+- * use the classic chart endpoint; tokens without one fall back to the
+- * contract-address endpoint using their mint. Tokens with neither resolve
+- * to null (no chart).
+- *
+- * Error semantics follow the underlying call: the classic path resolves to
+- * null on any failure (unchanged behavior); the contract path resolves to
+- * null only on 404 and throws on real failures.
+- */
+-export async function getTokenMarketChart(
+-  token: { coingeckoId?: string; address?: string },
+-  days: 1 | 7 | 30 | 90 | 365 = 7,
+-  currency: string = 'usd'
++export async function getMarketChart(
++  coinId: string,
++  days: Period = 7,
++  currency = 'usd'
+ ): Promise<MarketChartData | null> {
+-  const coinId = token.coingeckoId ?? (token.address && resolvedCoinIds.get(token.address));
+-  if (coinId) {
+-    return getMarketChart(coinId, days, currency);
+-  }
+-  if (token.address) {
+-    // ponytail: platform hardcoded to 'solana' — only SPL tokens lack a
+-    // coingeckoId today; parametrize when another chain needs the fallback.
+-    return getContractMarketChart('solana', token.address, days, currency);
+-  }
+-  return null;
++  if (![1, 7, 30, 90, 365].includes(days) || currency.toLowerCase() !== 'usd') return null;
++  const result = (await read(
++    coinId,
++    coinId + '/market_chart?vs_currency=usd&days=' + days
++  )) as Record<string, unknown> | null;
++  if (
++    !result ||
++    !series(result.prices) ||
++    !series(result.market_caps) ||
++    !series(result.total_volumes)
++  )
++    return null;
++  return {
++    prices: result.prices,
++    marketCaps: result.market_caps,
++    totalVolumes: result.total_volumes,
++  };
+ }
+-
+-/**
+- * Get coin info for a token by contract address (mint)
+- *
+- * Endpoint: GET /v1/coin/{platform}/contract/{address}
+- *
+- * Fallback for SPL tokens whose metadata has no CoinGecko coin ID. Same
+- * semantics as getContractMarketChart: 404 resolves to null (unlisted
+- * long-tail token — hide the info sections, not an error), real failures
+- * (5xx, network) are logged and rethrown.
+- *
+- * Deploy-order safety: against a backend that predates this endpoint the
+- * route itself 404s ("Cannot GET ..."). The apiClient interceptor maps any
+- * error response — JSON or not — to an ApiError carrying the HTTP status
+- * (non-JSON bodies just fall back to the generic axios message), so that
+- * case also lands in the isNotFound() branch and resolves to null cleanly.
+- *
+- * @param platform - CoinGecko asset platform (e.g., 'solana')
+- * @param address - Token contract address (mint)
+- * @param currency - Currency for prices (default: 'usd')
+- * @returns Coin info (with the resolved CoinGecko id), or null on 404
+- */
+-export async function getContractCoinInfo(
++export async function getContractMarketChart(
+   platform: string,
+   address: string,
+-  currency: string = 'usd'
+-): Promise<CoinInfo | null> {
+-  try {
+-    const { data } = await apiClient.get<CoinInfo>(`/v1/coin/${platform}/contract/${address}`, {
+-      params: { currency },
+-    });
+-    if (data?.id) {
+-      resolvedCoinIds.set(address, data.id);
+-    }
+-    return data;
+-  } catch (error) {
+-    if (error instanceof ApiError && error.isNotFound()) {
+-      return null;
+-    }
+-    console.error(
+-      `[PriceService] Failed to fetch contract coin info for ${platform}:${address}:`,
+-      error
+-    );
+-    throw error;
+-  }
++  days: Period = 7,
++  currency = 'usd'
++) {
++  const id = known(platform, address);
++  return id ? getMarketChart(id, days, currency) : null;
+ }
+-
+-/**
+- * Get coin info for a token, resolving the best endpoint.
+- *
+- * Mirror of getTokenMarketChart: tokens with a CoinGecko coin ID use the
+- * classic endpoint (natives unchanged); tokens without one fall back to the
+- * contract-address endpoint using their mint; neither resolves to null.
+- *
+- * Error semantics follow the underlying call: the classic path resolves to
+- * null on any failure (unchanged behavior); the contract path resolves to
+- * null only on 404 and throws on real failures.
+- */
+-export async function getTokenCoinInfo(
+-  token: { coingeckoId?: string; address?: string },
+-  currency: string = 'usd'
+-): Promise<CoinInfo | null> {
+-  const coinId = token.coingeckoId ?? (token.address && resolvedCoinIds.get(token.address));
+-  if (coinId) {
+-    return getCoinInfo(coinId, currency);
+-  }
+-  if (token.address) {
+-    // ponytail: platform hardcoded to 'solana', same ceiling as getTokenMarketChart.
+-    return getContractCoinInfo('solana', token.address, currency);
+-  }
+-  return null;
++export async function getTokenMarketChart(token: Token, days: Period = 7, currency = 'usd') {
++  return token.coingeckoId
++    ? getMarketChart(token.coingeckoId, days, currency)
++    : token.address
++      ? getContractMarketChart('solana', token.address, days, currency)
++      : null;
+ }
+-
+-/**
+- * Get coin info (price, market cap, supply, description)
+- *
+- * Endpoint: GET /v1/coin/{coinId}
+- *
+- * @param coinId - CoinGecko coin ID (e.g., 'bitcoin', 'solana')
+- * @param currency - Currency for prices (default: 'usd')
+- * @returns Coin info with marketData or null
+- */
+-export async function getCoinInfo(
+-  coinId: string,
+-  currency: string = 'usd'
+-): Promise<CoinInfo | null> {
+-  try {
+-    const { data } = await apiClient.get<CoinInfo>(`/v1/coin/${coinId}`, {
+-      params: { currency },
+-    });
+-    return data;
+-  } catch (error) {
+-    // Handled degradation: resolves to null, caller renders without market
+-    // data. Warn, not error — see exchangeRates.ts for the rationale.
+-    console.warn(`[PriceService] Failed to fetch coin info for ${coinId}:`, error);
++export async function getCoinInfo(coinId: string, currency = 'usd'): Promise<CoinInfo | null> {
++  if (currency.toLowerCase() !== 'usd') return null;
++  type Info = {
++    id: string;
++    symbol: string;
++    name: string;
++    market_data: Record<string, { usd?: number }>;
++  };
++  const result = (await read(
++    coinId,
++    coinId +
++      '?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=false'
++  )) as Info | null;
++  if (
++    !result ||
++    result.id !== coinId ||
++    typeof result.symbol !== 'string' ||
++    typeof result.name !== 'string' ||
++    !result.market_data
++  )
+     return null;
+-  }
++  const field = (key: string) => {
++    const n = result.market_data[key]?.usd;
++    return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
++  };
++  const price = field('current_price');
++  if (!price) return null;
++  return {
++    id: coinId,
++    symbol: result.symbol.slice(0, 16),
++    name: result.name.slice(0, 50),
++    marketData: {
++      currentPrice: price,
++      marketCap: field('market_cap'),
++      totalVolume: field('total_volume'),
++      high24h: field('high_24h'),
++      low24h: field('low_24h'),
++      ath: field('ath'),
++      atl: field('atl'),
++    },
++  };
++}
++export async function getContractCoinInfo(platform: string, address: string, currency = 'usd') {
++  const id = known(platform, address);
++  return id ? getCoinInfo(id, currency) : null;
++}
++export async function getTokenCoinInfo(token: Token, currency = 'usd') {
++  return token.coingeckoId
++    ? getCoinInfo(token.coingeckoId, currency)
++    : token.address
++      ? getContractCoinInfo('solana', token.address, currency)
++      : null;
+ }
+diff --git a/packages/shared/src/api/services/solana-nft.ts b/packages/shared/src/api/services/solana-nft.ts
+index 5aa2c25..617b069 100644
+--- a/packages/shared/src/api/services/solana-nft.ts
++++ b/packages/shared/src/api/services/solana-nft.ts
+@@ -1,194 +1,23 @@
+-/**
+- * Solana NFT API Service
+- *
+- * Provides API-based NFT fetching for Solana wallets via the Salmon backend.
+- *
+- * Runtime data sourcing — see `packages/shared/src/blockchain/solana/nft.ts`
+- * (module header). Salmon-api routes DAS calls through Triton with a Helius
+- * fallback; the `helius-` prefix here is shape-only (canonical mapper).
+- */
+-
+-import { apiClient } from '../client';
++import { address } from '@solana/kit';
++import { collectibles } from '../../direct/collectibles';
+ import type { Nft } from '../../types/nft';
+-import { normalizeIpfsUrl } from '../../utils/url';
+-
+-// ============================================================================
+-// Backend response normalization
+-// ============================================================================
+-
+-/**
+- * The backend resource decorator returns a flat shape that differs from
+- * the canonical Nft type used by the frontend (Helius DAS format).
+- *
+- * Key differences:
+- *   - mint: string (backend) vs { address: string } (canonical)
+- *   - media: may be absent when json.image is null
+- *   - collection: raw json.collection object vs NftCollection
+- *   - missing fields: owner, compressed, edition, tokenStandard, etc.
+- */
+-interface BackendNft {
+-  mint: string;
+-  owner?: string;
+-  name?: string;
+-  symbol?: string;
+-  uri?: string;
+-  description?: string;
+-  media?: string | null;
+-  collection?: { name?: string; key?: string; verified?: boolean } | null;
+-  extras?: {
+-    creators?: Array<{ address: string; share: number; verified: boolean }>;
+-    attributes?: Array<{ trait_type: string; value: string | number }>;
+-    properties?: Record<string, unknown>;
+-  };
+-  extensions?: Array<{ extension: string; state: Record<string, unknown> }>;
+-  blacklisted?: boolean;
+-  spamScore?: number;
+-  spamReasons?: string[];
+-  frozen?: boolean;
+-}
+-
+-function normalizeBackendNft(raw: BackendNft, owner: string): Nft {
+-  return {
+-    mint: { address: raw.mint },
+-    owner: raw.owner ?? owner,
+-    name: raw.name ?? '',
+-    symbol: raw.symbol ?? '',
+-    uri: raw.uri ?? '',
+-    json: {},
+-    updateAuthorityAddress: null,
+-    sellerFeeBasisPoints: 0,
+-    collection: raw.collection?.name
+-      ? {
+-          key: raw.collection.key ?? '',
+-          verified: raw.collection.verified ?? false,
+-          name: raw.collection.name,
+-        }
+-      : null,
+-    edition: null,
+-    tokenStandard: null,
+-    // Rewritten to a gateway a browser may hotlink from; a dead host is dropped
+-    // here (undefined → null), so the media filter below removes the tile.
+-    media: normalizeIpfsUrl(raw.media) ?? null,
+-    description: raw.description ?? '',
+-    compressed: false,
+-    extras: {
+-      attributes: raw.extras?.attributes ?? [],
+-      properties: raw.extras?.properties ?? {},
+-      creators: raw.extras?.creators ?? [],
+-    },
+-    extensions: raw.extensions ?? [],
+-    blacklisted: raw.blacklisted,
+-    spamScore: raw.spamScore,
+-    spamReasons: raw.spamReasons,
+-    frozen: raw.frozen === true,
+-  };
+-}
+-
+-// ============================================================================
+-// API Functions
+-// ============================================================================
+-
+-interface BackendPagination {
+-  total: number;
+-  limit: number;
+-  offset: number;
+-  hasMore: boolean;
+-  nextOffset: number | null;
+-  /** What the backend dropped from this page. */
+-  hidden?: { spam?: number };
+-}
+-
+-type BackendNftResponse = { data: BackendNft[]; pagination?: BackendPagination } | BackendNft[];
+ 
+-/**
+- * The backend caps a page at 100 NFTs (`MAX_LIMIT`) and defaults to 50 when
+- * no `limit` is sent. Requesting a single default page silently truncates
+- * every wallet holding more than 50 assets, so this walks all pages.
+- */
+-const PAGE_LIMIT = 100;
+-
+-/** Safety stop so a misbehaving `hasMore` cannot spin forever. */
+-const MAX_PAGES = 25;
+-
+-/**
+- * A page walk that ran out of pages, and whether it finished the walk.
+- *
+- * `partial` is true when a page failed after at least one had succeeded. It is
+- * derived from the HTTP failure, never from the payload: the backend's listing
+- * contract is a flat shape with no `partial` or `errors[]` field, and by its
+- * own rule it never answers 200 with a degraded body. So a short answer is
+- * indistinguishable from a complete one — the status code is the only signal.
+- */
+ export interface SolanaNftPageWalk {
+   nfts: Nft[];
+   partial: boolean;
+-  /** How many NFTs the backend left out as spam, over the pages that arrived. */
+   hiddenSpam: number;
+ }
+-
+ export async function getSolanaNfts(
+   networkId: string,
+   publicKey: string,
+-  noCache: boolean,
+-  opts: { includeSpam?: boolean } = {}
++  _noCache: boolean,
++  _opts: { includeSpam?: boolean } = {}
+ ): Promise<SolanaNftPageWalk> {
+-  const raw: BackendNft[] = [];
+-  let partial = false;
+-  let hiddenSpam = 0;
+-  let offset = 0;
+-
+-  for (let page = 0; page < MAX_PAGES; page += 1) {
+-    const params: Record<string, string | number | boolean> = {
+-      publicKey,
+-      noCache,
+-      limit: PAGE_LIMIT,
+-      offset,
+-    };
+-    if (opts.includeSpam) {
+-      params.includeSpam = 'true';
+-    }
+-
+-    let data: BackendNftResponse;
+-    try {
+-      ({ data } = await apiClient.get<BackendNftResponse>(`/v1/${networkId}/nft`, {
+-        params,
+-        timeout: 15000,
+-      }));
+-    } catch (err) {
+-      // Nothing yet means nothing to show: let the error state own the screen
+-      // rather than rendering an empty grid that looks like an empty wallet.
+-      if (raw.length === 0) throw err;
+-      // Otherwise keep the pages that did arrive. One bad page used to reject
+-      // the whole walk, so a wallet with nine good pages and a tenth that
+-      // 500s rendered zero NFTs.
+-      partial = true;
+-      break;
+-    }
+-
+-    // Older/array-shaped responses carry no pagination envelope — one page is all there is.
+-    if (Array.isArray(data)) {
+-      raw.push(...data);
+-      break;
+-    }
+-
+-    raw.push(...(data.data ?? []));
+-    hiddenSpam += data.pagination?.hidden?.spam ?? 0;
+-
+-    // The spam filter runs after the page slice on the backend, so `pagination`
+-    // describes the unfiltered list and its offsets stay consistent across pages.
+-    const nextOffset = data.pagination?.nextOffset;
+-    if (!data.pagination?.hasMore || nextOffset == null) {
+-      break;
+-    }
+-    offset = nextOffset;
+-  }
+-
+-  // Backend already drops blacklisted / spamScore>0 NFTs unless `?includeSpam=true`.
+-  //
+-  // An NFT without usable art is still the user's: it stays in the list and
+-  // the card draws an empty surface. Dropping it hid assets the user could then
+-  // neither see, send nor burn — and since only https art is fetched, an
+-  // `http://` image alone was enough to make an NFT vanish.
+-  const nfts = raw.map((nft) => normalizeBackendNft(nft, publicKey));
+-  return { nfts, partial, hiddenSpam };
++  if (
++    networkId !== 'solana-mainnet' &&
++    networkId !== 'solana-testnet' &&
++    networkId !== 'solana-devnet'
++  )
++    throw Error('Unsupported network');
++  return collectibles(networkId, address(publicKey));
+ }
+diff --git a/packages/shared/src/api/services/staking.ts b/packages/shared/src/api/services/staking.ts
+index 00602c1..5ae37ae 100644
+--- a/packages/shared/src/api/services/staking.ts
++++ b/packages/shared/src/api/services/staking.ts
+@@ -3,6 +3,10 @@
+  * endpoint builds a transaction. Amounts arrive as base-unit strings.
+  */
+ import { apiClient } from '../client';
++import { address, isAddress } from '@solana/kit';
++import { directSolana } from '../../direct/rpc';
++import { optionalPrices } from '../../direct/market';
++import type { SolanaBalanceItem } from '../../types/transfer';
+ 
+ export type StakeState = 'activating' | 'active' | 'deactivating' | 'inactive';
+ 
+@@ -78,13 +82,125 @@ const TIMEOUT = 15000;
+ 
+ export async function getStakeAccounts(
+   networkId: string,
+-  address: string
++  owner: string
+ ): Promise<StakeAccountsResponse> {
+-  const { data } = await apiClient.get<StakeAccountsResponse>(
+-    `/v1/${networkId}/account/${address}/stakes`,
+-    { timeout: TIMEOUT }
+-  );
+-  return data;
++  if (
++    networkId !== 'solana-mainnet' &&
++    networkId !== 'solana-devnet' &&
++    networkId !== 'solana-testnet'
++  )
++    throw Error('Unsupported network');
++  const rpc = directSolana(networkId).rpc;
++  const stake = address('Stake11111111111111111111111111111111111111');
++  const wallet = address(owner);
++  // StakeStateV2 has a 4-byte discriminant, 8 bytes rent-exempt reserve and
++  // 32 bytes authorized staker before the withdraw authority. Do not count
++  // assets a wallet can only delegate on behalf of a different withdrawer.
++  const records = await rpc
++    .getProgramAccounts(stake, {
++      commitment: 'confirmed',
++      encoding: 'jsonParsed',
++      filters: [{ dataSize: 200n }, { memcmp: { offset: 44n, bytes: wallet, encoding: 'base58' } }],
++    })
++    .send();
++  const epoch = Number((await rpc.getEpochInfo({ commitment: 'confirmed' }).send()).epoch);
++  if (!Number.isSafeInteger(epoch) || epoch < 0) throw Error('Invalid epoch');
++  function amount(value: unknown) {
++    if (!/^\d+$/.test(String(value)) || BigInt(String(value)) > 18446744073709551615n)
++      throw Error('Invalid stake');
++    return String(value);
++  }
++  function at(value: unknown) {
++    if (amount(value) === '18446744073709551615') return null;
++    const n = Number(value);
++    if (!Number.isSafeInteger(n)) throw Error('Invalid epoch');
++    return n;
++  }
++  const data: StakeAccount[] = records.map(({ pubkey, account }) => {
++    if (!('parsed' in account.data)) throw Error('Invalid stake encoding');
++    const parsed = account.data.parsed as {
++      type: string;
++      info: {
++        meta: { authorized: { withdrawer: string } };
++        stake?: {
++          delegation: {
++            voter: string;
++            stake: string;
++            activationEpoch: string;
++            deactivationEpoch: string;
++          };
++        };
++      };
++    };
++    const d = parsed.info.stake?.delegation;
++    if (
++      !isAddress(pubkey) ||
++      account.owner !== stake ||
++      parsed.info.meta.authorized.withdrawer !== owner ||
++      (parsed.type !== 'initialized' && parsed.type !== 'delegated') ||
++      (parsed.type === 'delegated' && (!d || !isAddress(d.voter)))
++    )
++      throw Error('Invalid stake account');
++    const activationEpoch = d ? at(d.activationEpoch) : null,
++      deactivationEpoch = d ? at(d.deactivationEpoch) : null;
++    // Epoch boundary view. A delegation may need more than one epoch to
++    // finish warmup or cooldown. This summary never authorizes withdrawals.
++    const state: StakeState = !d
++      ? 'inactive'
++      : deactivationEpoch !== null
++        ? deactivationEpoch < epoch
++          ? 'inactive'
++          : 'deactivating'
++        : activationEpoch !== null && activationEpoch >= epoch
++          ? 'activating'
++          : 'active';
++    return {
++      address: pubkey,
++      lamports: amount(account.lamports),
++      delegatedLamports: d ? amount(d.stake) : null,
++      voter: d?.voter ?? null,
++      validator: null,
++      activationEpoch,
++      deactivationEpoch,
++      state,
++      rewards: [],
++    };
++  });
++  if (data.length && epoch > 0) {
++    for (let i = 0; i < data.length; i += 100) {
++      const group = data.slice(i, i + 100);
++      try {
++        const rewards = await rpc
++          .getInflationReward(
++            group.map((r) => address(r.address)),
++            { commitment: 'confirmed', epoch: BigInt(epoch - 1) }
++          )
++          .send();
++        rewards.forEach((r, n) => {
++          if (!r || Number(r.epoch) !== epoch - 1 || !group[n]) return;
++          group[n].rewards.push({
++            epoch: epoch - 1,
++            lamports: amount(r.amount),
++            postBalance: amount(r.postBalance),
++          });
++        });
++      } catch {
++        // Pruned rewards do not invalidate the current principal.
++        console.warn('Stake reward history unavailable');
++        break;
++      }
++    }
++  }
++  const sol: SolanaBalanceItem = {
++    coingeckoId: 'solana',
++    symbol: 'SOL',
++    name: 'Solana',
++    amount: 1e9,
++    uiAmount: 1,
++    decimals: 9,
++  };
++  const usdPrice = data.length ? ((await optionalPrices(networkId, [sol]))[0].price ?? null) : null;
++  return { epoch, data, usdPrice };
+ }
+ 
+ /** SKR staking exists on mainnet only. */
 diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
 index c629098..c8ea6a5 100644
 --- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
@@ -529,6 +1545,262 @@ index d45551e..29b9f66 100644
    const tokenProgram = await getAccountOwner(rpc, mintAddress);
  
    if (tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS) {
+diff --git a/packages/shared/src/direct/collectibles.ts b/packages/shared/src/direct/collectibles.ts
+new file mode 100644
+index 0000000..43b34c1
+--- /dev/null
++++ b/packages/shared/src/direct/collectibles.ts
+@@ -0,0 +1,250 @@
++import { Buffer } from 'buffer';
++import {
++  AccountRole,
++  address,
++  appendTransactionMessageInstruction,
++  compileTransaction,
++  createTransactionMessage,
++  getAddressDecoder,
++  getAddressEncoder,
++  getBase64EncodedWireTransaction,
++  getProgramDerivedAddress,
++  pipe,
++  setTransactionMessageFeePayer,
++  setTransactionMessageLifetimeUsingBlockhash,
++  unwrapOption,
++  type Address,
++  type Instruction,
++} from '@solana/kit';
++import {
++  findAssociatedTokenPda,
++  getMintDecoder,
++  TOKEN_2022_PROGRAM_ADDRESS,
++} from '@solana-program/token-2022';
++import { directSolana } from './rpc';
++import { positions, SPL } from './solana';
++import { endpoints } from './endpoints';
++import type { SolanaNetworkId } from '../types/blockchain';
++import type { Nft } from '../types/nft';
++
++const metadataProgram = address('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s');
++const encode = getAddressEncoder(),
++  decode = getAddressDecoder();
++async function derive(mint: Address, edition = false) {
++  const seeds = [Buffer.from('metadata'), encode.encode(metadataProgram), encode.encode(mint)];
++  if (edition) seeds.push(Buffer.from('edition'));
++  return (await getProgramDerivedAddress({ programAddress: metadataProgram, seeds }))[0];
++}
++function check(ok: unknown): asserts ok {
++  if (!ok) throw Error('Unverified collectible');
++}
++const clean = (s: string) =>
++  s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').trim();
++function decodeMetadata(bytes: Buffer, mint: Address) {
++  // Metaplex MetadataV1, Borsh layout. Never dereference arbitrary URI fields.
++  let offset = 0;
++  const take = (n: number) => {
++    check(offset + n <= bytes.length);
++    const value = bytes.subarray(offset, offset + n);
++    offset += n;
++    return value;
++  };
++  const u8 = () => take(1)[0];
++  const flag = () => {
++    const k = u8();
++    check(k <= 1);
++    return k === 1;
++  };
++  const read = (limit: number) => {
++    const size = take(4).readUInt32LE(0);
++    check(size <= limit);
++    return clean(take(size).toString('utf8'));
++  };
++  check(u8() === 4);
++  const authority = decode.decode(take(32));
++  check(decode.decode(take(32)) === mint);
++  const name = read(32),
++    symbol = read(10),
++    uri = read(200);
++  const fee = take(2).readUInt16LE(0);
++  check(fee <= 10000);
++  const creators = [];
++  if (flag()) {
++    const count = take(4).readUInt32LE(0);
++    check(count <= 5);
++    for (let i = 0; i < count; i++)
++      creators.push({ address: decode.decode(take(32)), verified: flag(), share: u8() });
++  }
++  flag();
++  flag();
++  if (offset < bytes.length && flag()) u8();
++  const standard = offset < bytes.length && flag() ? u8() : null;
++  const collection =
++    offset < bytes.length && flag() ? { verified: flag(), key: decode.decode(take(32)) } : null;
++  return { name, symbol, uri, authority, fee, creators, standard, collection };
++}
++type Candidate = Awaited<ReturnType<typeof positions>>[number];
++async function inspect(network: SolanaNetworkId, owner: Address, c: Candidate) {
++  const mint = address(c.mint);
++  const [metadata, edition] = await Promise.all([derive(mint), derive(mint, true)]);
++  const rpc = directSolana(network).rpc;
++  const [token, record, master] = (
++    await rpc
++      .getMultipleAccounts([mint, metadata, edition], {
++        encoding: 'base64',
++        commitment: 'confirmed',
++      })
++      .send()
++  ).value;
++  check(token && !token.executable && token.owner === c.program);
++  const state = getMintDecoder().decode(Buffer.from(token.data[0], 'base64'));
++  if (!state.isInitialized || state.decimals !== 0 || state.supply !== 1n) return null;
++  const authority = unwrapOption(state.mintAuthority);
++  if (authority && authority !== edition) return null;
++  const meta =
++    record && record.owner === metadataProgram && !record.executable
++      ? decodeMetadata(Buffer.from(record.data[0], 'base64'), mint)
++      : null;
++  const unique = (unwrapOption(state.extensions) ?? []).find((e) => e.__kind === 'TokenMetadata');
++  if (!meta && (!unique || unique.mint !== mint || token.owner !== TOKEN_2022_PROGRAM_ADDRESS))
++    return null;
++  const classic = !!(
++    token.owner === SPL &&
++    master &&
++    !master.executable &&
++    master.owner === metadataProgram &&
++    Buffer.from(master.data[0], 'base64')[0] === 6 &&
++    meta &&
++    (meta.standard === null || meta.standard === 0)
++  );
++  const nft: Nft = {
++    mint: { address: mint },
++    owner,
++    name: meta?.name || clean(unique?.name ?? '').slice(0, 64) || mint,
++    symbol: meta?.symbol ?? clean(unique?.symbol ?? '').slice(0, 16),
++    uri: meta?.uri ?? clean(unique?.uri ?? '').slice(0, 200),
++    json: {},
++    updateAuthorityAddress: meta?.authority ?? null,
++    sellerFeeBasisPoints: meta?.fee ?? 0,
++    collection: meta?.collection ?? null,
++    edition: classic ? { isOriginal: true } : null,
++    tokenStandard: classic ? 'NonFungible' : null,
++    media: null,
++    description: '',
++    compressed: false,
++    extras: { attributes: [], properties: {}, creators: meta?.creators ?? [] },
++    extensions: [],
++    frozen: c.frozen,
++  };
++  return { nft, classic, metadata, edition, mint, source: address(c.account) };
++}
++export async function collectibles(network: SolanaNetworkId, owner: Address) {
++  const candidates = (await positions(network, owner)).filter(
++    (p) => p.raw === 1n && p.decimals === 0
++  );
++  const nfts: Nft[] = [];
++  let partial = false;
++  for (let i = 0; i < candidates.length; i += 3) {
++    const batch = await Promise.allSettled(
++      candidates.slice(i, i + 3).map((c) => inspect(network, owner, c))
++    );
++    for (const entry of batch) {
++      if (entry.status === 'rejected') partial = true;
++      else if (entry.value) nfts.push(entry.value.nft);
++    }
++    if (batch.every((b) => b.status === 'rejected')) break;
++  }
++  if (partial && !nfts.length) throw Error('Cannot verify on-chain metadata');
++  return { nfts, partial, hiddenSpam: 0 };
++}
++
++// Token Metadata v4.0.0 generated transferV1 / burnV1 account order.
++// The metadata program itself represents omitted optional accounts.
++// Only classic master editions are in scope. No lookup table or remote bytes.
++export async function prepareCollectible(
++  network: SolanaNetworkId,
++  owner: Address,
++  mint: Address,
++  to?: Address
++) {
++  const version = endpoints.version();
++  const rpc = directSolana(network).rpc;
++  const owned = (await positions(network, owner)).filter(
++    (x) => x.mint === mint && x.raw === 1n && x.decimals === 0
++  );
++  check(owned.length === 1 && !owned[0].frozen && owner !== to);
++  const asset = await inspect(network, owner, owned[0]);
++  check(asset?.classic);
++  const { source, edition, metadata, nft } = asset;
++  const sys = address('11111111111111111111111111111111'),
++    instructions = address('Sysvar1nstructions1111111111111111111111111');
++  const ata = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
++  const read = (address: Address) => ({ address, role: AccountRole.READONLY });
++  const write = (address: Address) => ({ address, role: AccountRole.WRITABLE });
++  const signer = { address: owner, role: AccountRole.WRITABLE_SIGNER };
++  const absent = read(metadataProgram);
++  const destination = to
++    ? (await findAssociatedTokenPda({ owner: to, mint, tokenProgram: SPL }))[0]
++    : null;
++  const collection = nft.collection?.verified
++    ? write(await derive(address(nft.collection.key)))
++    : absent;
++  const accounts =
++    to && destination
++      ? [
++          write(source),
++          read(owner),
++          write(destination),
++          read(to),
++          read(mint),
++          write(metadata),
++          read(edition),
++          absent,
++          absent,
++          signer,
++          signer,
++          read(sys),
++          read(instructions),
++          read(SPL),
++          read(ata),
++          absent,
++          absent,
++        ]
++      : [
++          signer,
++          collection,
++          write(metadata),
++          write(edition),
++          write(mint),
++          write(source),
++          absent,
++          absent,
++          absent,
++          absent,
++          absent,
++          read(sys),
++          read(instructions),
++          read(SPL),
++        ];
++  const data = new Uint8Array(to ? 11 : 10);
++  data[0] = to ? 49 : 41; // TransferV1 or BurnV1, enum variant zero
++  data[2] = 1; // u64 amount, exactly one. Transfer authorizationData = None
++  const ix: Instruction = { programAddress: metadataProgram, accounts, data };
++  const hash = (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value;
++  const message = pipe(
++    createTransactionMessage({ version: 0 }),
++    (m) => setTransactionMessageFeePayer(owner, m),
++    (m) => setTransactionMessageLifetimeUsingBlockhash(hash, m),
++    (m) => appendTransactionMessageInstruction(ix, m)
++  );
++  const transaction = getBase64EncodedWireTransaction(compileTransaction(message));
++  const { value } = await rpc
++    .simulateTransaction(transaction, {
++      encoding: 'base64',
++      commitment: 'confirmed',
++      sigVerify: false,
++    })
++    .send();
++  check(value.err === null && version === endpoints.version());
++  return { transaction };
++}
 diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
 index 6f9f30c..44e9fe0 100644
 --- a/packages/shared/src/direct/endpoints.ts
@@ -693,19 +1965,48 @@ index 0000000..d5248ed
 +  },
 +};
 diff --git a/packages/shared/src/direct/solana.ts b/packages/shared/src/direct/solana.ts
-index 9267168..4ca9bb1 100644
+index 9267168..9731e0b 100644
 --- a/packages/shared/src/direct/solana.ts
 +++ b/packages/shared/src/direct/solana.ts
-@@ -17,6 +17,8 @@ export const SPL = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+@@ -15,8 +15,18 @@ import { TransportFailure } from './endpoints';
+ 
+ export const SPL = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
  const programs = [SPL, TOKEN_2022_PROGRAM_ADDRESS];
- type Position = { account: string; mint: string; raw: bigint; decimals: number; ui?: string };
+-type Position = { account: string; mint: string; raw: bigint; decimals: number; ui?: string };
++type Position = {
++  program: string;
++  frozen: boolean;
++  account: string;
++  mint: string;
++  raw: bigint;
++  decimals: number;
++  ui?: string;
++};
  export function metadata(id: SolanaNetworkId, mint: string, decimals: number) {
 +  if (mint === SOL_CONSTANTS.ADDRESS && decimals === 9)
 +    return { symbol: 'wSOL', name: 'Wrapped SOL', tags: ['verified'], coingeckoId: 'solana' };
    if (USDC_MINT_BY_NETWORK[id] === mint && decimals === 6)
      return { symbol: 'USDC', name: 'USD Coin', tags: ['verified'], coingeckoId: 'usd-coin' };
    // Untrusted on-chain names may impersonate real assets. Identify unknowns by mint.
-@@ -81,9 +83,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+@@ -30,7 +40,7 @@ function safe(n: bigint | number) {
+   check(Number.isSafeInteger(value) && value >= 0);
+   return value;
+ }
+-async function positions(id: SolanaNetworkId, owner: string) {
++export async function positions(id: SolanaNetworkId, owner: string) {
+   const rpc = directSolana(id).rpc;
+   const groups = await Promise.all(
+     programs.map(async (programId) => {
+@@ -50,6 +60,8 @@ async function positions(id: SolanaNetworkId, owner: string) {
+         check(decimals <= 255);
+         return {
+           account: pubkey,
++          program: programId,
++          frozen: parsed.info.state === 'frozen',
+           mint,
+           raw: BigInt(tokenAmount.amount),
+           decimals,
+@@ -81,9 +93,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
    ];
    const holdings = new Map<string, Position>();
    for (const p of tokens) {
@@ -717,7 +2018,7 @@ index 9267168..4ca9bb1 100644
      const held = holdings.get(p.mint);
      if (!held) {
        holdings.set(p.mint, { ...p });
-@@ -109,6 +110,7 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+@@ -109,6 +120,7 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
  };
  
  type TokenDelta = {
@@ -725,7 +2026,7 @@ index 9267168..4ca9bb1 100644
    owner?: string;
    mint: string;
    uiTokenAmount: { decimals: number | bigint; amount: string };
-@@ -190,7 +192,7 @@ function describe(
+@@ -190,7 +202,7 @@ function describe(
    if (outputs.length && !inputs.length) row.type = 'send';
    return row;
  }
@@ -734,7 +2035,7 @@ index 9267168..4ca9bb1 100644
    const result: B[] = [];
    for (let i = 0; i < values.length; i += 3)
      result.push(...(await Promise.all(values.slice(i, i + 3).map(fn))));
-@@ -206,8 +208,11 @@ export async function solanaHistory(
+@@ -206,8 +218,11 @@ export async function solanaHistory(
    const limit = Math.min(25, Math.max(1, paging.limit ?? paging.pageSize ?? 10));
    const page = paging.pageToken ?? paging.before;
    const cursors: Record<string, string | null> = page?.startsWith('{') ? JSON.parse(page) : {};
@@ -748,7 +2049,7 @@ index 9267168..4ca9bb1 100644
      const cursor = cursors[key];
      if (cursor === null) return [];
      const before = cursor ?? (key === owner && page && !page.startsWith('{') ? page : undefined);
-@@ -218,7 +223,43 @@ export async function solanaHistory(
+@@ -218,7 +233,43 @@ export async function solanaHistory(
          commitment: 'confirmed',
        })
        .send();
@@ -793,7 +2094,7 @@ index 9267168..4ca9bb1 100644
    const rows = Array.from(new Map(streams.flat().map((row) => [row.signature, row])).values());
    rows.sort((a, b) => Number(b.slot - a.slot));
    const selected = rows.slice(0, limit);
-@@ -233,13 +274,7 @@ export async function solanaHistory(
+@@ -233,13 +284,7 @@ export async function solanaHistory(
      if (count === list.length && count < limit) cursors[keys[i]] = null;
    });
    const transactions = await batches(selected, async (row) => {
@@ -950,6 +2251,57 @@ index d9c2d52..a490649 100644
    const data = query.data ?? stored?.balance;
    const tokens = data?.items ?? [];
    // The native item carries the chain's own name as its mint (see the three
+diff --git a/packages/shared/src/hooks/useDataAttribution.ts b/packages/shared/src/hooks/useDataAttribution.ts
+index 5820dbc..5a6015a 100644
+--- a/packages/shared/src/hooks/useDataAttribution.ts
++++ b/packages/shared/src/hooks/useDataAttribution.ts
+@@ -1,36 +1,14 @@
+-/**
+- * useDataAttribution — the credit owed to a network's data provider, read
+- * from the backend's network catalogue (`GET /v1/networks`, promise-cached
+- * for the app's lifetime). `null` while loading, when the catalogue cannot
+- * be read, or when the network owes none.
+- */
+-import { useEffect, useState } from 'react';
+-import { getNetworks } from '../api/services/network';
++import { useSyncExternalStore } from 'react';
++import { endpoints } from '../direct/endpoints';
+ import type { DataAttribution } from '../types/blockchain';
+ 
+ export function useDataAttribution(networkId?: string | null): DataAttribution | null {
+-  const [attribution, setAttribution] = useState<DataAttribution | null>(null);
+-
+-  useEffect(() => {
+-    if (!networkId) {
+-      setAttribution(null);
+-      return;
+-    }
+-    let cancelled = false;
+-    getNetworks()
+-      .then((networks) => {
+-        if (cancelled) return;
+-        setAttribution(networks.find((network) => network.id === networkId)?.attribution ?? null);
+-      })
+-      .catch(() => {
+-        // The catalogue failing is reported where it is loaded; the credit
+-        // simply stays absent here.
+-        if (!cancelled) setAttribution(null);
+-      });
+-    return () => {
+-      cancelled = true;
+-    };
+-  }, [networkId]);
+-
+-  return attribution;
++  useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  if (!networkId?.endsWith('-mainnet')) return null;
++  const provider = endpoints.optional?.prices;
++  if (provider === 'coingecko')
++    return { text: 'Data provided by CoinGecko', url: 'https://www.coingecko.com/en/api' };
++  if (provider === 'jupiter' && networkId === 'solana-mainnet')
++    return { text: 'Data provided by Jupiter', url: 'https://jup.ag/' };
++  return null;
+ }
 diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
 index d377629..4657198 100644
 --- a/packages/shared/src/hooks/useSendFlowState.ts
@@ -973,7 +2325,7 @@ index d377629..4657198 100644
        if (!held) return { ok: false, reason: 'tokenNotHeld' };
  
 diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
-index 93715b1..5221183 100644
+index 93715b1..3a97a6a 100644
 --- a/packages/shared/src/hooks/useSendTransaction.ts
 +++ b/packages/shared/src/hooks/useSendTransaction.ts
 @@ -198,8 +198,11 @@ export function useSendTransaction({
@@ -990,6 +2342,15 @@ index 93715b1..5221183 100644
              : 'direct.simulation'
          );
          setFeeEstimateFailed(true);
+@@ -313,7 +316,7 @@ export function useSendTransaction({
+           });
+         return result;
+       } catch (err) {
+-        console.error('[useSendTransaction] Transaction failed:', err);
++        console.error('[useSendTransaction] Transaction failed');
+         // Anonymous funnel event: the transfer failed. This is what turns
+         // `success` into a real completion-vs-failure rate instead of a
+         // constant. Coarse chain family only — never the address, amount or
 diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
 index a6d2c86..be45b88 100644
 --- a/packages/shared/src/index.ts
