@@ -70,7 +70,8 @@ def wait(*names, timeout=40):
         if nodes.keys() & set(names):
             return nodes
         time.sleep(0.6)
-    raise SystemExit("MWA UI timeout: " + ", ".join(names))
+    raise SystemExit("MWA UI timeout waiting for " + ", ".join(names)
+                     + " (known controls " + ", ".join(sorted(nodes)) + ")")
 
 
 def tap(name):
@@ -89,7 +90,14 @@ def foreground(activity):
 
 def enter(field, password, activity="MainActivity"):
     tap(field)
-    check(wait(field)[field][3], "input is not focused and masked")
+    end = time.monotonic() + 16
+    while time.monotonic() < end:
+        nodes = screen()
+        if field in nodes and nodes[field][3]:
+            break
+        time.sleep(0.5)
+    else:
+        raise SystemExit("MWA UI: input is not focused and masked")
     foreground(activity)
     adb("shell", "-T", 'read -r value && input text "$value"', data=password + b"\n")
     if adb("shell", "dumpsys input_method | grep -q mInputShown=true && echo yes || echo no") == "yes":
@@ -106,6 +114,8 @@ def network_connected():
 def catalog():
     """The runner supplies a host-restricted CONNECT proxy. Keep TLS intact."""
     offline()
+    counter = Path(os.environ["CATALOG_COUNT"])
+    initial = int(counter.read_text())
     proxy = adb("shell", "settings get global http_proxy")
     check(re.fullmatch(r"(10\.0\.2\.2|127\.0\.0\.1):[1-9]\d{0,4}", proxy), "expected isolated catalog proxy")
     try:
@@ -118,6 +128,7 @@ def catalog():
         check(network_connected() and adb("shell", "settings get global http_proxy") == proxy,
               "catalog transport unavailable")
         yield
+        check(int(counter.read_text()) > initial, "no confirmed HTTPS relay to the catalog host")
     finally:
         adb("shell", "cmd connectivity airplane-mode enable")
         adb("shell", "svc wifi disable")
@@ -130,6 +141,7 @@ def catalog():
 
 
 def create(password):
+    print("Creating disposable AVD wallet", flush=True)
     smoke.start()
     wait(smoke.CREATE, timeout=90)
     tap(smoke.CREATE)
@@ -147,6 +159,7 @@ def create(password):
     enter("password-confirm-input", password)
     wait("password-submit-button")
     done, skip = "success-go-to-wallet-button", "biometric-skip-button"
+    print("Confirming password for disposable AVD wallet", flush=True)
     with catalog():
         tap("password-submit-button")
         nodes = wait(done, skip, timeout=120)
@@ -160,13 +173,36 @@ def create(password):
     print("PASS disposable wallet created, reached Home offline", flush=True)
 
 
+def diagnose():
+    # Even on an error, no exception text, application data, logs or screenshots leave the AVD.
+    flags = {
+        "wallet-init": r"session could not start",
+        "native-crash": r"FATAL EXCEPTION|Fatal signal",
+        "runtime-error": r"ReactNativeJS:.*(Error|Exception)",
+        "socket-established": r"MobileWalletAdapterWebSocket: onConnected",
+        "protocol-error": r"Session error|session error|Invalid protocol|Invalid session",
+        "security-error": r"SecurityException",
+        "socket-retry": r"Connect attempt failed, retrying",
+        "invalid-argument": r"IllegalArgumentException",
+        "missing-class": r"NoClassDefFoundError|ClassNotFoundException",
+        "client-closed": r"Scenario closed",
+        "null-pointer": r"NullPointerException",
+    }
+    script = ";".join(f"s@^.*({pattern}).*$@{key}@p" for key, pattern in flags.items())
+    raw = adb("shell", f"logcat -d -b main -b crash -v brief | sed -nE '{script}' | sort -u")
+    print("Android events", sorted(set(raw.splitlines()) & flags.keys()), flush=True)
+
+
 def markers(pid):
     # Filter on the AVD. Do not copy unrelated log lines or exception details.
     command = (f"logcat -d -b main -v raw --pid={pid} -s MWAClient:I | "
                "sed -nE '/^MWA_(ASSOCIATED|CAPABILITIES_OK|AUTHORIZED|SAME_ACCOUNT|FAILED_[A-Z_]+)$/p'")
     lines = adb("shell", command).splitlines()
     for failure in ("DISCOVERY", "LAUNCH", "RESTART", "ASSOCIATION", "CAPABILITIES", "AUTHORIZATION",
-                    "RESPONSE", "ACCOUNT", "CONTINUITY"):
+                    "RESPONSE", "ACCOUNT", "CONTINUITY", "WEBSOCKET", "SESSION", "DISCONNECT",
+                    "TERMINATED", "CLOSED", "TIMEOUT", "STATE", "SECURITY", "ARGUMENT", "CANCELED"):
+        if "MWA_FAILED_" + failure in lines:
+            diagnose()
         check("MWA_FAILED_" + failure not in lines, "client failed at " + failure)
     check(not any(line.startswith("MWA_FAILED_") for line in lines), "client reported a session failure")
     return lines
@@ -198,7 +234,8 @@ def approve(stage):
             time.sleep(1)
             return
         time.sleep(0.6)
-    raise SystemExit("MWA sheet did not confirm exact test identity and action: " + stage)
+    raise SystemExit(f"MWA {stage} sheet missing " + ", ".join(sorted(required - nodes.keys()))
+                     + " (known controls " + ", ".join(sorted(nodes)) + ")")
 
 
 def session(password=None, *, upgraded=False):
@@ -219,6 +256,7 @@ def session(password=None, *, upgraded=False):
         print("PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)", flush=True)
         if password is None:
             return
+        print("Waiting for MWA unlock or network selection", flush=True)
         nodes = wait(smoke.LOCK, "switch", "connect", timeout=50)
         if smoke.LOCK in nodes:
             check("mwa-lock" in nodes, "unexpected password prompt")
@@ -244,6 +282,7 @@ def session(password=None, *, upgraded=False):
 
 def upgrade(path, password):
     check(path.is_file() and not path.is_symlink(), "invalid test upgrade")
+    print("Checking in-place upgrade and lock", flush=True)
     old, uid = smoke.installed()
     adb("shell", "am force-stop " + WALLET)
     result = adb("install", "-r", str(path.resolve()), timeout=180)
@@ -272,8 +311,18 @@ def main():
     adb("shell", "wm size 1080x2400")
     adb("shell", "wm density 320")
     time.sleep(2)
-    session()
+    # Warm up the wallet just as a user would. Both authorization sessions
+    # below require full MWA association and getCapabilities, including after update.
+    smoke.start()
+    wait(smoke.CREATE, timeout=90)
+    try:
+        session()
+    except SystemExit as error:
+        print("Pre-onboarding capability check unsuccessful", error, flush=True)
     adb("shell", "am force-stop " + WALLET)
+    port = int(os.environ["CATALOG_PORT"])
+    check(1 <= port <= 65535, "invalid catalog port")
+    adb("shell", f"settings put global http_proxy 10.0.2.2:{port}")
     password = secrets.token_hex(16).encode("ascii")
     create(password)
     session(password)

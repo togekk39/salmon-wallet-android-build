@@ -5,7 +5,9 @@ import json
 import os
 import runpy
 import secrets
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -156,14 +158,18 @@ class AndroidTools(unittest.TestCase):
         subprocess.run([TOOLS / "zipalign", "-f", "-P", "16", "4", raw, app], check=True)
         return app
 
-    def test_mwa_release_profile(self):
+    def build_mwa_base(self, code):
         (self.work / "res/values/strings.xml").write_text(
             f'<resources><string name="app_name">{TEST_LABEL}</string></resources>')
-        (self.work / "AndroidManifest.xml").write_text(MANIFEST.replace(PACKAGE, TEST_PACKAGE))
+        manifest = MANIFEST.replace(PACKAGE, TEST_PACKAGE).replace('versionCode="77"', f'versionCode="{code}"')
+        (self.work / "AndroidManifest.xml").write_text(manifest)
         subprocess.run([TOOLS / "aapt2", "compile", "--dir", "res", "-o", "mwa.zip"],
                        cwd=self.work, check=True)
         subprocess.run([TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", "AndroidManifest.xml",
                         "mwa.zip", "-o", "mwa.apk"], cwd=self.work, check=True)
+
+    def test_mwa_release_profile(self):
+        self.build_mwa_base(TEST_IDENTITY[2])
         apk = self.fixture("no production config", base="mwa.apk")
         missing = subprocess.run([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY], capture_output=True)
         self.assertNotEqual(missing.returncode, 0)
@@ -196,6 +202,75 @@ class AndroidTools(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertNotEqual(subprocess.run([VERIFY, mode, file, *identity, *cert],
                                                    capture_output=True).returncode, 0)
+
+    def test_mwa_offline_signer(self):
+        # Run a clean copy of the recipe with no user credentials or real signing policy.
+        recipe = self.work / "recipe"
+        (recipe / "scripts").mkdir(parents=True)
+        (recipe / "config").mkdir()
+        for script in ("sign-mwa-update.py", "verify-apk.py"):
+            shutil.copyfile(ROOT / "scripts" / script, recipe / "scripts" / script)
+        build = dict(applicationId=TEST_PACKAGE, version=TEST_IDENTITY[1], sha="a" * 40,
+                     versionCode=1, upgradeVersionCode=2)
+        (recipe / "config/mwa-test.json").write_text(json.dumps(build))
+        env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "ANDROID_HOME") if k in os.environ}
+        env.update(HOME=str(self.work), TMPDIR=str(self.work))
+        key, password = self.work / "update.p12", self.work / "password"
+        password.write_text(secrets.token_hex(24) + "\n")
+        password.chmod(0o600)
+        options = ["-keystore", key, "-storetype", "PKCS12", "-alias", "mwatest", "-storepass:file", password]
+        subprocess.run(["keytool", "-genkeypair", *options, "-keyalg", "RSA", "-keysize", "2048",
+                        "-dname", "CN=Disposable offline fixture", "-validity", "1"],
+                       env=env, check=True, capture_output=True)
+        key.chmod(0o600)
+        pin = hashlib.sha256(subprocess.check_output(["keytool", "-exportcert", *options], env=env)).hexdigest()
+        history = self.work / "signed-versions.json"
+        output = self.work / "update.apk"
+
+        def sign(code, digest, minimum, error=None, cert=pin):
+            policy = dict(applicationId=TEST_PACKAGE, certificateSha256=cert, lastSignedCode=minimum)
+            (recipe / "config/mwa-signer.json").write_text(json.dumps(policy))
+            previous = history.read_bytes() if history.exists() else None
+            proc = subprocess.run([sys.executable, "-I", recipe / "scripts/sign-mwa-update.py",
+                                   "--keystore", key, "--password-file", password, "--code", str(code),
+                                   "--input", apk, "--sha256", digest, "--output", output],
+                                  cwd=recipe, env=env, capture_output=True, text=True)
+            if password.read_text().strip() in proc.stdout + proc.stderr:
+                self.fail("offline signing command leaked a test secret")
+            self.assertFalse((self.work / ".signing-lock").exists())
+            if error:
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(error, proc.stderr)
+                self.assertFalse(output.exists())
+                self.assertEqual(history.read_bytes() if history.exists() else None, previous)
+                return
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            row = json.loads(proc.stdout)
+            self.assertEqual(row["versionCode"], code)
+            self.assertEqual(row["certificateSha256"], pin)
+            self.assertEqual(row["unsigned_sha256"], digest)
+            self.assertEqual(row["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertEqual(row["upstream_sha"], build["sha"])
+            output.unlink()
+            return row
+
+        self.build_mwa_base(1)
+        apk = self.fixture(base="mwa.apk")
+        first_digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+        sign(1, first_digest, 0, "Wrong signing certificate", cert="0" * 64)
+        first = sign(1, first_digest, 0)
+        sign(1, first_digest, 1, "next unused versionCode")
+        self.build_mwa_base(2)
+        apk = self.fixture(base="mwa.apk")
+        original = apk.read_bytes()
+        second_digest = hashlib.sha256(original).hexdigest()
+        sign(2, second_digest, 2, "stale history")
+        # Keep the altered APK structurally valid so that the digest check catches the change.
+        self.fixture(JS + "// modified", base="mwa.apk")
+        sign(2, second_digest, 1, "APK digest differs")
+        apk.write_bytes(original)
+        second = sign(2, second_digest, 1)
+        self.assertEqual(json.loads(history.read_text())["versions"], [first, second])
 
     def test_quarantine(self):
         apk = self.fixture(JS + 'const unsafe = "http://127.0.0.1:8081/staging";')

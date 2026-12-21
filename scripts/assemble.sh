@@ -37,8 +37,9 @@ python3 "$root/scripts/verify-apk.py" "$mode" "$out/unsigned.apk" "$pkg" "$1" "$
 jq --arg javac "$java_version" --arg rnJavac "$rn_java" '. + {javac:$javac,rnJavac:$rnJavac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
 (cd "$out" && sha256sum unsigned.apk tools.json > SHA256SUMS.txt)
 
-# The second version is solely for an isolated adb install -r test. It never
-# enters the candidate archive or the signing workflow.
+# The second version is built for an isolated adb install -r test. It never
+# enters the production signing workflow. The independent MWA test channel
+# can retain both versions for owner-controlled signing and a repeatable update test.
 next=$(($2 + 1))
 cd ../../..
 sed -e "s/@CODE@/$2/" -e "s/@NEXT@/$next/" -e "s/@VERSION@/$1/" "$root/tests/upgrade.patch" |

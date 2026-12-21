@@ -1,0 +1,108 @@
+name: Verify exact signed MWA update pair
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/android-community-release]
+    paths:
+      - 'tests/mwa-proof/**'
+      - 'tests/mwa-session.py'
+      - 'tests/recheck-mwa.py'
+      - 'tests/mwa-client/**'
+      - 'tests/mwa/**'
+      - 'tests/catalog-tunnel.py'
+      - 'scripts/emulator-smoke.sh'
+      - '.github/workflows/mwa-recheck.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mwa-signed-pair
+  cancel-in-progress: true
+jobs:
+  installed:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/codex/android-community-release'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CHANNEL: mwa-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: select
+        name: Bind both original artifacts to the reviewed workflow and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src=tests/mwa-proof/inputs.json
+          run=$(jq -er .buildRun "$src")
+          sha=$(jq -er .recipe "$src")
+          pin=$(jq -er .upstream "$src")
+          [[ $run =~ ^[1-9][0-9]+$ && $sha =~ ^[a-f0-9]{40}$ && $pin =~ ^[a-f0-9]{40}$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$run" | jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and .head_sha == $sha and
+            .path == ".github/workflows/mwa-test.yml" and
+            ((.event == "push" and .head_branch == "codex/android-community-release") or
+             (.event == "workflow_dispatch" and .head_branch == "main"))
+          ' >/dev/null
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          for which in first second; do
+            id=$(jq -er --arg key "$which" '.[$key].artifact' "$src")
+            [[ $id =~ ^[1-9][0-9]+$ ]]
+            kind=unsigned
+            if [[ $which == second ]]; then kind=upgrade-test; fi
+            gh api "$api/artifacts/$id" | jq -e --arg sha "$sha" --argjson run "$run" \
+              --arg prefix "$kind-mwa-test-$pin-$run-" '
+              .workflow_run.id == $run and .workflow_run.head_sha == $sha and
+              .expired == false and (.name | startswith($prefix)) and
+              (.digest | test("^sha256:[0-9a-f]{64}$"))
+            ' >/dev/null
+            echo "$which=$id" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.select.outputs.run }}
+          artifact-ids: ${{ steps.select.outputs.first }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.select.outputs.run }}
+          artifact-ids: ${{ steps.select.outputs.second }}
+          merge-multiple: true
+          path: work/upgrade
+          digest-mismatch: error
+      - name: Check catalog HTTP status without storing the response
+        run: |
+          curl -sS --retry 2 --max-time 25 --output /dev/null --write-out 'Network catalog HTTPS %{http_code}\n' \
+            https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod/v1/networks
+      - name: Reproduce both exact files from their public APK signatures, check SHA256 and Android signatures
+        run: |
+          mkdir -p work/mwa
+          curl -fsS --retry 2 --max-time 45 \
+            https://files.pythonhosted.org/packages/46/56/8396b514b13012e8cd229fd501c34130155d07a4786c56bdd07ad3ce21f6/apksigcopier-1.1.1-py3-none-any.whl \
+            -o work/mwa/apksigcopier.whl
+          python3 -I tests/recheck-mwa.py
+      - name: Build a separately signed dApp using Solana Mobile's Android MWA client
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: tests/mwa-client/build.sh
+      - name: Check Devnet MWA authorization before and after in-place upgrade
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk

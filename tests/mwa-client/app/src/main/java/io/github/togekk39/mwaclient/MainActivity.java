@@ -127,7 +127,29 @@ public final class MainActivity extends Activity {
                 return;
             }
             mark("MWA_AUTHORIZED");
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            // Treat library messages as private. Emit only predefined failure categories.
+            Throwable cause = ex instanceof java.util.concurrent.ExecutionException ? ex.getCause() : ex;
+            if (cause instanceof LocalAssociationScenario.ConnectionFailedException) {
+                String message = cause.getMessage();
+                if ("Unable to connect to websocket server".equals(message)) failure = "MWA_FAILED_WEBSOCKET";
+                else if ("Closing before session establishment due to session error".equals(message))
+                    failure = "MWA_FAILED_SESSION";
+                else if ("Disconnected before session established".equals(message)) failure = "MWA_FAILED_DISCONNECT";
+                else if ("Session terminated before session establishment".equals(message))
+                    failure = "MWA_FAILED_TERMINATED";
+                else failure = "MWA_FAILED_CLOSED";
+            } else if (cause instanceof java.util.concurrent.TimeoutException) {
+                failure = "MWA_FAILED_TIMEOUT";
+            } else if (cause instanceof IllegalStateException) {
+                failure = "MWA_FAILED_STATE";
+            } else if (cause instanceof SecurityException) {
+                failure = "MWA_FAILED_SECURITY";
+            } else if (cause instanceof IllegalArgumentException) {
+                failure = "MWA_FAILED_ARGUMENT";
+            } else if (cause instanceof java.util.concurrent.CancellationException) {
+                failure = "MWA_FAILED_CANCELED";
+            }
             mark(failure);
         } finally {
             scenario.close();

@@ -47,7 +47,7 @@ echo 'Preparing isolated Android 36 emulator'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' emulator "$image"
 "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "$image" <<<no
 if [[ ${CHANNEL:-} == mwa-test ]]; then
-  # Test the exact previously verified file that will be offered for download.
+  # Install only the pair whose hashes and signatures this job has verified.
   (cd work/mwa-signed && sha256sum --check --strict SHA256SUMS.txt)
   cp -- "$1" "$private/test.apk"
 else
@@ -93,7 +93,12 @@ device shell wm dismiss-keyguard
 device shell cmd connectivity airplane-mode enable
 device shell svc wifi disable
 device shell svc data disable
-sleep 5
+for _ in {1..30}; do
+  device shell dumpsys connectivity > "$private/network" || fail 'network state unavailable'
+  if grep -Eq 'Active default network: none([[:space:]]|$)' "$private/network" &&
+      [[ $(device shell settings get global airplane_mode_on) == 1 ]]; then break; fi
+  sleep 1
+done
 
 offline() {
   [[ $(device shell settings get global airplane_mode_on) == 1 ]] || fail 'airplane mode not enabled'
@@ -153,8 +158,7 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   for _ in {1..30}; do [[ -s $private/port ]] && break; sleep 0.2; done
   port=$(cat "$private/port")
   [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail 'catalog port'
-  device shell settings put global http_proxy "10.0.2.2:$port"
-  python3 -I tests/mwa-session.py work/mwa-signed/second.apk
+  CATALOG_PORT="$port" CATALOG_COUNT="$private/relayed" python3 -I tests/mwa-session.py work/mwa-signed/second.apk
 else
   python3 -I scripts/upgrade-smoke.py "$private/upgrade.apk" "$next"
 fi
