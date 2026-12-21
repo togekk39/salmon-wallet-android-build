@@ -1,4 +1,4 @@
-name: Isolated c7 to c8 upgrade using the scheduled builder
+name: Isolated c7 to c8 upgrade using the scheduled builder and patched dependency checks
 on:
   push:
     branches: [codex/direct-rpc]
