@@ -1113,7 +1113,7 @@ import { getPowerupAvailability } from "../../work/upstream/packages/shared/src/
 import {
   parsePowerupSwitches,
   toPowerupAllowlist,
-} from "../../work/upstream/packages/shared/src/utils/powerupSwitches";
+} from "../../work/upstream/packages/shared/src/utils/powerup-switches";
 const catalog = async (network) =>
   toPowerupAllowlist(
     parsePowerupSwitches(await getPowerupAvailability(network)),

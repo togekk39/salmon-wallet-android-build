@@ -49,6 +49,7 @@ for item in idl.get("types", []):
     if "event" in item["name"].lower():
         print("DETAIL",item["name"]," ".join(f["name"] for f in item["type"]["fields"]))
 for item in idl.get("instructions", []):
+    print("IX",item["name"],bytes(item["discriminator"]).hex())
     if item["name"] in ("stake","unstake","claim","request_unstake"):
         print("INSTRUCTION",item["name"]," ".join(" ".join(item.get("docs",[])).split())[:380])
 for item in idl.get("constants",[]):

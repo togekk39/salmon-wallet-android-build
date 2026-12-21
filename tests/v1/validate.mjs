@@ -63,7 +63,7 @@ async function execute() {
   for(const row of log.split('\n')) {
     if (/^\s*(Test Files|Tests) [\d \w|()]+$/.test(row)) console.log(row.trim());
   }
-  if(child.status!==0 || !/Tests\s+4 passed \(4\)/.test(log)) {
+  if(child.status!==0 || !/Tests\s+5 passed \(5\)/.test(log)) {
     for(const s of ['VERSION_NUMBER_NOT_SUPPORTED','VersionedTransaction','timed out','Transaction simulation failed',
       'SolanaError','AssertionError','RPC restricted','TypeError','ReferenceError','fetch failed','transport',
       'Transaction version','block height exceeded','direct.simulation','insufficient funds','skipped','failed to load'])
@@ -71,7 +71,7 @@ async function execute() {
     for(const f of new Set(log.match(/src\/(?:blockchain\/solana|utils)\/[\w.-]+\.ts:\d+:\d+/g))) console.log('Frame',f);
     throw Error('upstream test');
   }
-  console.log('PASS two unsigned previews including v1, a v1 SOL transfer and a >1232-byte v1 dApp approval');
+  console.log('PASS two unsigned previews including v1, a v1 SOL transfer and a >1232-byte v1 dApp approval and network table isolation');
   assert.equal(await rpc('getGenesisHash'),hash);
   const paid=(await rpc('getSignaturesForAddress',owner,{commitment:'confirmed'})).filter(x=>!x.err);
   assert.equal(paid.length,3); // one faucet and two sends

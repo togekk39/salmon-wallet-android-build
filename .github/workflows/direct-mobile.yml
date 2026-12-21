@@ -51,6 +51,5 @@ jobs:
           NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test:coverage --maxWorkers=2 "--transformIgnorePatterns=$pattern" > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
           python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/regression.log"
           grep -Eq '^Test Suites: +148 passed, 148 total$' "$RUNNER_TEMP/regression.log"
-          count=$(sed -nE 's/^Tests: +([0-9]+) passed, \1 total$/\1/p' "$RUNNER_TEMP/regression.log")
-          [[ $count =~ ^[0-9]+$ && $count -ge 1057 ]]
+          grep -Eq '^Tests: +1109 passed, 1109 total$' "$RUNNER_TEMP/regression.log"
           exit "$status"

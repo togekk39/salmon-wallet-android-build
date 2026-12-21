@@ -1,4 +1,4 @@
-name: Four opt-in Solana v1 checks on an isolated modern validator
+name: Four opt-in Solana v1 checks plus network table isolation on an isolated modern validator
 on:
   push:
     branches: [codex/direct-rpc]

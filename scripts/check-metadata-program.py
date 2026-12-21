@@ -19,17 +19,17 @@ def get(method, params):
         return json.load(reply)["result"]
 
 
-def account(key, executable):
+def account(key, executable, owner=LOADER):
     row = get("getAccountInfo", [key, {"encoding": "base64", "commitment": "finalized"}])["value"]
-    if row["owner"] != LOADER or row["executable"] is not executable or row["data"][1] != "base64":
+    if row["owner"] != owner or row["executable"] is not executable or row["data"][1] != "base64":
         raise ValueError("invalid program owner or state")
     return base64.b64decode(row["data"][0], validate=True)
 
 
-def metadata():
+def metadata(program=PROGRAM):
     if get("getGenesisHash", []) != MAINNET:
         raise ValueError("unexpected cluster")
-    data = account(PROGRAM, True)
+    data = account(program, True)
     if len(data) != 36 or int.from_bytes(data[:4], "little") != 2:
         raise ValueError("not an upgradeable program")
     digits = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -42,12 +42,25 @@ def metadata():
     if int.from_bytes(row[:4], "little") != 3 or row[45:49] != b"\x7fELF":
         raise ValueError("missing ELF")
     code = row[45:]
-    print("Metaplex program", PROGRAM, "slot", int.from_bytes(row[4:12], "little"),
+    print("Solana program", program, "slot", int.from_bytes(row[4:12], "little"),
           "bytes", len(code), "SHA256", hashlib.sha256(code).hexdigest())
     return code
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--inventory"]:
+        for program in ("BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY",
+                        "cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK",
+                        "noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV"):
+            row = get("getAccountInfo", [program, {"encoding":"base64","commitment":"finalized","dataSlice":{"length":0,"offset":0}}])["value"]
+            if row["owner"] == LOADER:
+                metadata(program)
+            elif row["owner"] == "BPFLoader2111111111111111111111111111111111":
+                data = account(program, True, row["owner"])
+                print("Legacy loader",program,len(data),hashlib.sha256(data).hexdigest())
+            else:
+                raise ValueError("Unknown owner")
+        raise SystemExit()
     code = metadata()
     if len(sys.argv) > 1:
         if hashlib.sha256(code).hexdigest() != "31f0a627dba051a938de650464e55cc5397a4be0fd496929c1f9cf02fe5e9011":
