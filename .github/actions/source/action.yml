@@ -1,0 +1,19 @@
+name: Install pinned mobile workspace
+description: Fetch one source commit and install only its frozen workspace
+inputs:
+  sha:
+    required: true
+    description: Full upstream commit
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PIN: ${{ inputs.sha }}
+      run: scripts/bootstrap.sh "$PIN"
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: work/upstream/.nvmrc
+        package-manager-cache: false
+    - shell: bash
+      run: scripts/install.sh

@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'io.github.togekk39.mwaclient'
+    compileSdk = 37
+    buildToolsVersion = '37.0.0'
+    defaultConfig {
+        applicationId = 'io.github.togekk39.mwaclient'
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1'
+    }
+    buildTypes {
+        debug {
+            // Never reuse a runner or developer's default debug identity.
+            signingConfig = null
+        }
+    }
+}
+
+def client = 'com.solanamobile:mobile-wallet-adapter-clientlib:2.2.1'
+def common = 'com.solanamobile:mobile-wallet-adapter-common:2.2.1'
+configurations {
+    mwaArchives { canBeConsumed = false }
+}
+dependencies {
+    implementation client
+    mwaArchives "${client}@aar"
+    mwaArchives "${common}@aar"
+}
+
+// SHA-256 from the publishers' Maven Central module metadata.
+def verifyMwa = tasks.register('verifyMwa') {
+    def archives = configurations.mwaArchives
+    inputs.files(archives)
+    doLast {
+        def expected = [
+            'mobile-wallet-adapter-clientlib-2.2.1.aar': '65244c614957a0be24b54891d702e29b87df4bfdfdb07bd598216b2f16489022',
+            'mobile-wallet-adapter-common-2.2.1.aar': '5753043b43adc0f475434dd0ead347e4b72734da0d7c6508fc5522a4d2f7b785'
+        ]
+        def actual = archives.files.collectEntries { file ->
+            [(file.name): java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()]
+        }
+        if (actual != expected) throw new GradleException('Unexpected Solana Mobile Android libraries')
+    }
+}
+tasks.named('preBuild') { dependsOn verifyMwa }

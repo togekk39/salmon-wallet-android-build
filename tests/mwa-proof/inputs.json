@@ -1,0 +1,19 @@
+{
+  "buildRun": 50739166349,
+  "recipe": "c3fbad6de26307507a28ec4c632ab2b648b5e25a",
+  "upstream": "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1",
+  "first": {
+    "artifact": 17412818094,
+    "versionCode": 3,
+    "unsigned": "27825f8af73d0df64dc100700971ae65d8887910957840f39c815de28c13ce31",
+    "signed": "412477a5f333c6197f4e5c19731430571a6abd090829a50130b96f00be310405",
+    "offset": 140861440
+  },
+  "second": {
+    "artifact": 17413070941,
+    "versionCode": 4,
+    "unsigned": "591472b58abbced6b02e0fb123698c3592e733268f2c5ab1315563989d1db8db",
+    "signed": "aa6c775f681dc5320a104ae1f5bc968cb7197e70d6f510161d324298cb087ee2",
+    "offset": 140861440
+  }
+}

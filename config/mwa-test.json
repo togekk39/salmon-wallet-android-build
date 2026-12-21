@@ -1,0 +1,9 @@
+{
+  "repository": "Salmon-HQ/salmon-wallet-frontend",
+  "sha": "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1",
+  "version": "1.5.0",
+  "versionCode": 3,
+  "upgradeVersionCode": 4,
+  "applicationId": "io.github.togekk39.salmonwallet.mwatest",
+  "label": "Salmon Wallet (Unofficial MWA Test)"
+}

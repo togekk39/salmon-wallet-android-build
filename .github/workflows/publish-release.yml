@@ -1,0 +1,140 @@
+name: Protected Android release
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      code:
+        required: true
+        type: string
+      artifact_id:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+permissions: {}
+env:
+  PIN: ${{ inputs.sha }}
+  CODE: ${{ inputs.code }}
+  UNSIGNED_HASH: ${{ inputs.digest }}
+jobs:
+  sign:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      vars.COMMUNITY_SIGNING_ENABLED == 'true'
+    environment: android-signing
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      manifest: ${{ steps.seal.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - name: Reconfirm approved pin, signer policy, release history and exact artifact
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/resolve-upstream.py --channel stable --output work/approved.json
+          python3 scripts/provenance.py prepare
+          jq -er '"PACKAGE=" + .applicationId, "VERSION=" + .stable.version, "CERT=" + .certificateSha256' config/upstream.json >> "$GITHUB_ENV"
+      - name: Sign the approved digest only
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: scripts/sign-apk.sh work/input/unsigned.apk work/result.apk "$PACKAGE" "$VERSION" "$CODE" "$CERT"
+      - id: seal
+        run: python3 scripts/provenance.py seal
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-stable-${{ inputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/signed/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  attest:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/signed
+          digest-mismatch: error
+      - env:
+          ARTIFACT_ID: ${{ needs.sign.outputs.artifact_id }}
+          SIGNED_MANIFEST: ${{ needs.sign.outputs.manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/provenance.py verify
+          (cd work/signed && sha256sum --check --strict SHA256SUMS.txt)
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: work/signed/SHA256SUMS.txt
+          create-storage-record: false
+  publish:
+    needs: [sign, attest]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/signed
+          digest-mismatch: error
+      - name: Verify attested checksums and promote a complete draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_MANIFEST: ${{ needs.sign.outputs.manifest }}
+        run: |
+          [[ $SIGNED_MANIFEST =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  work/signed/SHA256SUMS.txt\n' "$SIGNED_MANIFEST" | sha256sum --check --strict
+          python3 scripts/publish-release.py work/signed

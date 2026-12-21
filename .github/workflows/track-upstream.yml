@@ -1,0 +1,126 @@
+name: Salmon MWA unsigned updates
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        description: Track MWA or the separate generic community candidates
+        options: [mwa, community]
+        default: mwa
+      rebuild:
+        type: boolean
+        description: Build again even without an update (allocates a new MWA code on success)
+        default: false
+permissions: {}
+concurrency:
+  group: salmon-track-and-release
+  cancel-in-progress: false
+jobs:
+  mwa:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.channel == 'mwa')
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/mwa-auto.yml
+    with:
+      rebuild: ${{ inputs.rebuild || false }}
+  resolve:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
+      (inputs.channel == 'community' ||
+       (github.event_name == 'schedule' && vars.COMMUNITY_TRACKING_ENABLED == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      dev: ${{ steps.dev.outputs.build }}
+      dev_sha: ${{ steps.dev.outputs.sha }}
+      dev_version: ${{ steps.dev.outputs.version }}
+      stable: ${{ steps.stable.outputs.build }}
+      sha: ${{ steps.stable.outputs.sha }}
+      version: ${{ steps.stable.outputs.version }}
+      code: ${{ steps.stable.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/resolve-upstream.py --channel stable --output work/stable.json
+      - id: dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          flags=()
+          if [[ $REBUILD == true ]]; then flags+=(--rebuild); fi
+          python3 scripts/resolve-upstream.py --channel development --output work/development.json "${flags[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/development.json
+            work/stable.json
+          if-no-files-found: error
+          retention-days: 30
+      - if: steps.stable.outputs.build == 'true' && vars.COMMUNITY_SIGNING_ENABLED != 'true'
+        run: echo "Signing is disabled. Only unsigned candidates can be built." >> "$GITHUB_STEP_SUMMARY"
+  development:
+    needs: resolve
+    if: needs.resolve.outputs.dev == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-android.yml
+    with:
+      channel: development
+      sha: ${{ needs.resolve.outputs.dev_sha }}
+      version: ${{ needs.resolve.outputs.dev_version }}
+      code: '1'
+  record:
+    needs: [resolve, development]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          DIGEST: ${{ needs.development.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^[a-f0-9]{64}$ ]]
+          printf '%s\n' "$DIGEST" > verified.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: success-development-${{ needs.resolve.outputs.dev_sha }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: verified.txt
+          retention-days: 90
+  production:
+    needs: resolve
+    if: needs.resolve.outputs.stable == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-android.yml
+    with:
+      channel: stable
+      sha: ${{ needs.resolve.outputs.sha }}
+      version: ${{ needs.resolve.outputs.version }}
+      code: ${{ needs.resolve.outputs.code }}
+  release:
+    needs: [resolve, production]
+    if: vars.COMMUNITY_SIGNING_ENABLED == 'true' && needs.resolve.outputs.stable == 'true'
+    permissions:
+      actions: read
+      contents: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      sha: ${{ needs.resolve.outputs.sha }}
+      code: ${{ needs.resolve.outputs.code }}
+      digest: ${{ needs.production.outputs.digest }}
+      artifact_id: ${{ needs.production.outputs.artifact_id }}

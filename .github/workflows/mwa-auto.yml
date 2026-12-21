@@ -1,0 +1,250 @@
+name: Validate MWA from the previous verified APK
+on:
+  workflow_call:
+    inputs:
+      rebuild:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.pin.outputs.build }}
+      sha: ${{ steps.pin.outputs.sha }}
+      version: ${{ steps.pin.outputs.version }}
+      code: ${{ steps.pin.outputs.code }}
+      state: ${{ steps.pin.outputs.state }}
+      old_code: ${{ steps.pin.outputs.old_code }}
+      old_version: ${{ steps.pin.outputs.old_version }}
+      old_sha: ${{ steps.pin.outputs.old_sha }}
+      old_recipe: ${{ steps.pin.outputs.old_recipe }}
+      old_artifact: ${{ steps.pin.outputs.old_artifact }}
+      old_run: ${{ steps.pin.outputs.old_run }}
+      old_digest: ${{ steps.pin.outputs.old_digest }}
+      previous: ${{ steps.pin.outputs.previous }}
+      review_id: ${{ steps.review.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: python3 -I scripts/mwa_track.py resolve
+      - id: review
+        if: steps.pin.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-mwa-${{ github.run_attempt }}
+          path: work/review.json
+          if-no-files-found: error
+          retention-days: 30
+  candidate:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-android.yml
+    with:
+      automatic: true
+      channel: mwa-test
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      code: ${{ needs.plan.outputs.code }}
+  rebuild-previous:
+    needs: plan
+    if: needs.plan.outputs.previous == 'rebuilt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      PIN: ${{ needs.plan.outputs.old_sha }}
+      VERSION: ${{ needs.plan.outputs.old_version }}
+      CODE: ${{ needs.plan.outputs.old_code }}
+      CHANNEL: mwa-test
+      CI: 'true'
+      MWA_AUTOMATIC: 'true'
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.old_recipe }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh build
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: scripts/build-android.sh "$PIN" "$VERSION" "$CODE"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: internal-rebuilt-previous-${{ github.run_attempt }}
+          path: work/output/unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  verify:
+    needs: [plan, candidate, rebuild-previous]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.candidate.result == 'success' &&
+      ((needs.plan.outputs.previous == 'archived' && needs.rebuild-previous.result == 'skipped') ||
+       (needs.plan.outputs.previous == 'rebuilt' && needs.rebuild-previous.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CHANNEL: mwa-test
+      MWA_AUTOMATIC: 'true'
+      PIN: ${{ needs.plan.outputs.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CODE: ${{ needs.plan.outputs.code }}
+      OLD_CODE: ${{ needs.plan.outputs.old_code }}
+      OLD_VERSION: ${{ needs.plan.outputs.old_version }}
+      OLD_DIGEST: ${{ needs.plan.outputs.old_digest }}
+    outputs:
+      digest: ${{ steps.pair.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - env:
+          CURRENT_ID: ${{ needs.candidate.outputs.artifact_id }}
+          PRIOR_ID: ${{ needs.rebuild-previous.outputs.id || needs.plan.outputs.old_artifact }}
+        run: '[[ $CURRENT_ID =~ ^[1-9][0-9]*$ && $PRIOR_ID =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.previous == 'archived' && needs.plan.outputs.old_run || github.run_id }}
+          artifact-ids: ${{ needs.rebuild-previous.outputs.id || needs.plan.outputs.old_artifact }}
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - id: pair
+        name: Verify previous and new inputs and sign disposable installation copies
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          file=unsigned.apk
+          if [[ $OLD_CODE == 4 && -n $OLD_DIGEST ]]; then file=upgrade.apk; fi
+          mv "work/previous/$file" work/previous/previous.apk
+          scripts/sign-mwa-test.sh
+          echo "digest=$(sha256sum work/input/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Build independent MWA dApp
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: tests/mwa-client/build.sh
+      - name: Verify Devnet authorization, update, retained wallet and launcher unlock
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
+  bundle:
+    needs: [plan, candidate, verify]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.candidate.result == 'success' &&
+      needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+      archive: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.plan.outputs.review_id }}
+          merge-multiple: true
+          path: work
+          digest-mismatch: error
+      - name: Reverify the tested unsigned file and prepare the offline signing bundle
+        env:
+          PIN: ${{ needs.plan.outputs.sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CODE: ${{ needs.plan.outputs.code }}
+          OLD_CODE: ${{ needs.plan.outputs.old_code }}
+          EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          python3 -I scripts/package-mwa.py
+          echo "SHORT_SHA=${PIN:0:12}" >> "$GITHUB_ENV"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MWA-verified-c${{ needs.plan.outputs.code }}-${{ env.SHORT_SHA }}-${{ github.run_attempt }}
+          path: work/verified/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+  record:
+    needs: [plan, verify, bundle]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' &&
+      needs.bundle.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Advance mwa-history only after verified upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_STATE: ${{ needs.plan.outputs.state }}
+          PIN: ${{ needs.plan.outputs.sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          CODE: ${{ needs.plan.outputs.code }}
+          EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
+          ARTIFACT_ID: ${{ needs.bundle.outputs.id }}
+          ZIP_DIGEST: ${{ needs.bundle.outputs.archive }}
+        run: python3 -I scripts/mwa_track.py record
