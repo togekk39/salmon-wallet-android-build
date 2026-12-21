@@ -2,6 +2,8 @@
 
 自動化只提供**未簽署的非官方測試版**。取自 Salmon Wallet V3 的 `staging`，請只用全新無資產的測試錢包。勿在此版本輸入現有助記詞或操作主網資產。
 
+**簽署前請閱讀[安全檢查和未解決事項](MWA-SAFETY.md)。** 測試版保留正式 API 和主網功能。請勿複製機密到剪貼簿，拒絕無法驗證來源的 dApp。官方最低版本服務仍可能要求提高 `versionName`，單獨提高 Android 的 `versionCode` 不保證能進入錢包。
+
 ## 找到可簽署的下載檔
 
 1. 登入 GitHub，開啟 [Salmon MWA unsigned updates](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/track-upstream.yml)，選 `main` 成功執行的摘要。無更新時，摘要也會連到上次通過的版本。[最新紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json)列出版號、上游 SHA、APK 和 ZIP 的 SHA-256、runId 及 artifact。
@@ -26,7 +28,9 @@ keytool -exportcert -alias mwatest -keystore "$KEYSTORE" -storepass:file "$PASSW
 
 ## 每次簽署和覆蓋更新
 
-進入可信的簽署工具根目錄。把下載的 ZIP 重新命名成 `update.zip` 放在家目錄的 `Downloads`。從同一次成功的 GitHub 工作摘要分別複製兩個小寫 SHA-256。在離線環境執行以下指令。
+進入可信的簽署工具根目錄，執行 `bash sign-local.sh`。只需提供下載的原始 ZIP 絕對路徑、同一次成功執行摘要的 APK 和 ZIP 兩個 SHA-256、金鑰與密碼檔絕對路徑。檢查顯示的版本、上游、差異清單、依賴通報及權限後，輸入畫面指定的 `SIGN <版號>`。任何其他輸入都會取消。成功時在 ZIP 旁產生 `-signed.apk`。
+
+若直接使用 Python，以下範例假設把下載的 ZIP 重新命名成 `update.zip` 放在家目錄的 `Downloads`。請一樣在離線環境執行。
 
 ```bash
 read -r -p 'APK SHA-256  ' APK_SHA
@@ -48,6 +52,7 @@ python3 -I scripts/sign-mwa-update.py \
 - [追蹤工作](../.github/workflows/track-upstream.yml)在 `main` 每 6 小時查詢一次，UTC 00:17、06:17、12:17、18:17，臺灣時間 02:17、08:17、14:17、20:17。GitHub 可能延遲執行。公開倉庫連續 60 天沒有活動可能停用排程，可從 Actions 頁面選 Enable workflow。
 - 首次從已驗證的版號 4 建立自動化基準版 5。成功後，只有上游 `staging` 新 SHA 會自動產生下一版，兩次檢查間的多次提交合併成當時最新的候選。會驗證官方倉庫、完整來源及快轉歷史。上游分支改名、歷史分歧、工具鏈漂移、補丁不適用、測試失敗時停止，不把失敗版本記成成功。
 - 手動選 **Run workflow → main → mwa** 可立即查詢。通常不要勾 `rebuild`。若下載檔過期或已審查的建置配方需要重建，勾選後，即使上游 SHA 相同也會在成功後使用新號碼。失敗後先查看失敗步驟，再以新的工作重試。
+- [重新檢查已通過的下載檔](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/mwa-inspect.yml)可在 `main` 手動執行。該流程會核對前次成功工作，重新下載原始 ZIP，使用目前的本機簽署工具規則檢查 APK。操作不需要私鑰，不簽署、不更新版號。未來自動建置上傳檔案後，也會先執行同一項檢查才寫入版號紀錄。
 - [MWA 驗收流程](../.github/workflows/mwa-auto.yml)獨立取得上一版和這次的未簽署 APK。若前版已過保存期限，會重建前版並將 `sourceOfPrevious` 記為 `rebuilt`，不宣稱與過期檔案逐位元相同。預設按先前的配方重新建置，初始版號 4 過期則使用當前配方加上鎖定的原始碼與版號。
 - 在全新 Android 36 AOSP 模擬器，用同一把一次性測試金鑰簽署兩個暫存副本。由獨立 Android App 透過 Solana Mobile clientlib 連接並取得 Devnet 授權，`adb install -r` 更新，檢查 UID、原密碼、重授權帳戶及桌面啟動。建立與解鎖需要上游服務。這項測試不會簽署任何交易或訊息，也不會接觸原更新私鑰。
 - 打包時獨立核對供下載的未簽署 APK 雜湊與模擬器輸入相符。唯有最後的 `record` 工作可寫入 `mwa-history/state.json`，更新時核對原始檔案 SHA，衝突就停止。這個專用分支保存每次成功的版號與雜湊，請保護分支，勿刪除、重設或直接修改。它與你本機保存的實際簽署紀錄分開管理。原始正式通道保持隔離，不會自動發布 Release。

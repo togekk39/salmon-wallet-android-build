@@ -177,7 +177,9 @@ def record(env):
     summary(f"### [Download verified unsigned MWA c{code}]({link(row)})\n\n"
             f"Version {row['versionName']} · Android 36 · Devnet · c{code-1} → c{code} · same account\n\n"
             f"APK SHA-256: `{row['sha256']}`\n\nZIP SHA-256: `{row['zipSha256']}`\n\n"
-            "Unofficial test build. Review changes and warnings before signing locally. No mainnet funds.")
+            "Unofficial test build. Check the isolated dependency audit, source changes and APK warnings "
+            "before local signing. The MWA test policy permits specific existing moderate advisories "
+            "for empty test wallets only. Do not import a real wallet or use mainnet funds.")
     print(f"Recorded MWA c{code} · APK SHA-256 {row['sha256']} · ZIP SHA-256 {row['zipSha256']}")
 
 

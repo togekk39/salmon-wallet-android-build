@@ -43,13 +43,13 @@ def unique_keys(pairs):
     return data
 
 
-def read_bundle(bundle, apk, expected, bundle_digest=None):
+def read_bundle(bundle, apk, expected, bundle_digest):
     """Never unpack paths or execute tools from a download. Trust the independent digest."""
     with bundle.open("rb") as src:
-        if bundle_digest is not None:
-            require(hashlib.file_digest(src, "sha256").hexdigest() == bundle_digest,
-                    "Bundle SHA-256 does not match the verified GitHub artifact")
-            src.seek(0)
+        require(isinstance(bundle_digest, str) and re.fullmatch(r"[0-9a-f]{64}", bundle_digest)
+                and hashlib.file_digest(src, "sha256").hexdigest() == bundle_digest,
+                "Bundle SHA-256 does not match the verified GitHub artifact")
+        src.seek(0)
         with zipfile.ZipFile(src) as z:
             entries = z.infolist()
             require(len(entries) == len(FILES) + 1 and set(z.namelist()) == FILES | {CHECKSUMS},
@@ -90,11 +90,43 @@ def read_bundle(bundle, apk, expected, bundle_digest=None):
                     and all(re.fullmatch("[0-9a-f]{40}", info[k]) for k in ("sha", "recipe"))
                     and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", info["versionName"])
                     and type(info["previousCode"]) is int and type(info["versionCode"]) is int
-                    and BASELINE <= info["previousCode"] < info["versionCode"] <= MAX_CODE,
+                    and BASELINE <= info["previousCode"] == info["versionCode"] - 1 < MAX_CODE
+                    and all(isinstance(info.get(k), list) and all(isinstance(v, str) for v in info[k])
+                            for k in ("permissions", "abi", "warnings")),
                     "Unverified or incompatible MWA build information")
+            require(review.get("reviewBeforeSigning") is True and review.get("ref") == "refs/heads/staging"
+                    and review.get("sourceOfPrevious") in ("archived", "rebuilt")
+                    and review["sourceOfPrevious"] == info.get("sourceOfPrevious")
+                    and re.fullmatch(r"[0-9a-f]{40}", review.get("previousSha", ""))
+                    and review.get("compareUrl") ==
+                    f"https://github.com/{UPSTREAM}/compare/{review['previousSha']}...{info['sha']}"
+                    and isinstance(review.get("files"), list)
+                    and all(isinstance(p, str) and p for p in review["files"])
+                    and review.get("sensitiveFiles") == [p for p in review["files"]
+                                                         if not (p.startswith("docs/") and p.endswith(".md"))],
+                    "Missing or invalid MWA review")
             with z.open("unsigned.apk") as source, apk.open("xb") as output:
                 shutil.copyfileobj(source, output)
-            return info
+            return info, review
+
+
+def confirm_review(info, review, last):
+    """Ask only after the bundle and report match the locally inspected APK."""
+    code = info["versionCode"]
+    print(f"MWA {info['versionName']} / c{code} / {info['sha']}\n"
+          f"https://github.com/{REPOSITORY}/actions/runs/{info['runId']}\n"
+          f"{review['compareUrl']}\n建置設定 {info['recipe']}\n"
+          f"檔案變更 {len(review['files'])}，需審查 {len(review['sensitiveFiles'])}\n"
+          f"權限 {json.dumps(info['permissions'])}\n警告 {json.dumps(info['warnings'])}",
+          file=sys.stderr)
+    if last != info["previousCode"]:
+        print(f"注意跳版。只驗證自 c{info['previousCode']} 升級，最後一次本機簽署是 c{last}。", file=sys.stderr)
+    if info["sourceOfPrevious"] == "rebuilt":
+        print("前版檔案已過期，升級驗證使用重建的前版。", file=sys.stderr)
+    print("MWA 測試版允許特定已知的中度相依套件通報。請勿匯入真實助記詞或存入資產。", file=sys.stderr)
+    print(f"確認已審查變更、依賴通報和警告後，輸入 SIGN {code} 繼續，其他輸入將停止。",
+          file=sys.stderr, flush=True)
+    require(sys.stdin.readline(64).strip() == f"SIGN {code}", "Signing cancelled before key access")
 
 
 def verify(apk, code, version, signed=False):
@@ -158,7 +190,7 @@ def sign(args):
         unsigned, signed = Path(tmp) / "unsigned.apk", Path(tmp) / "signed.apk"
         last = history[-1]["versionCode"] if history else 0
         if args.bundle:
-            info = read_bundle(src, unsigned, args.sha256, args.bundle_sha256)
+            info, review = read_bundle(src, unsigned, args.sha256, args.bundle_sha256)
             code, version, sha = info["versionCode"], info["versionName"], info["sha"]
             require(code > last, "Duplicate or downgraded versionCode")
         else:
@@ -173,8 +205,9 @@ def sign(args):
         before = verify(unsigned, code, version)
         require(before["sha256"] == args.sha256, "APK changed during inspection")
         if args.bundle:
-            require(all(info[k] == before[k] for k in ("abi", "permissions", "warnings") if k in info),
+            require(all(info[k] == before[k] for k in ("abi", "permissions", "warnings")),
                     "Bundled report does not match local APK inspection")
+            confirm_review(info, review, last)
         der = run(["keytool", "-exportcert", "-keystore", args.keystore, "-alias", "mwatest",
                    "-storepass:file", args.password_file])
         require(hashlib.sha256(der).hexdigest() == cert, "Wrong signing certificate")
@@ -205,12 +238,12 @@ if __name__ == "__main__":
         parser.add_argument("--" + field, required=True, type=Path)
     parser.add_argument("--code", type=int, help="Required for legacy --input only")
     parser.add_argument("--sha256", required=True, help="Independent unsigned APK SHA-256 from trusted workflow")
-    parser.add_argument("--bundle-sha256", help="Optional independent ZIP SHA-256 from GitHub")
+    parser.add_argument("--bundle-sha256", help="Independent ZIP SHA-256 from GitHub, required with --bundle")
     args = parser.parse_args()
     if args.input and (args.code is None or args.bundle_sha256 is not None):
         parser.error("--input requires --code and cannot use --bundle-sha256")
-    if args.bundle and args.code is not None:
-        parser.error("--bundle reads the Android versionCode from verified metadata")
+    if args.bundle and (args.code is not None or not args.bundle_sha256):
+        parser.error("--bundle requires --bundle-sha256 and reads the Android versionCode from verified metadata")
     try:
         sign(args)
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.TimeoutExpired,
