@@ -98,6 +98,15 @@ export async function classic({ r, sender, receiver, submit, settled, chain, gen
   assert.equal((await r.getTokenSupply(addr,{commitment:'confirmed'}).send()).value.amount,'0');
   const removed = (await r.getMultipleAccounts([meta, edition, await ataOf(receiver.address)],
     {commitment:'confirmed',encoding:'base64'}).send()).value;
-  assert.deepEqual(removed,[null,null,null]);
-  console.log('PASS wallet BurnV1, stale owner refused, zero supply and closed metadata, edition and ATA');
+  // This program revision retains an uninitialized one-byte record for the
+  // uncollected creation fee. Only the edition and token accounts disappear.
+  const [record, closedEdition, closedAta] = removed;
+  assert.equal(closedEdition, null);
+  assert.equal(closedAta, null);
+  assert.equal(record.owner, program);
+  assert.equal(record.executable, false);
+  assert.equal(record.space, 1n);
+  assert.deepEqual(record.data, ['AA==', 'base64']);
+  assert.equal(record.lamports, 10_000_000n);
+  console.log('PASS wallet BurnV1, stale owner refused, zero supply, closed edition and ATA, verified one-byte fee record');
 }
