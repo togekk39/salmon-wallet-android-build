@@ -1,9 +1,10 @@
 diff --git a/apps/mobile/__tests__/app/create-seed-copy.test.tsx b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
-index 1886e30..8f8565e 100644
+index 496009c..3939138 100644
 --- a/apps/mobile/__tests__/app/create-seed-copy.test.tsx
 +++ b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
-@@ -16,7 +16,13 @@ jest.mock('react-i18next', () => ({
-
+@@ -15,9 +15,15 @@ jest.mock('react-i18next', () => ({
+ }));
+ 
  const mockPush = jest.fn();
 +let mockWordCount: string | undefined;
 +const mockSetStashItem = jest.fn();
@@ -11,29 +12,36 @@ index 1886e30..8f8565e 100644
 +  bits === 128 ? PHRASE : Array.from({ length: 24 }, (_, i) => `zzfixture${i + 1}`).join(' ')
 +);
  const mockRemoveStashItem = jest.fn();
-
+ 
  jest.mock('expo-router', () => ({
 +  useLocalSearchParams: () => ({ wordCount: mockWordCount }),
    router: { back: jest.fn(), push: (...args: unknown[]) => mockPush(...args) },
    // Focus happens once here, on mount.
-@@ -31,8 +37,8 @@ jest.mock('@salmon/shared', () =>
-   require('../../test-utils/sharedWith').sharedWith({
-     ...jest.requireActual('../../test-utils/themeTokens'),
--    generateMnemonic: () => PHRASE,
-+    generateMnemonic: (bits: number) => mockGenerate(bits),
-     generateValidationPositions: () => [1, 2, 3],
-     validateMnemonicWords: () => ({ isValid: false, results: [] }),
--    setStashItem: jest.fn(),
-+    setStashItem: (...args: unknown[]) => mockSetStashItem(...args),
-     removeStashItem: (key: string) => mockRemoveStashItem(key),
-     useSecretCopied: jest.requireActual('@salmon/shared/src/hooks/useSecretCopied').useSecretCopied,
-@@ -42,4 +48,5 @@ jest.mock('@salmon/shared', () =>
-
+   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+@@ -39,7 +45,7 @@ jest.mock('@salmon/shared', () =>
+ // The stash the pending phrase hook writes.
+ jest.mock('../../../../packages/shared/src/storage/stash', () => ({
+   ...jest.requireActual('../../../../packages/shared/src/storage/stash'),
+-  setStashItem: jest.fn(),
++  setStashItem: (...args: unknown[]) => mockSetStashItem(...args),
+   removeStashItem: (key: string) => mockRemoveStashItem(key),
+ }));
+ jest.mock('../../../../packages/shared/src/storage/types', () => {
+@@ -50,10 +56,11 @@ jest.mock('../../../../packages/shared/src/storage/types', () => {
+ // Where the phrase hook takes its generator from.
+ jest.mock('../../../../packages/shared/src/crypto/mnemonic', () => ({
+   ...jest.requireActual('../../../../packages/shared/src/crypto/mnemonic'),
+-  generateMnemonic: () => PHRASE,
++  generateMnemonic: (bits: number) => mockGenerate(bits),
+ }));
+ 
  jest.mock('../../src/icons', () => ({
 +  WarningIcon: () => null,
    CheckCircleIcon: () => null,
    SparkleIcon: () => null,
-@@ -58,13 +65,16 @@ jest.mock('../../src/components', () => {
+   iconSize: { md: 20 },
+@@ -70,21 +77,24 @@ jest.mock('../../src/components', () => {
+     OnboardingLayout: (props: Record<string, React.ReactNode>) =>
        React.createElement(View, null, props.title, props.body, props.secondary, props.action),
      ScreenHeader: () => null,
 -    SeedWordGrid: () => null,
@@ -51,15 +59,17 @@ index 1886e30..8f8565e 100644
 +      disabled?: boolean;
        testID?: string;
        children: string;
-@@ -72,5 +82,5 @@ jest.mock('../../src/components', () => {
+     }) =>
        React.createElement(
          TouchableOpacity,
 -        { onPress, testID },
 +        { onPress, testID, disabled },
          React.createElement(Text, null, children)
        ),
-@@ -95,4 +105,77 @@ jest.mock('../../src/components', () => {
-
+     TextButton: Passthrough,
+@@ -107,6 +117,79 @@ jest.mock('../../src/components', () => {
+ });
+ 
  import CreateWalletScreen from '../../app/(auth)/create';
 +import SeedWarningScreen from '../../app/(auth)/seed-warning';
 +
@@ -134,12 +144,15 @@ index 1886e30..8f8565e 100644
 +    }
 +  );
 +});
-
+ 
  describe('the create flow seed-phrase copy', () => {
-@@ -104,5 +187,5 @@ describe('the create flow seed-phrase copy', () => {
-
+   it('copies through the clearing clipboard and the button says when it is cleared', async () => {
+@@ -116,7 +199,7 @@ describe('the create flow seed-phrase copy', () => {
+     fireEvent.press(screen.getByTestId('create-copy-seed-button'));
+ 
      await waitFor(() => expect(screen.getByText('wallet.create.copied_clears')).toBeTruthy());
 -    expect(mockSecretCopy).toHaveBeenCalledWith(PHRASE);
 +    expect(mockSecretCopy).toHaveBeenCalledWith(screen.getByTestId('grid').props.children);
    });
  });
+ 

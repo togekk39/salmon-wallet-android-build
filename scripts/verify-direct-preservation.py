@@ -6,7 +6,7 @@ import subprocess
 import zipfile
 
 BASE = Path(__file__).resolve().parents[1]
-PIN = "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1"
+PIN = "d8ca47db6d9e4d16091184f1c94b98623c515765"
 M = "apps/mobile/"
 S = "packages/shared/src/"
 GROUPS = {
@@ -23,8 +23,7 @@ GROUPS = {
 }
 
 
-def verify(path):
-    source = BASE / "work/upstream"
+def verify(path, source):
     git = ["git", "-C", source]
     if subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip() != PIN:
         raise ValueError("Wrong source")
@@ -60,4 +59,6 @@ def verify(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_zip", type=Path)
-    verify(parser.parse_args().source_zip)
+    parser.add_argument("--source", type=Path, default=BASE / "work/upstream")
+    args = parser.parse_args()
+    verify(args.source_zip, args.source)

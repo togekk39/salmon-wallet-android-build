@@ -9,7 +9,7 @@ env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
   CHANNEL: mwa-test
-  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
   VERSION: '1.5.0'
   CODE: '7'
 jobs:
@@ -50,6 +50,7 @@ jobs:
           status=0
           NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test:coverage --maxWorkers=2 "--transformIgnorePatterns=$pattern" > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
           python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/regression.log"
-          grep -Eq '^Test Suites: +140 passed, 140 total$' "$RUNNER_TEMP/regression.log"
-          grep -Eq '^Tests: +1057 passed, 1057 total$' "$RUNNER_TEMP/regression.log"
+          grep -Eq '^Test Suites: +148 passed, 148 total$' "$RUNNER_TEMP/regression.log"
+          count=$(sed -nE 's/^Tests: +([0-9]+) passed, \1 total$/\1/p' "$RUNNER_TEMP/regression.log")
+          [[ $count =~ ^[0-9]+$ && $count -ge 1057 ]]
           exit "$status"

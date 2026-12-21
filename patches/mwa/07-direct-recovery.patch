@@ -32,7 +32,7 @@ index 8a164b8..fb63ca7 100644
                )}
                style={styles.notice}
 diff --git a/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx b/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
-index 66168d0..0f98e91 100644
+index 573f124..db05cd1 100644
 --- a/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
 +++ b/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
 @@ -23,7 +23,6 @@ import {
@@ -70,7 +70,7 @@ index 66168d0..0f98e91 100644
                        : formatValue(usdTotal)}
                  </Text>
 diff --git a/apps/mobile/src/components/NftsTab/NftsTab.tsx b/apps/mobile/src/components/NftsTab/NftsTab.tsx
-index 0a1738b..82ccaa6 100644
+index 2a606c0..c41358e 100644
 --- a/apps/mobile/src/components/NftsTab/NftsTab.tsx
 +++ b/apps/mobile/src/components/NftsTab/NftsTab.tsx
 @@ -182,6 +182,7 @@ export function NftsTab({
@@ -165,7 +165,7 @@ index 1d0da62..36affa6 100644
    ) : null;
  }
 diff --git a/apps/mobile/src/providers/AppProviders.tsx b/apps/mobile/src/providers/AppProviders.tsx
-index 27ba9c5..d235112 100644
+index 5034991..e99a523 100644
 --- a/apps/mobile/src/providers/AppProviders.tsx
 +++ b/apps/mobile/src/providers/AppProviders.tsx
 @@ -3,6 +3,7 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
@@ -193,7 +193,7 @@ index 27ba9c5..d235112 100644
      write: (key, value) =>
        SecureStore.setItemAsync(key, value, {
          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-@@ -101,6 +103,7 @@ export function useAppFonts() {
+@@ -106,6 +108,7 @@ export function useAppFonts() {
   */
  export function AppProviders({ children }: { children: ReactNode }) {
    const [queryClient] = useState(() => createQueryClient());
@@ -319,7 +319,7 @@ index 98af123..5a53333 100644
              <View style={styles.wrap}>
                {(['off', 'jupiter', 'coingecko'] as const)
 diff --git a/packages/shared/src/api/services/dapp.ts b/packages/shared/src/api/services/dapp.ts
-index 394c6d2..8198a41 100644
+index 4cdb9ba..8198a41 100644
 --- a/packages/shared/src/api/services/dapp.ts
 +++ b/packages/shared/src/api/services/dapp.ts
 @@ -1,50 +1,13 @@
@@ -333,10 +333,11 @@ index 394c6d2..8198a41 100644
 - * API Endpoints:
 - * - GET /v1/dapp/metadata - Fetch metadata for a dApp by URL
 - */
--
--import { apiClient } from '../client';
- import type { DappMetadata } from '../../types/trusted-app';
++import type { DappMetadata } from '../../types/trusted-app';
  
+-import { apiClient } from '../client';
+-import type { DappMetadata } from '../../types';
+-
 -// ============================================================================
 -// DApp Service Functions
 -// ============================================================================
@@ -379,10 +380,10 @@ index 394c6d2..8198a41 100644
      return null;
    }
  }
-diff --git a/packages/shared/src/api/services/exchangeRates.ts b/packages/shared/src/api/services/exchangeRates.ts
-index a114f64..ffa5369 100644
---- a/packages/shared/src/api/services/exchangeRates.ts
-+++ b/packages/shared/src/api/services/exchangeRates.ts
+diff --git a/packages/shared/src/api/services/exchange-rates.ts b/packages/shared/src/api/services/exchange-rates.ts
+index 70f738e..85830aa 100644
+--- a/packages/shared/src/api/services/exchange-rates.ts
++++ b/packages/shared/src/api/services/exchange-rates.ts
 @@ -1,14 +1,14 @@
  /**
   * Exchange Rates Service
@@ -392,13 +393,13 @@ index a114f64..ffa5369 100644
   * Implements a 15-minute in-memory cache. On failure, falls back to USD-only
   * so the app degrades gracefully.
   *
-  * @module api/services/exchangeRates
+  * @module api/services/exchange-rates
   */
  
 -import { apiClient } from '../client';
 +import { endpoints } from '../../direct/endpoints';
  import { SmartCache } from '../../utils/cache';
- import type { ExchangeRates } from '../../types/currency';
+ import type { ExchangeRates } from '../../types';
  
 @@ -39,31 +39,59 @@ export const FALLBACK_RATES: ExchangeRates = {
  // ============================================================================
@@ -529,7 +530,7 @@ index 4cbe56f..bff931d 100644
  }
  
 diff --git a/packages/shared/src/api/services/nft-burn.ts b/packages/shared/src/api/services/nft-burn.ts
-index 2b4e21c..337d4c4 100644
+index fab9fd9..1a3b3c1 100644
 --- a/packages/shared/src/api/services/nft-burn.ts
 +++ b/packages/shared/src/api/services/nft-burn.ts
 @@ -1,47 +1,14 @@
@@ -543,13 +544,14 @@ index 2b4e21c..337d4c4 100644
 - */
 -
 -import { apiClient } from '../client';
+-import type { SolanaNetworkId } from '../../types';
 +import { address } from '@solana/kit';
 +import { prepareCollectible } from '../../direct/collectibles';
- import type { SolanaNetworkId } from '../../types/blockchain';
++import type { SolanaNetworkId } from '../../types/blockchain';
  import type {
    BurnNftParams,
    PreparedNftTransactionResponse as TransactionResponse,
- } from '../../types/nft';
+ } from '../../types';
  
 -/**
 - * Create a transaction to burn an NFT
@@ -584,10 +586,10 @@ index 2b4e21c..337d4c4 100644
 +  return prepareCollectible(networkId, address(params.ownerAddress), address(params.mintAddress));
  }
 diff --git a/packages/shared/src/api/services/nft-transfer.ts b/packages/shared/src/api/services/nft-transfer.ts
-index df113fa..4aa0c8b 100644
+index 93e3278..4aa0c8b 100644
 --- a/packages/shared/src/api/services/nft-transfer.ts
 +++ b/packages/shared/src/api/services/nft-transfer.ts
-@@ -1,22 +1,5 @@
+@@ -1,24 +1,7 @@
 -/**
 - * NFT Transfer Service
 - *
@@ -607,11 +609,15 @@ index df113fa..4aa0c8b 100644
 - */
 -
 -import { apiClient } from '../client';
+-import type { SolanaNetworkId } from '../../types';
+-import type { PreparedNftTransactionResponse as TransactionResponse } from '../../types';
 +import { address } from '@solana/kit';
 +import { prepareCollectible } from '../../direct/collectibles';
- import type { SolanaNetworkId } from '../../types/blockchain';
- import type { PreparedNftTransactionResponse as TransactionResponse } from '../../types/nft';
++import type { SolanaNetworkId } from '../../types/blockchain';
++import type { PreparedNftTransactionResponse as TransactionResponse } from '../../types/nft';
  
+ export interface TransferNftParams {
+   /** Mint address of the NFT being sent. */
 @@ -29,37 +12,14 @@ export interface TransferNftParams {
    destinationAddress: string;
  }
@@ -692,7 +698,7 @@ index 5d9a7af..f22e1ce 100644
 +  return entries;
  }
 diff --git a/packages/shared/src/api/services/price.ts b/packages/shared/src/api/services/price.ts
-index 38c2ce9..4d4974c 100644
+index 926426f..4d4974c 100644
 --- a/packages/shared/src/api/services/price.ts
 +++ b/packages/shared/src/api/services/price.ts
 @@ -1,235 +1,147 @@
@@ -707,14 +713,15 @@ index 38c2ce9..4d4974c 100644
 - * - GET /v1/coin/{coinId}  - Detailed coin info
 - * - GET /v1/coin/{platform}/contract/{address} - Coin info by contract address (mint)
 - */
--
--import { apiClient, ApiError } from '../client';
 +/** Optional data only. Unknown contract addresses are never sent to a data vendor. */
 +import { endpoints } from '../../direct/endpoints';
 +import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
 +import { SOL_CONSTANTS, splMint } from '../../utils/balance';
- import type { MarketChartData, CoinInfo } from '../../types/price';
++import type { MarketChartData, CoinInfo } from '../../types/price';
  
+-import { apiClient, ApiError } from '../client';
+-import type { MarketChartData, CoinInfo } from '../../types';
+-
 -// ============================================================================
 -// Resolved coin-id cache
 -// ============================================================================
@@ -784,7 +791,7 @@ index 38c2ce9..4d4974c 100644
 -    return data;
 -  } catch (error) {
 -    // Handled degradation: the caller gets null and renders a chart-less
--    // state. Warn, not error — see exchangeRates.ts for the rationale.
+-    // state. Warn, not error — see exchange-rates.ts for the rationale.
 -    console.warn(`[PriceService] Failed to fetch chart for ${coinId}:`, error);
 +    const data = await pending;
 +    return endpoints.version() === version ? data : null;
@@ -1006,7 +1013,7 @@ index 38c2ce9..4d4974c 100644
 -    return data;
 -  } catch (error) {
 -    // Handled degradation: resolves to null, caller renders without market
--    // data. Warn, not error — see exchangeRates.ts for the rationale.
+-    // data. Warn, not error — see exchange-rates.ts for the rationale.
 -    console.warn(`[PriceService] Failed to fetch coin info for ${coinId}:`, error);
 +export async function getCoinInfo(coinId: string, currency = 'usd'): Promise<CoinInfo | null> {
 +  if (currency.toLowerCase() !== 'usd') return null;
@@ -1063,7 +1070,7 @@ index 38c2ce9..4d4974c 100644
 +      : null;
  }
 diff --git a/packages/shared/src/api/services/solana-nft.ts b/packages/shared/src/api/services/solana-nft.ts
-index 5aa2c25..bdd8e97 100644
+index 6eb5636..bdd8e97 100644
 --- a/packages/shared/src/api/services/solana-nft.ts
 +++ b/packages/shared/src/api/services/solana-nft.ts
 @@ -1,194 +1,24 @@
@@ -1076,11 +1083,12 @@ index 5aa2c25..bdd8e97 100644
 - * (module header). Salmon-api routes DAS calls through Triton with a Helius
 - * fallback; the `helius-` prefix here is shape-only (canonical mapper).
 - */
--
--import { apiClient } from '../client';
 +import { address } from '@solana/kit';
 +import { collectibles } from '../../direct/collectibles';
- import type { Nft } from '../../types/nft';
++import type { Nft } from '../../types/nft';
+ 
+-import { apiClient } from '../client';
+-import type { Nft } from '../../types';
 -import { normalizeIpfsUrl } from '../../utils/url';
 -
 -// ============================================================================
@@ -1170,7 +1178,7 @@ index 5aa2c25..bdd8e97 100644
 -}
 -
 -type BackendNftResponse = { data: BackendNft[]; pagination?: BackendPagination } | BackendNft[];
- 
+-
 -/**
 - * The backend caps a page at 100 NFTs (`MAX_LIMIT`) and defaults to 50 when
 - * no `limit` is sent. Requesting a single default page silently truncates
@@ -1436,7 +1444,7 @@ index 00602c1..5e734c2 100644
 -}
 +export const getSkrStake = readSkrStake;
 diff --git a/packages/shared/src/blockchain/bitcoin/factory.ts b/packages/shared/src/blockchain/bitcoin/factory.ts
-index 52ae752..9a403b6 100644
+index faf1285..60f4260 100644
 --- a/packages/shared/src/blockchain/bitcoin/factory.ts
 +++ b/packages/shared/src/blockchain/bitcoin/factory.ts
 @@ -58,6 +58,8 @@ export interface DeriveBitcoinAccountsOptions {
@@ -1449,7 +1457,7 @@ index 52ae752..9a403b6 100644
        return bitcoin.networks.testnet;
      case 'bitcoin-mainnet':
 diff --git a/packages/shared/src/blockchain/bitcoin/networks.ts b/packages/shared/src/blockchain/bitcoin/networks.ts
-index 2e6f9ab..debe31a 100644
+index 20429b4..23a1d33 100644
 --- a/packages/shared/src/blockchain/bitcoin/networks.ts
 +++ b/packages/shared/src/blockchain/bitcoin/networks.ts
 @@ -14,6 +14,13 @@ export const BITCOIN_NETWORKS: Record<string, BitcoinNetwork> = {
@@ -1466,31 +1474,8 @@ index 2e6f9ab..debe31a 100644
    'bitcoin-testnet': {
      id: 'bitcoin-testnet',
      name: 'Bitcoin Testnet',
-diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
-index c629098..c8ea6a5 100644
---- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
-+++ b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
-@@ -15,7 +15,6 @@ import {
-   validateDestinationAccount as validateDestination,
-   type ValidationResult,
- } from './validation';
--import { SOL_CONSTANTS } from '../../utils/balance';
- import { summarizeBalance } from '../portfolioTotals';
- import type { SolanaNetwork } from '../../types/blockchain';
- import type { SolanaWalletBalance } from '../../types/balance';
-@@ -164,8 +163,8 @@ export class SolanaReadAccount {
- 
-     // Sort: SOL first, then by usdBalance descending
-     items.sort((a, b) => {
--      const aIsSol = !a.mint || a.mint === SOL_CONSTANTS.ADDRESS;
--      const bIsSol = !b.mint || b.mint === SOL_CONSTANTS.ADDRESS;
-+      const aIsSol = !a.mint;
-+      const bIsSol = !b.mint;
-       if (aIsSol) return -1;
-       if (bIsSol) return 1;
-       return (b.usdBalance || 0) - (a.usdBalance || 0);
 diff --git a/packages/shared/src/blockchain/solana/networks.ts b/packages/shared/src/blockchain/solana/networks.ts
-index 4d27b23..22c839e 100644
+index 226e70d..6457696 100644
 --- a/packages/shared/src/blockchain/solana/networks.ts
 +++ b/packages/shared/src/blockchain/solana/networks.ts
 @@ -31,6 +31,12 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
@@ -1514,6 +1499,40 @@ index 4d27b23..22c839e 100644
  };
  
  /** The version Send builds for a network. */
+diff --git a/packages/shared/src/blockchain/solana/solana-read-account.ts b/packages/shared/src/blockchain/solana/solana-read-account.ts
+index be0a663..212b87d 100644
+--- a/packages/shared/src/blockchain/solana/solana-read-account.ts
++++ b/packages/shared/src/blockchain/solana/solana-read-account.ts
+@@ -15,13 +15,12 @@ import {
+   validateDestinationAccount as validateDestination,
+   type ValidationResult,
+ } from './validation';
+-import { SOL_CONSTANTS } from '../../utils/balance';
+ import { summarizeBalance } from '../portfolio-totals';
+-import type { SolanaNetwork } from '../../types';
+-import type { SolanaWalletBalance } from '../../types';
+-import type { SolanaBalanceItem } from '../../types';
+-import type { FetchSolanaBalanceFn, FetchSolanaTransactionsFn } from '../../types';
+-import type { FetchNftsFromBackendFn, Nft } from '../../types';
++import type { SolanaNetwork } from '../../types/blockchain';
++import type { SolanaWalletBalance } from '../../types/balance';
++import type { SolanaBalanceItem } from '../../types/transfer';
++import type { FetchSolanaBalanceFn, FetchSolanaTransactionsFn } from '../../types/transfer';
++import type { FetchNftsFromBackendFn, Nft } from '../../types/nft';
+ import { getAll as getAllNftsFromService } from './nft';
+ import {
+   getRecentTransactions as getRecentTransactionsService,
+@@ -164,8 +163,8 @@ export class SolanaReadAccount {
+ 
+     // Sort: SOL first, then by usdBalance descending
+     items.sort((a, b) => {
+-      const aIsSol = !a.mint || a.mint === SOL_CONSTANTS.ADDRESS;
+-      const bIsSol = !b.mint || b.mint === SOL_CONSTANTS.ADDRESS;
++      const aIsSol = !a.mint;
++      const bIsSol = !b.mint;
+       if (aIsSol) return -1;
+       if (bIsSol) return 1;
+       return (b.usdBalance || 0) - (a.usdBalance || 0);
 diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
 index d45551e..29b9f66 100644
 --- a/packages/shared/src/blockchain/solana/transfer.ts
@@ -3148,7 +3167,7 @@ index 0000000..189d195
 +  };
 +}
 diff --git a/packages/shared/src/hooks/useAccountsMutations.ts b/packages/shared/src/hooks/useAccountsMutations.ts
-index d932fe7..36259e2 100644
+index e4d7384..1b31887 100644
 --- a/packages/shared/src/hooks/useAccountsMutations.ts
 +++ b/packages/shared/src/hooks/useAccountsMutations.ts
 @@ -1,5 +1,7 @@
@@ -3183,10 +3202,10 @@ index d932fe7..36259e2 100644
      [
        accountId,
 diff --git a/packages/shared/src/hooks/useAddressValidation.ts b/packages/shared/src/hooks/useAddressValidation.ts
-index f268830..b16a257 100644
+index 6483aad..86a80f6 100644
 --- a/packages/shared/src/hooks/useAddressValidation.ts
 +++ b/packages/shared/src/hooks/useAddressValidation.ts
-@@ -80,6 +80,7 @@ export function useAddressValidation(
+@@ -76,6 +76,7 @@ export function useAddressValidation(
  
    // State
    const [isValidating, setIsValidating] = useState(false);
@@ -3194,7 +3213,7 @@ index f268830..b16a257 100644
    const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
    const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
    const [isDomain, setIsDomain] = useState(false);
-@@ -165,13 +166,12 @@ export function useAddressValidation(
+@@ -161,13 +162,12 @@ export function useAddressValidation(
          }
  
          handleResult(result);
@@ -3209,7 +3228,7 @@ index f268830..b16a257 100644
          setIsValidating(false);
  
          const errorResult: ValidationResult = {
-@@ -198,6 +198,7 @@ export function useAddressValidation(
+@@ -194,6 +194,7 @@ export function useAddressValidation(
    useEffect(() => {
      // Cleanup previous validation
      cleanup();
@@ -3217,7 +3236,7 @@ index f268830..b16a257 100644
  
      // Reset state if address is empty — or a `solana:` payment link, which is
      // not an address and not a domain. The recipient screen reads the link
-@@ -219,8 +220,18 @@ export function useAddressValidation(
+@@ -215,8 +216,18 @@ export function useAddressValidation(
        return;
      }
  
@@ -3237,7 +3256,7 @@ index f268830..b16a257 100644
        validateAddress(address);
      }, debounceMs);
  
-@@ -256,8 +267,10 @@ export function useAddressValidation(
+@@ -252,8 +263,10 @@ export function useAddressValidation(
    return {
      validationState,
      validationResult,
@@ -3251,7 +3270,7 @@ index f268830..b16a257 100644
      isDomain,
      message,
 diff --git a/packages/shared/src/hooks/useAvailableNetworks.ts b/packages/shared/src/hooks/useAvailableNetworks.ts
-index 1900473..2cde626 100644
+index 7838b0d..c53601f 100644
 --- a/packages/shared/src/hooks/useAvailableNetworks.ts
 +++ b/packages/shared/src/hooks/useAvailableNetworks.ts
 @@ -11,6 +11,8 @@
@@ -3274,7 +3293,7 @@ index 1900473..2cde626 100644
    ethereum: ['ethereum-mainnet', 'ethereum-sepolia'],
  };
  
-@@ -294,6 +296,7 @@ export function useAvailableNetworks(
+@@ -176,6 +178,7 @@ export function useAvailableNetworks(
    } = useUserConfig(params);
    const developerNetworks = params.developerNetworks ?? configDeveloperNetworks;
    const { heldNetworkIds, activeNetworkId } = params;
@@ -3282,7 +3301,7 @@ index 1900473..2cde626 100644
    const [apiMerged, setApiMerged] = useState(false);
    const [apiNetworks, setApiNetworks] = useState<NetworkCatalogEntry[]>([]);
  
-@@ -313,7 +316,7 @@ export function useAvailableNetworks(
+@@ -195,7 +198,7 @@ export function useAvailableNetworks(
      return () => {
        cancelled = true;
      };
@@ -3292,7 +3311,7 @@ index 1900473..2cde626 100644
    const networks = useMemo<NetworksByBlockchain>(() => {
      const enabledApiNetworks = apiNetworks.filter((network) => network.enabled);
 diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
-index d9c2d52..dacda72 100644
+index 6879a91..b95d508 100644
 --- a/packages/shared/src/hooks/useBalance.ts
 +++ b/packages/shared/src/hooks/useBalance.ts
 @@ -1,3 +1,4 @@
@@ -3308,8 +3327,8 @@ index d9c2d52..dacda72 100644
 +import { snapshots } from '../direct/snapshots';
 +import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
  import { useQuery } from '@tanstack/react-query';
- import type { SolanaReadAccount } from '../blockchain/solana';
- import type { BitcoinAccount } from '../blockchain/bitcoin';
+ import type { SolanaReadAccount } from '../blockchain';
+ import type { BitcoinAccount } from '../blockchain';
 @@ -132,7 +134,7 @@ async function fetchSolanaBalance(
        // Native SOL has no mint; routers identify it by the wrapped-SOL
        // pubkey. The previous literal 'solana' propagated to build requests as
@@ -3459,7 +3478,7 @@ index d9c2d52..dacda72 100644
    const tokens = data?.items ?? [];
    // The native item carries the chain's own name as its mint (see the three
 diff --git a/packages/shared/src/hooks/useDataAttribution.ts b/packages/shared/src/hooks/useDataAttribution.ts
-index 5820dbc..5a6015a 100644
+index 4fd1a26..5a6015a 100644
 --- a/packages/shared/src/hooks/useDataAttribution.ts
 +++ b/packages/shared/src/hooks/useDataAttribution.ts
 @@ -1,36 +1,14 @@
@@ -3470,10 +3489,11 @@ index 5820dbc..5a6015a 100644
 - * be read, or when the network owes none.
 - */
 -import { useEffect, useState } from 'react';
--import { getNetworks } from '../api/services/network';
+-import { getNetworks } from '../api';
+-import type { DataAttribution } from '../types';
 +import { useSyncExternalStore } from 'react';
 +import { endpoints } from '../direct/endpoints';
- import type { DataAttribution } from '../types/blockchain';
++import type { DataAttribution } from '../types/blockchain';
  
  export function useDataAttribution(networkId?: string | null): DataAttribution | null {
 -  const [attribution, setAttribution] = useState<DataAttribution | null>(null);
@@ -3588,7 +3608,7 @@ index c839585..ee8cda0 100644
 +  }, [enabled, ready, locked, activeAccount, editAccount, revision]);
  }
 diff --git a/packages/shared/src/hooks/useNetworkPowerups.ts b/packages/shared/src/hooks/useNetworkPowerups.ts
-index 977bad0..4f7a1d8 100644
+index fc09d30..30cfa82 100644
 --- a/packages/shared/src/hooks/useNetworkPowerups.ts
 +++ b/packages/shared/src/hooks/useNetworkPowerups.ts
 @@ -1,21 +1,5 @@
@@ -3614,7 +3634,7 @@ index 977bad0..4f7a1d8 100644
 +import { endpoints } from '../direct/endpoints';
  import { useCallback, useEffect, useState } from 'react';
  import { focusManager } from '@tanstack/react-query';
- import { getPowerupAvailability } from '../api/services/powerups';
+ import { getPowerupAvailability } from '../api';
 @@ -102,11 +86,15 @@ export function useNetworkPowerups(networkId: string | null): NetworkPowerups {
      };
      setAllowlist(lastByNetwork.get(networkId) ?? EMPTY_POWERUP_ALLOWLIST);
@@ -3632,14 +3652,22 @@ index 977bad0..4f7a1d8 100644
      };
    }, [networkId, attempt]);
 diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
-index d377629..4657198 100644
+index d377629..bee16a1 100644
 --- a/packages/shared/src/hooks/useSendFlowState.ts
 +++ b/packages/shared/src/hooks/useSendFlowState.ts
-@@ -18,7 +18,7 @@ import type { FeeEstimateResult } from '../types/send';
- import type { TransferRequest } from '../blockchain/solana/transfer-request';
- import type { BlockchainAccount, BlockchainType } from '../types/blockchain';
- import type { SendRecipient, SendRequest, SendToken } from '../types/ui/send-sheet';
+@@ -14,11 +14,11 @@
+  */
+ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+ import { endpoints } from '../direct/endpoints';
+-import type { FeeEstimateResult } from '../types/send';
+-import type { TransferRequest } from '../blockchain/solana/transfer-request';
+-import type { BlockchainAccount, BlockchainType } from '../types/blockchain';
+-import type { SendRecipient, SendRequest, SendToken } from '../types/ui/send-sheet';
 -import { SOL_CONSTANTS } from '../utils/balance';
++import type { TransferRequest } from '../blockchain';
++import type { BlockchainType } from '../config';
++import type { BlockchainAccount } from '../types';
++import type { FeeEstimateResult, SendRecipient, SendRequest, SendToken } from '../types';
 +import { SOL_CONSTANTS, splRoute } from '../utils/balance';
  import { withinDecimals } from '../utils/decimals';
  import type { AmountShortcutKey } from './useAmountShortcuts';
@@ -3654,10 +3682,29 @@ index d377629..4657198 100644
        if (!held) return { ok: false, reason: 'tokenNotHeld' };
  
 diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
-index 93715b1..25fa7dc 100644
+index 93715b1..460321b 100644
 --- a/packages/shared/src/hooks/useSendTransaction.ts
 +++ b/packages/shared/src/hooks/useSendTransaction.ts
-@@ -198,8 +198,11 @@ export function useSendTransaction({
+@@ -25,14 +25,15 @@
+ 
+ import { useState, useCallback, useMemo, useRef } from 'react';
+ 
+-import type { BlockchainType, BlockchainAccount } from '../types/blockchain';
++import type { BlockchainType } from '../config';
++import type { BlockchainAccount } from '../types';
+ import type {
+   SendTransactionParams,
+   FeeEstimateResult,
+   SendTransactionStatus,
+-} from '../types/send';
++} from '../types';
+ import { isSignableSolanaAccount, isSignableAccount } from '../utils/account';
+-import { useSettleUntilChanged } from '../query/invalidation';
++import { useSettleUntilChanged } from '../query';
+ import { usePendingTransactionsOptional } from '../contexts/PendingTransactionsContext';
+ import { trackEvent, trackFirstTime } from '../analytics';
+ import { STORAGE_KEYS } from '../storage';
+@@ -198,8 +199,11 @@ export function useSendTransaction({
          if (!isCurrent(attempt)) return null;
          setStatus('idle');
          setErrorDetail(
@@ -3671,7 +3718,7 @@ index 93715b1..25fa7dc 100644
              : 'direct.simulation'
          );
          setFeeEstimateFailed(true);
-@@ -306,14 +309,14 @@ export function useSendTransaction({
+@@ -306,14 +310,14 @@ export function useSendTransaction({
            kinds: ['balance', 'transactions'],
          })
            .catch((err) => {
@@ -3700,7 +3747,7 @@ index a6d2c86..be45b88 100644
 +export { snapshots as balanceSnapshots } from './direct/snapshots';
 +export { remoteImage } from './direct/images';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 27f9669..c126f06 100644
+index b983dd9..cd370d2 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
 @@ -1,5 +1,9 @@
@@ -3736,7 +3783,7 @@ index 27f9669..c126f06 100644
      "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
      "retry": "Retry verification"
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 9214237..e63897c 100644
+index 376d187..247421a 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
 @@ -1,5 +1,9 @@
@@ -3772,7 +3819,7 @@ index 9214237..e63897c 100644
      "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
      "retry": "Volver a verificar"
 diff --git a/packages/shared/src/powerups/backend/api.ts b/packages/shared/src/powerups/backend/api.ts
-index a747935..8997bfb 100644
+index 88c78a2..8997bfb 100644
 --- a/packages/shared/src/powerups/backend/api.ts
 +++ b/packages/shared/src/powerups/backend/api.ts
 @@ -1,19 +1,71 @@
@@ -3782,7 +3829,7 @@ index a747935..8997bfb 100644
 - * parameters. Errors are thrown as the client's `ApiError` unchanged — the
 - * code is what the screen renders from, so nothing here may swallow it.
 - */
--import { apiClient } from '../../api/client';
+-import { apiClient } from '../../api';
 +/** Preserve the extension interface. Only the device's memo builder is available here. */
 +import {
 +  address,
@@ -3872,7 +3919,7 @@ index 744d582..ed085aa 100644
   */
  
 diff --git a/packages/shared/src/powerups/memo/useMemoScreenLogic.ts b/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
-index bc9d1b4..1de5cce 100644
+index f5c9129..85d8afb 100644
 --- a/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
 +++ b/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
 @@ -115,7 +115,7 @@ export function useMemoScreenLogic({
@@ -3885,7 +3932,7 @@ index bc9d1b4..1de5cce 100644
        await requestSignature(buildMemoProposal(envelope, networkId as SolanaNetworkId));
        setNoteState('');
 diff --git a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts b/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
-index b08e5bc..f4d324c 100644
+index 8833ed2..a7c5855 100644
 --- a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
 +++ b/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
 @@ -220,9 +220,10 @@ export function statusViewFor(request: PaymentRequest, now: number): PaymentRequ
@@ -4039,7 +4086,7 @@ index 6d64ca1..2801b07 100644
    },
    "pay_label": "Pagás",
 diff --git a/packages/shared/src/powerups/swap/useSwapScreenLogic.ts b/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
-index ec6bea2..bd8eefe 100644
+index f3c7e5b..7a18bbb 100644
 --- a/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
 +++ b/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
 @@ -44,7 +44,6 @@ import { buildSwap, type BuildSwapFn, type SwapBuildEnvelope } from './api';
@@ -4062,10 +4109,10 @@ index ec6bea2..bd8eefe 100644
  
    const summary = `${withSymbol(amountIn, inSymbol)} → ${withSymbol(amountOut, outSymbol)}`;
 diff --git a/packages/shared/src/types/blockchain.ts b/packages/shared/src/types/blockchain.ts
-index 0cdbc9e..4339e0b 100644
+index 33890bd..ada721f 100644
 --- a/packages/shared/src/types/blockchain.ts
 +++ b/packages/shared/src/types/blockchain.ts
-@@ -63,14 +63,15 @@ export interface NetworksByBlockchain {
+@@ -55,14 +55,15 @@ export interface NetworksByBlockchain {
   * Previously defined in api/services/solana.ts and duplicated as local
   * `NetworkId` in api/services/tokens.ts, nft-burn.ts, and price.ts.
   */
@@ -4120,11 +4167,24 @@ index 8ae9f92..5ba5b72 100644
 +export function splMint(route: string): string {
 +  return route === WRAPPED_SOL_ROUTE ? SOL_CONSTANTS.ADDRESS : route;
 +}
+diff --git a/packages/shared/src/utils/network-display.ts b/packages/shared/src/utils/network-display.ts
+index 9484ea0..933bee5 100644
+--- a/packages/shared/src/utils/network-display.ts
++++ b/packages/shared/src/utils/network-display.ts
+@@ -16,6 +16,8 @@ export interface NetworkDisplayInfo {
+ 
+ export const NETWORK_DISPLAY: Record<string, NetworkDisplayInfo> = {
+   'solana-mainnet': { symbol: 'SOL', name: 'Solana', blockchain: 'solana' },
++  'solana-localnet': { symbol: 'SOL', name: 'Solana Localnet', blockchain: 'solana' },
++  'bitcoin-regtest': { symbol: 'BTC', name: 'Bitcoin Regtest', blockchain: 'bitcoin' },
+   'solana-testnet': { symbol: 'SOL', name: 'Solana Testnet', blockchain: 'solana' },
+   'solana-devnet': { symbol: 'SOL', name: 'Solana Devnet', blockchain: 'solana' },
+   'bitcoin-mainnet': { symbol: 'BTC', name: 'Bitcoin', blockchain: 'bitcoin' },
 diff --git a/packages/shared/src/utils/network.ts b/packages/shared/src/utils/network.ts
-index 9b921b8..3f4f425 100644
+index 28be2b3..21e524f 100644
 --- a/packages/shared/src/utils/network.ts
 +++ b/packages/shared/src/utils/network.ts
-@@ -35,6 +35,10 @@ export function getNetworkLabel(blockchain: string): string | null {
+@@ -36,6 +36,10 @@ export function getNetworkLabel(blockchain: string): string | null {
    switch (blockchain) {
      case 'solana-devnet':
        return 'Devnet';
@@ -4135,7 +4195,7 @@ index 9b921b8..3f4f425 100644
      case 'solana-testnet':
        return 'Testnet';
      case 'bitcoin-testnet':
-@@ -128,6 +132,8 @@ export function isMainnetNetworkId(networkId: string): boolean {
+@@ -129,6 +133,8 @@ export function isMainnetNetworkId(networkId: string): boolean {
   * unknown id). The inverse of {@link MIRROR_NETWORK_IDS}.
   */
  export function getMainnetSibling(networkId: string): string | undefined {
@@ -4144,19 +4204,6 @@ index 9b921b8..3f4f425 100644
    return networkId === 'solana-testnet' ? 'solana-mainnet' : MAINNET_BY_MIRROR[networkId];
  }
  
-diff --git a/packages/shared/src/utils/networkDisplay.ts b/packages/shared/src/utils/networkDisplay.ts
-index 9484ea0..933bee5 100644
---- a/packages/shared/src/utils/networkDisplay.ts
-+++ b/packages/shared/src/utils/networkDisplay.ts
-@@ -16,6 +16,8 @@ export interface NetworkDisplayInfo {
- 
- export const NETWORK_DISPLAY: Record<string, NetworkDisplayInfo> = {
-   'solana-mainnet': { symbol: 'SOL', name: 'Solana', blockchain: 'solana' },
-+  'solana-localnet': { symbol: 'SOL', name: 'Solana Localnet', blockchain: 'solana' },
-+  'bitcoin-regtest': { symbol: 'BTC', name: 'Bitcoin Regtest', blockchain: 'bitcoin' },
-   'solana-testnet': { symbol: 'SOL', name: 'Solana Testnet', blockchain: 'solana' },
-   'solana-devnet': { symbol: 'SOL', name: 'Solana Devnet', blockchain: 'solana' },
-   'bitcoin-mainnet': { symbol: 'BTC', name: 'Bitcoin', blockchain: 'bitcoin' },
 diff --git a/packages/shared/src/utils/url.ts b/packages/shared/src/utils/url.ts
 index a867038..10791b6 100644
 --- a/packages/shared/src/utils/url.ts

@@ -43,7 +43,7 @@ for pkg in mobile shared ui; do
     check "$pkg-$task" pnpm --filter "@salmon/$pkg" --fail-if-no-match run "$task"
   done
   extra=()
-  if [[ $pkg == mobile && ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7 ]]; then
+  if [[ $pkg == mobile && (${CHANNEL:-} == pr || (${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7)) ]]; then
     pattern=$(node "$root/scripts/direct-jest.cjs")
     extra=("--transformIgnorePatterns=$pattern")
   fi

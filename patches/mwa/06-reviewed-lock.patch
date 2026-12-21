@@ -1,8 +1,8 @@
 diff --git a/package.json b/package.json
-index c45f6f9..39bff2b 100644
+index 56c03b2..a149b56 100644
 --- a/package.json
 +++ b/package.json
-@@ -105,6 +105,10 @@
+@@ -107,6 +107,10 @@
        }
      },
      "overrides": {

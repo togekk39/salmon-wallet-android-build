@@ -109,7 +109,7 @@ def main():
         try:
             result, ok = audit(prod)
             # Direct builds never inherit the exception list for archived c6.
-            if (os.getenv("MWA_AUTOMATIC") == "true" and int(os.environ["CODE"]) >= 7
+            if ((os.getenv("CHANNEL") == "pr" or (os.getenv("MWA_AUTOMATIC") == "true" and int(os.environ["CODE"]) >= 7))
                     and not result.startswith("PASS ")):
                 ok = False
                 result = "BLOCK · direct build requires a clean audit · " + result

@@ -9,7 +9,7 @@ PATCH = ROOT / "patches/mwa/06-reviewed-lock.patch"
 
 
 def active():
-    return (os.getenv("CHANNEL") == "mwa-test" and os.getenv("MWA_AUTOMATIC") == "true"
+    return os.getenv("CHANNEL") == "pr" or (os.getenv("CHANNEL") == "mwa-test" and os.getenv("MWA_AUTOMATIC") == "true"
             and int(os.environ["CODE"]) >= 7)
 
 

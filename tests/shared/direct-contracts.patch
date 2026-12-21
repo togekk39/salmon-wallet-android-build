@@ -1,7 +1,8 @@
 diff --git a/packages/shared/src/analytics/client.test.ts b/packages/shared/src/analytics/client.test.ts
+index 55e2ae4..b698fa9 100644
 --- a/packages/shared/src/analytics/client.test.ts
 +++ b/packages/shared/src/analytics/client.test.ts
-@@ -576,7 +576,7 @@
+@@ -576,7 +576,7 @@ describe('AnalyticsClient build routing', () => {
      vi.unstubAllEnvs();
    });
  
@@ -10,7 +11,7 @@ diff --git a/packages/shared/src/analytics/client.test.ts b/packages/shared/src/
      let resolveStoreBuild: (storeBuild: boolean) => void = () => {};
      const storeBuild = new Promise<boolean>((resolve) => {
        resolveStoreBuild = resolve;
-@@ -593,30 +593,37 @@
+@@ -593,30 +593,37 @@ describe('AnalyticsClient build routing', () => {
      await settle();
      await client.flush();
  
@@ -33,14 +34,12 @@ diff --git a/packages/shared/src/analytics/client.test.ts b/packages/shared/src/
      await client.flush();
  
 -    expect(postedTo()).toEqual([`${base}/v1/events`]);
--  });
--
--  it('treats a build that does not say as not a store build', async () => {
 +    expect(postedTo()).toEqual([]);
 +    expect(client.getConsent()).toBe(false);
 +    expect(client.allows('app_opened')).toBe(false);
-+  });
-+
+   });
+ 
+-  it('treats a build that does not say as not a store build', async () => {
 +  it('an unlabelled build cannot start HTTP analytics', async () => {
      const client = initAnalytics({ platform: 'ios', appVersion: '3.0.0' });
      await client.whenReady();
@@ -56,6 +55,7 @@ diff --git a/packages/shared/src/analytics/client.test.ts b/packages/shared/src/
  });
  
 diff --git a/packages/shared/src/analytics/transport.test.ts b/packages/shared/src/analytics/transport.test.ts
+index f02ccca..37838cb 100644
 --- a/packages/shared/src/analytics/transport.test.ts
 +++ b/packages/shared/src/analytics/transport.test.ts
 @@ -1,81 +1,25 @@
@@ -86,28 +86,7 @@ diff --git a/packages/shared/src/analytics/transport.test.ts b/packages/shared/s
 -  vi.stubEnv('EXPO_PUBLIC_API_URL', '');
 -  vi.stubEnv('VITE_ANALYTICS_URL', '');
 -  vi.stubEnv('VITE_API_URL', 'https://api.example');
-+describe('HTTP analytics cannot be initialized, including by build-time overrides', () => {
-+  it('has no relative or absolute ingest path', () => {
-+    expect(EVENTS_ENDPOINT).toBe('disabled');
-+    expect(() => createHttpTransport()).toThrow('Telemetry disabled');
-+  });
-+  for (const platform of ['VITE', 'EXPO_PUBLIC']) {
-+    for (const service of ['ANALYTICS_URL', 'API_URL']) {
-+      const key = platform + '_' + service;
-+      it('rejects ' + key + ' regardless of store identity', () => {
-+        const previous = process.env[key];
-+        try {
-+          process.env[key] = 'https://example.invalid';
-+          expect(() => createHttpTransport(false)).toThrow('Telemetry disabled');
-+          expect(() => createHttpTransport(true)).toThrow('Telemetry disabled');
-+        } finally {
-+          if (previous === undefined) delete process.env[key];
-+          else process.env[key] = previous;
-+        }
-+      });
-+    }
-+  }
- });
+-});
 -
 -afterEach(() => {
 -  vi.useRealTimers();
@@ -161,9 +140,30 @@ diff --git a/packages/shared/src/analytics/transport.test.ts b/packages/shared/s
 -    vi.advanceTimersByTime(1);
 -    expect(signal?.aborted).toBe(true);
 -    await failure;
--  });
--});
++describe('HTTP analytics cannot be initialized, including by build-time overrides', () => {
++  it('has no relative or absolute ingest path', () => {
++    expect(EVENTS_ENDPOINT).toBe('disabled');
++    expect(() => createHttpTransport()).toThrow('Telemetry disabled');
+   });
++  for (const platform of ['VITE', 'EXPO_PUBLIC']) {
++    for (const service of ['ANALYTICS_URL', 'API_URL']) {
++      const key = platform + '_' + service;
++      it('rejects ' + key + ' regardless of store identity', () => {
++        const previous = process.env[key];
++        try {
++          process.env[key] = 'https://example.invalid';
++          expect(() => createHttpTransport(false)).toThrow('Telemetry disabled');
++          expect(() => createHttpTransport(true)).toThrow('Telemetry disabled');
++        } finally {
++          if (previous === undefined) delete process.env[key];
++          else process.env[key] = previous;
++        }
++      });
++    }
++  }
+ });
 diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/client.test.ts
+index cc18926..db21044 100644
 --- a/packages/shared/src/api/client.test.ts
 +++ b/packages/shared/src/api/client.test.ts
 @@ -1,43 +1,5 @@
@@ -212,7 +212,7 @@ diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/cl
  import {
    ApiError,
    createApiClient,
-@@ -47,10 +9,12 @@
+@@ -47,10 +9,12 @@ import {
    patch,
    del,
    apiClient,
@@ -226,7 +226,7 @@ diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/cl
  
  describe('API Client Module', () => {
    describe('ApiError class', () => {
-@@ -645,774 +609,7 @@
+@@ -645,774 +609,7 @@ describe('API Client Module', () => {
      });
    });
  
@@ -1001,7 +1001,7 @@ diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/cl
    describe('resolveRetryDelay', () => {
      it('retries a GET that never got a response', () => {
        expect(resolveRetryDelay({ ...base, status: 0 })).toBeGreaterThan(0);
-@@ -1484,30 +681,65 @@
+@@ -1484,30 +681,65 @@ describe('retry policy', () => {
      });
    });
  
@@ -1093,9 +1093,10 @@ diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/cl
    });
  });
 diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/config.test.ts
+index 9ee0450..5144a6d 100644
 --- a/packages/shared/src/api/config.test.ts
 +++ b/packages/shared/src/api/config.test.ts
-@@ -44,119 +44,6 @@
+@@ -44,119 +44,6 @@ describe('API Config Module', () => {
      vi.restoreAllMocks();
    });
  
@@ -1215,7 +1216,7 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
    describe('detectEnvironment', () => {
      it('should return "production" by default when no env vars are set', () => {
        const env = detectEnvironment();
-@@ -181,16 +68,16 @@
+@@ -181,16 +68,16 @@ describe('API Config Module', () => {
        expect(env).toBe('production');
      });
  
@@ -1224,12 +1225,10 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
        process.env.VITE_SALMON_ENV = 'local';
        const env = detectEnvironment();
 -      expect(env).toBe('local');
--    });
--
--    it('should return "staging" when VITE_SALMON_ENV is "staging"', () => {
 +      expect(env).toBe('production');
-+    });
-+
+     });
+ 
+-    it('should return "staging" when VITE_SALMON_ENV is "staging"', () => {
 +    it('defaults to production on Android when VITE_SALMON_ENV is "staging"', () => {
        process.env.VITE_SALMON_ENV = 'staging';
        const env = detectEnvironment();
@@ -1238,7 +1237,7 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
      });
  
      it('should return "production" when VITE_SALMON_ENV is "production"', () => {
-@@ -266,312 +153,57 @@
+@@ -266,312 +153,57 @@ describe('API Config Module', () => {
      });
    });
  
@@ -1393,26 +1392,7 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
 -        const url = getStaticApiUrl(env);
 -        expect(url).toBeTruthy();
 -        expect(typeof url).toBe('string');
-+      it.each(
-+        ['EXPO_PUBLIC', 'VITE'].flatMap((prefix) =>
-+          ['API_HOST', 'API_PORT', 'API_URL', 'STATIC_API_URL', 'ANALYTICS_URL'].map((suffix) => [
-+            prefix + '_' + suffix,
-+            suffix === 'API_PORT' ? '8000' : 'https://example.invalid',
-+          ])
-+        )
-+      )(`${env} cannot restore HTTP by overriding %s`, (name, value) => {
-+        process.env.EXPO_PUBLIC_SALMON_ENV = env;
-+        process.env[name] = value;
-+        expect(apiConfig.environment).toBe(env);
-+        expect(getApiUrl(env)).toBe('');
-+        expect(getStaticApiUrl(env)).toBe('');
-+        expect(apiConfig.baseUrl).toBe('');
-+        expect(apiConfig.staticBaseUrl).toBe('');
-+        expect(() => getLocalApiUrl()).toThrow('Legacy API disabled');
-+        for (const release of [true, false]) {
-+          expect(() => getAnalyticsUrl(release)).toThrow('Telemetry disabled');
-+        }
-       });
+-      });
 -    });
 -
 -    it('should never point staging at a production host', () => {
@@ -1525,7 +1505,26 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
 -    it('API_URL_MAP should contain valid HTTP(S) URLs', () => {
 -      Object.values(API_URL_MAP).forEach((url) => {
 -        expect(url).toMatch(/^https?:\/\//);
--      });
++      it.each(
++        ['EXPO_PUBLIC', 'VITE'].flatMap((prefix) =>
++          ['API_HOST', 'API_PORT', 'API_URL', 'STATIC_API_URL', 'ANALYTICS_URL'].map((suffix) => [
++            prefix + '_' + suffix,
++            suffix === 'API_PORT' ? '8000' : 'https://example.invalid',
++          ])
++        )
++      )(`${env} cannot restore HTTP by overriding %s`, (name, value) => {
++        process.env.EXPO_PUBLIC_SALMON_ENV = env;
++        process.env[name] = value;
++        expect(apiConfig.environment).toBe(env);
++        expect(getApiUrl(env)).toBe('');
++        expect(getStaticApiUrl(env)).toBe('');
++        expect(apiConfig.baseUrl).toBe('');
++        expect(apiConfig.staticBaseUrl).toBe('');
++        expect(() => getLocalApiUrl()).toThrow('Legacy API disabled');
++        for (const release of [true, false]) {
++          expect(() => getAnalyticsUrl(release)).toThrow('Telemetry disabled');
++        }
+       });
 -    });
 -
 -    it('STATIC_API_URL_MAP should contain valid HTTP(S) URLs', () => {
@@ -1601,6 +1600,7 @@ diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/co
    });
  });
 diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/src/api/services/bitcoin.test.ts
+index f95c761..103322b 100644
 --- a/packages/shared/src/api/services/bitcoin.test.ts
 +++ b/packages/shared/src/api/services/bitcoin.test.ts
 @@ -1,322 +1,56 @@
@@ -1687,28 +1687,13 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -      data: {
 -        data: MOCK_UTXO_ITEMS,
 -      },
-+offline();
-+describe('Esplora must respect node restrictions before querying or broadcasting', () => {
-+  const id = 'a'.repeat(64);
-+  const main = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
-+    test = 'mkMruXbJUAWWaBbsLmA5JNeVksMiwruoY9';
-+  for (const chain of ['bitcoin-mainnet', 'bitcoin-testnet', 'bitcoin-regtest'] as const) {
-+    const owner = chain === 'bitcoin-mainnet' ? main : test;
-+    it(chain + ' gives no unverified zero balance', async () => {
-+      await expect(fetchBitcoinAccountBalance(chain, owner)).rejects.toThrow('RPC restricted');
-+      await expect(fetchUtxos(chain, owner)).rejects.toThrow('RPC restricted');
-     });
+-    });
 -
 -    const result = await fetchUtxos('bitcoin-mainnet', 'bc1-address');
 -
 -    expect(mockApiClientGet).toHaveBeenCalledWith('/v1/bitcoin-mainnet/account/bc1-address/utxo', {
 -      params: { pageSize: 100 },
-+    it(chain + ' no fallback history or status', async () => {
-+      await expect(fetchBitcoinAccountRecentTransactions(chain, owner)).rejects.toThrow(
-+        'RPC restricted'
-+      );
-+      await expect(bitcoinProvider(chain).status(id)).rejects.toThrow('RPC restricted');
-     });
+-    });
 -    expect(result).toEqual(MOCK_UTXO_ITEMS);
 -  });
 -
@@ -1726,19 +1711,11 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -    beforeEach(() => {
 -      mockFetch = vi.fn();
 -      vi.stubGlobal('fetch', mockFetch);
-+    it(chain + ' missing parent refuses to sign', async () => {
-+      await expect(fetchTransactionHex(chain, id)).rejects.toMatchObject({
-+        code: 'TX_HEX_UNAVAILABLE',
-+      });
-     });
+-    });
 -
 -    afterEach(() => {
 -      vi.unstubAllGlobals();
-+    it(chain + ' rejects wrong-network addresses', async () => {
-+      await expect(fetchUtxos(chain, owner === main ? test : main)).rejects.toThrow(
-+        /script|address/i
-+      );
-     });
+-    });
 -
 -    it('posts nothing but the raw hex to the primary relay and returns its txid', async () => {
 -      mockFetch.mockResolvedValueOnce(relayResponse(200, `${TXID}\n`));
@@ -1756,9 +1733,7 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -      expect(JSON.stringify(init)).not.toContain('bc1-address');
 -      // ...and it never reaches our own backend.
 -      expect(mockApiClientPost).not.toHaveBeenCalled();
-+    it(chain + ' validates transaction id before reading', async () => {
-+      await expect(bitcoinProvider(chain).hex('../tx')).rejects.toThrow('RPC invalid');
-     });
+-    });
 -
 -    it('uses the testnet relay for the testnet network id', async () => {
 -      mockFetch.mockResolvedValueOnce(relayResponse(200, TXID));
@@ -1773,7 +1748,21 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -
 -      await expect(broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)).rejects.toThrow(
 -        'bad-txns-inputs-missingorspent'
--      );
++offline();
++describe('Esplora must respect node restrictions before querying or broadcasting', () => {
++  const id = 'a'.repeat(64);
++  const main = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
++    test = 'mkMruXbJUAWWaBbsLmA5JNeVksMiwruoY9';
++  for (const chain of ['bitcoin-mainnet', 'bitcoin-testnet', 'bitcoin-regtest'] as const) {
++    const owner = chain === 'bitcoin-mainnet' ? main : test;
++    it(chain + ' gives no unverified zero balance', async () => {
++      await expect(fetchBitcoinAccountBalance(chain, owner)).rejects.toThrow('RPC restricted');
++      await expect(fetchUtxos(chain, owner)).rejects.toThrow('RPC restricted');
++    });
++    it(chain + ' no fallback history or status', async () => {
++      await expect(fetchBitcoinAccountRecentTransactions(chain, owner)).rejects.toThrow(
++        'RPC restricted'
+       );
 -      expect(mockFetch).toHaveBeenCalledTimes(1);
 -    });
 -
@@ -1789,14 +1778,8 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -
 -        expect(result).toEqual({ txId: TXID, success: true });
 -        expect(mockFetch.mock.calls[1][0]).toBe(MAINNET_FALLBACK);
-+    it.each(['', '00', 'nonhex'])(
-+      'rejects malformed broadcasts without trying a relay on ' + chain + ' %s',
-+      async (raw) => {
-+        await expect(broadcastTransaction(chain, owner, raw)).rejects.toMatchObject({
-+          code: 'BROADCAST_OUTCOME_UNKNOWN',
-+        });
-       }
-     );
+-      }
+-    );
 -
 -    it('falls back to the second relay when the primary cannot be reached', async () => {
 -      mockFetch
@@ -1807,7 +1790,8 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -
 -      expect(result).toEqual({ txId: TXID, success: true });
 -      expect(mockFetch.mock.calls[1][0]).toBe(MAINNET_FALLBACK);
--    });
++      await expect(bitcoinProvider(chain).status(id)).rejects.toThrow('RPC restricted');
+     });
 -
 -    it('reports an unknown outcome when both relays fail without rejecting', async () => {
 -      mockFetch
@@ -1819,9 +1803,12 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -      ).rejects.toMatchObject({
 -        code: 'BROADCAST_OUTCOME_UNKNOWN',
 -        message: 'transaction.errors.broadcastUnknown',
--      });
++    it(chain + ' missing parent refuses to sign', async () => {
++      await expect(fetchTransactionHex(chain, id)).rejects.toMatchObject({
++        code: 'TX_HEX_UNAVAILABLE',
+       });
 -      expect(mockFetch).toHaveBeenCalledTimes(2);
--    });
+     });
 -
 -    it('reads "already known" from the fallback as an unknown outcome when the primary never answered', async () => {
 -      // The primary may have relayed it before going quiet: the fallback
@@ -1884,24 +1871,23 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -    const result = await fetchBitcoinAccountRecentTransactions('bitcoin-mainnet', 'bc1-address', {
 -      nextPageToken: 'cursor-1',
 -      pageSize: 5,
--    });
++    it(chain + ' rejects wrong-network addresses', async () => {
++      await expect(fetchUtxos(chain, owner === main ? test : main)).rejects.toThrow(
++        /script|address/i
++      );
+     });
 -
 -    expect(mockGet).toHaveBeenCalledWith('/v1/bitcoin-mainnet/account/bc1-address/transactions', {
 -      params: {
 -        pageToken: 'cursor-1',
 -        pageSize: 5,
 -      },
--    });
++    it(chain + ' validates transaction id before reading', async () => {
++      await expect(bitcoinProvider(chain).hex('../tx')).rejects.toThrow('RPC invalid');
+     });
 -    expect(result).toEqual(MOCK_ACCOUNT_TRANSACTIONS);
 -  });
-+  }
-+  it.each(['__proto__', 'solana-mainnet', 'electrum', 'bitcoin-core'])(
-+    'rejects unsupported network %s',
-+    (name) => {
-+      expect(() => bitcoinProvider(name)).toThrow('RPC restricted');
-+    }
-+  );
- });
+-});
 -
 -describe.skipIf(!backendBaseUrl)('bitcoin service integration', () => {
 -  const liveGet = async <T>(
@@ -1912,7 +1898,13 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -    if (config?.params) {
 -      for (const [key, value] of Object.entries(config.params)) {
 -        url.searchParams.set(key, String(value));
--      }
++    it.each(['', '00', 'nonhex'])(
++      'rejects malformed broadcasts without trying a relay on ' + chain + ' %s',
++      async (raw) => {
++        await expect(broadcastTransaction(chain, owner, raw)).rejects.toMatchObject({
++          code: 'BROADCAST_OUTCOME_UNKNOWN',
++        });
+       }
 -    }
 -
 -    const response = await fetch(url.toString(), {
@@ -1944,7 +1936,7 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -        coingeckoId: 'bitcoin',
 -        uiAmount: expect.any(Number),
 -      })
--    );
+     );
 -  }, 20000);
 -
 -  it('reads live bitcoin transaction history from salmon-api', async () => {
@@ -1969,8 +1961,16 @@ diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/
 -      })
 -    );
 -  }, 20000);
--});
++  }
++  it.each(['__proto__', 'solana-mainnet', 'electrum', 'bitcoin-core'])(
++    'rejects unsupported network %s',
++    (name) => {
++      expect(() => bitcoinProvider(name)).toThrow('RPC restricted');
++    }
++  );
+ });
 diff --git a/packages/shared/src/api/services/dapp.test.ts b/packages/shared/src/api/services/dapp.test.ts
+index b7c9bb0..81d6f1a 100644
 --- a/packages/shared/src/api/services/dapp.test.ts
 +++ b/packages/shared/src/api/services/dapp.test.ts
 @@ -1,132 +1,30 @@
@@ -2131,13 +2131,13 @@ diff --git a/packages/shared/src/api/services/dapp.test.ts b/packages/shared/src
 -  }, 20000);
 -});
 diff --git a/packages/shared/src/api/services/ethereum.test.ts b/packages/shared/src/api/services/ethereum.test.ts
+index 683cf08..f65e50b 100644
 --- a/packages/shared/src/api/services/ethereum.test.ts
 +++ b/packages/shared/src/api/services/ethereum.test.ts
-@@ -18,55 +18,6 @@
- 
+@@ -19,55 +19,6 @@ import * as clientModule from '../client';
  const MOCK_WALLET_ADDRESS = '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb';
  const MOCK_NETWORK_ID = 'ethereum-mainnet';
--
+ 
 -const MOCK_SALMON_API_RESPONSE = [
 -  {
 -    address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
@@ -2186,10 +2186,11 @@ diff --git a/packages/shared/src/api/services/ethereum.test.ts b/packages/shared
 -    },
 -  ],
 -};
- 
+-
  const MOCK_FEATURED_TOKENS = [
    {
-@@ -91,215 +42,18 @@
+     address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+@@ -91,216 +42,19 @@ const MOCK_FEATURED_TOKENS = [
  // getERC20TokenBalances Tests
  // ============================================================================
  
@@ -2397,11 +2398,6 @@ diff --git a/packages/shared/src/api/services/ethereum.test.ts b/packages/shared
 -
 -    expect(result[0].decimals).toBe(18); // Should be converted to number
 -  });
--});
--
--// ============================================================================
--// getTokenMetadataBatch Tests
--// ============================================================================
 +describe('unavailable optional indexers cannot fall back to a different provider', () => {
 +  for (const network of ['ethereum-mainnet', 'ethereum-sepolia', 'unknown', undefined]) {
 +    it.each([MOCK_WALLET_ADDRESS, '0x0000000000000000000000000000000000000000', ''])(
@@ -2413,13 +2409,19 @@ diff --git a/packages/shared/src/api/services/ethereum.test.ts b/packages/shared
 +      }
 +    );
 +  }
-+});
+ });
  
+-// ============================================================================
+-// getTokenMetadataBatch Tests
+-// ============================================================================
+-
  describe('getTokenMetadataBatch', () => {
    beforeEach(() => {
-diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/shared/src/api/services/exchangeRates.test.ts
---- a/packages/shared/src/api/services/exchangeRates.test.ts
-+++ b/packages/shared/src/api/services/exchangeRates.test.ts
+     vi.clearAllMocks();
+diff --git a/packages/shared/src/api/services/exchange-rates.test.ts b/packages/shared/src/api/services/exchange-rates.test.ts
+index 8104ca0..b79fe47 100644
+--- a/packages/shared/src/api/services/exchange-rates.test.ts
++++ b/packages/shared/src/api/services/exchange-rates.test.ts
 @@ -1,115 +1,21 @@
 -import { beforeEach, describe, expect, it, vi } from 'vitest';
 -import type { ExchangeRates } from '../../types/currency';
@@ -2433,30 +2435,10 @@ diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/s
 -      get: vi.fn(),
 -    },
 -  };
-+import { describe, it, expect } from 'vitest';
-+import { offline } from '../../direct/offline.test-utils';
-+import { getExchangeRates } from './exchangeRates';
-+import { endpoints, initialPolicy } from '../../direct/endpoints';
-+offline();
-+describe('fiat rates while offline', () => {
-+  for (const prices of ['off', 'coingecko', 'jupiter'] as const) {
-+    it(prices + ' gives only the USD identity with an explicit stale timestamp', async () => {
-+      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
-+      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
-+      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
-+    });
-+  }
-+  it.each(['off', 'jupiter'] as const)(
-+    'never calls CoinGecko when selected provider is %s',
-+    async (prices) => {
-+      await endpoints.save({ ...initialPolicy(), prices });
-+      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
-+    }
-+  );
- });
+-});
 -
 -import type { apiClient as apiClientType } from '../client';
--import type { getExchangeRates as getExchangeRatesType } from './exchangeRates';
+-import type { getExchangeRates as getExchangeRatesType } from './exchange-rates';
 -
 -let apiClient: typeof apiClientType;
 -let getExchangeRates: typeof getExchangeRatesType;
@@ -2495,7 +2477,7 @@ diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/s
 -    vi.clearAllMocks();
 -    vi.resetModules();
 -    ({ apiClient } = await import('../client'));
--    ({ getExchangeRates } = await import('./exchangeRates'));
+-    ({ getExchangeRates } = await import('./exchange-rates'));
 -    mockApiClientGet = vi.mocked(apiClient.get);
 -  });
 -
@@ -2524,7 +2506,18 @@ diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/s
 -        base: 'usd',
 -        timestamp: 1710000000,
 -      },
--    });
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { getExchangeRates } from './exchange-rates';
++import { endpoints, initialPolicy } from '../../direct/endpoints';
++offline();
++describe('fiat rates while offline', () => {
++  for (const prices of ['off', 'coingecko', 'jupiter'] as const) {
++    it(prices + ' gives only the USD identity with an explicit stale timestamp', async () => {
++      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
+     });
 -
 -    const result = await getExchangeRates();
 -
@@ -2555,8 +2548,17 @@ diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/s
 -    warnSpy.mockRestore();
 -    errorSpy.mockRestore();
 -  });
--});
++  }
++  it.each(['off', 'jupiter'] as const)(
++    'never calls CoinGecko when selected provider is %s',
++    async (prices) => {
++      await endpoints.save({ ...initialPolicy(), prices });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
++    }
++  );
+ });
 diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/src/api/services/network.test.ts
+index e0e0630..e6b5403 100644
 --- a/packages/shared/src/api/services/network.test.ts
 +++ b/packages/shared/src/api/services/network.test.ts
 @@ -1,393 +1,52 @@
@@ -2773,17 +2775,8 @@ diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/
 -
 -      expect(Array.isArray(networks)).toBe(true);
 -      expect(networks).toHaveLength(0);
-+    expect(n?.config).not.toHaveProperty('websocketUrl');
-+    expect(await isBackendNetworkEnabled(id)).toBe(true);
-+  });
-+  it.each(networks)('exposes only locally implemented capabilities on %s', async (id) => {
-+    expect((await getNetwork(id))?.sections).toMatchObject({
-+      overview: { active: true, features: { send: true, receive: true, list_tokens: true } },
-+      transactions: { active: true },
-+      exchange: { active: false },
-+      collectibles: { active: id.startsWith('solana-') },
-     });
-   });
+-    });
+-  });
 -
 -  describe('getNetwork()', () => {
 -    it('should return specific network by id', async () => {
@@ -2879,7 +2872,9 @@ diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/
 -      expect(network1).toBeDefined();
 -      expect(network2).toBeUndefined();
 -    });
--  });
++    expect(n?.config).not.toHaveProperty('websocketUrl');
++    expect(await isBackendNetworkEnabled(id)).toBe(true);
+   });
 -
 -  describe('backend capability helpers', () => {
 -    it('returns enabled network ids from the catalog', async () => {
@@ -2936,16 +2931,15 @@ diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/
 -      await expect(isBackendNetworkEnabled('solana-mainnet')).resolves.toBe(true);
 -      await expect(isBackendNetworkEnabled('ethereum-mainnet')).resolves.toBe(false);
 -      await expect(isBackendNetworkEnabled('missing-network')).resolves.toBe(false);
--    });
--  });
-+  it.each(['solana-localnet', 'bitcoin-regtest', 'ethereum-mainnet', 'wrong', '__proto__'])(
-+    'does not discover %s',
-+    async (id) => {
-+      expect(await getNetwork(id)).toBeUndefined();
-+      expect(await isBackendNetworkEnabled(id)).toBe(false);
-+    }
-+  );
- });
++  it.each(networks)('exposes only locally implemented capabilities on %s', async (id) => {
++    expect((await getNetwork(id))?.sections).toMatchObject({
++      overview: { active: true, features: { send: true, receive: true, list_tokens: true } },
++      transactions: { active: true },
++      exchange: { active: false },
++      collectibles: { active: id.startsWith('solana-') },
+     });
+   });
+-});
 -
 -describe('Network Service integration', () => {
 -  it('reads live network catalog from salmon-api and preserves contract invariants', async () => {
@@ -2953,7 +2947,12 @@ diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/
 -    if (!liveBackendBaseUrl) {
 -      console.log('Skipping live network catalog assertions: backend not reachable');
 -      return;
--    }
++  it.each(['solana-localnet', 'bitcoin-regtest', 'ethereum-mainnet', 'wrong', '__proto__'])(
++    'does not discover %s',
++    async (id) => {
++      expect(await getNetwork(id)).toBeUndefined();
++      expect(await isBackendNetworkEnabled(id)).toBe(false);
+     }
 -
 -    apiClient.get = vi.fn().mockImplementation(async (path) => {
 -      const response = await fetchWithRetry(`${liveBackendBaseUrl}${path as string}`);
@@ -2999,8 +2998,10 @@ diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/
 -      })
 -    );
 -  }, 20000);
--});
++  );
+ });
 diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared/src/api/services/nft-burn.test.ts
+index 39f2bed..20bc404 100644
 --- a/packages/shared/src/api/services/nft-burn.test.ts
 +++ b/packages/shared/src/api/services/nft-burn.test.ts
 @@ -1,88 +1,25 @@
@@ -3015,19 +3016,13 @@ diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared
 -    apiClient: {
 -      post: vi.fn(),
 -    },
-+import { describe, it, expect } from 'vitest';
-+import { offline } from '../../direct/offline.test-utils';
-+import { createBurnTransaction } from './nft-burn';
-+offline();
-+describe('local NFT burn requires owner and mint verification', () => {
-+  const params = {
-+    ownerAddress: '11111111111111111111111111111111',
-+    mintAddress: 'So11111111111111111111111111111111111111112',
-   };
+-  };
 -});
 -
 -import { apiClient } from '../client';
--import { createBurnTransaction } from './nft-burn';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
+ import { createBurnTransaction } from './nft-burn';
 -
 -const mockApiClientPost = vi.mocked(apiClient.post);
 -
@@ -3063,15 +3058,7 @@ diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared
 -    const result = await createBurnTransaction({
 -      mintAddress: 'mint-1',
 -      ownerAddress: 'owner-1',
-+  for (const id of [
-+    'solana-mainnet',
-+    'solana-devnet',
-+    'solana-testnet',
-+    'solana-localnet',
-+  ] as const) {
-+    it('does not construct a burn without account data on ' + id, async () => {
-+      await expect(createBurnTransaction(params, id)).rejects.toThrow('RPC restricted');
-     });
+-    });
 -
 -    expect(mockApiClientPost).toHaveBeenCalledWith('/v1/solana-mainnet/nft/mint-1', undefined, {
 -      params: {
@@ -3093,7 +3080,21 @@ diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared
 -      params: {
 -        owner: 'owner-2',
 -      },
--    });
++offline();
++describe('local NFT burn requires owner and mint verification', () => {
++  const params = {
++    ownerAddress: '11111111111111111111111111111111',
++    mintAddress: 'So11111111111111111111111111111111111111112',
++  };
++  for (const id of [
++    'solana-mainnet',
++    'solana-devnet',
++    'solana-testnet',
++    'solana-localnet',
++  ] as const) {
++    it('does not construct a burn without account data on ' + id, async () => {
++      await expect(createBurnTransaction(params, id)).rejects.toThrow('RPC restricted');
+     });
 -    expect(result).toEqual(MOCK_MULTI_STEP_TRANSACTION);
 -  });
 -
@@ -3114,6 +3115,7 @@ diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared
    });
  });
 diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/src/api/services/price.test.ts
+index 2c38a6d..d78c979 100644
 --- a/packages/shared/src/api/services/price.test.ts
 +++ b/packages/shared/src/api/services/price.test.ts
 @@ -1,715 +1,68 @@
@@ -3187,11 +3189,11 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -  getTokenMarketChart,
    getCoinInfo,
    getContractCoinInfo,
+-  getTokenCoinInfo,
 +  getContractMarketChart,
-+  clearResolvedCoinIdCache,
+   clearResolvedCoinIdCache,
 +  getTokenMarketChart,
-   getTokenCoinInfo,
--  clearResolvedCoinIdCache,
++  getTokenCoinInfo,
  } from './price';
 -import type { MarketChartData, CoinInfo } from '../../types/price';
 -import { apiClient, staticApiClient, ApiError } from '../client';
@@ -3316,35 +3318,7 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -      expect(result).toEqual(MOCK_MARKET_CHART);
 -      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/solana', {
 -        params: { days: 7, currency: 'usd' },
-+import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
-+offline();
-+describe('historical and current prices do not disclose wallets or unknown assets', () => {
-+  const mint = USDC_MINT_BY_NETWORK['solana-mainnet']!;
-+  for (const prices of ['coingecko', 'jupiter', 'off'] as const) {
-+    for (const days of [1, 7, 30, 90, 365] as const) {
-+      it(
-+        prices +
-+          ' custom-only has no ' +
-+          days +
-+          ' day prices or contracts, including after invalidation',
-+        async () => {
-+          await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
-+          expect(await getMarketChart('solana', days)).toBeNull();
-+          expect(await getContractMarketChart('solana', mint, days)).toBeNull();
-+          clearResolvedCoinIdCache();
-+          expect(await getContractCoinInfo('solana', mint)).toBeNull();
-+          expect(await getCoinInfo('usd-coin')).toBeNull();
-+        }
-+      );
-+    }
-+    for (const id of ['unlisted', '../other', 'user?wallet', '', mint]) {
-+      it(prices + ' must not send arbitrary identifiers ' + id, async () => {
-+        await endpoints.save({ ...initialPolicy(), prices });
-+        expect(await getMarketChart(id)).toBeNull();
-+        expect(await getCoinInfo(id)).toBeNull();
-+        expect(await getContractCoinInfo('ethereum', id)).toBeNull();
-+        expect(await getContractMarketChart('unlisted', id)).toBeNull();
-       });
+-      });
 -    });
 -
 -    it('should use default days (7) and currency (usd)', async () => {
@@ -3386,31 +3360,8 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -        expect(mockApiClientGet).toHaveBeenLastCalledWith('/v1/chart/solana', {
 -          params: { days, currency: 'usd' },
 -        });
-+    }
-+    it.each(['btc', 'eur', 'usd/../', ''])(
-+      'no unsupported currency %s when ' + prices + ' selected',
-+      async (currency) => {
-+        await endpoints.save({ ...initialPolicy(), prices });
-+        expect(await getMarketChart('solana', 7, currency)).toBeNull();
-+        expect(await getCoinInfo('bitcoin', currency)).toBeNull();
-+        expect(await getContractCoinInfo('solana', mint, currency)).toBeNull();
-+      }
-+    );
-+    it('no identity, contract, or alternate lookup with custom-only ' + prices, async () => {
-+      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
-+      for (const token of [{ coingeckoId: 'solana' }, { address: mint }, {}]) {
-+        const item = {
-+          ...token,
-+          name: 'Token',
-+          symbol: 'TOKEN',
-+          decimals: 6,
-+          amount: 1,
-+          uiAmount: 0.000001,
-+        };
-+        expect(await getTokenCoinInfo(item)).toBeNull();
-+        expect(await getTokenMarketChart(item)).toBeNull();
-       }
-     });
+-      }
+-    });
 -
 -    it('should return null on API error', async () => {
 -      mockApiClientGet.mockRejectedValueOnce(new Error('API error'));
@@ -3650,7 +3601,26 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -      // code is undefined — but the 404 status survives.
 -      mockApiClientGet.mockRejectedValueOnce(
 -        new ApiError('Request failed with status code 404', 404)
--      );
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++offline();
++describe('historical and current prices do not disclose wallets or unknown assets', () => {
++  const mint = USDC_MINT_BY_NETWORK['solana-mainnet']!;
++  for (const prices of ['coingecko', 'jupiter', 'off'] as const) {
++    for (const days of [1, 7, 30, 90, 365] as const) {
++      it(
++        prices +
++          ' custom-only has no ' +
++          days +
++          ' day prices or contracts, including after invalidation',
++        async () => {
++          await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++          expect(await getMarketChart('solana', days)).toBeNull();
++          expect(await getContractMarketChart('solana', mint, days)).toBeNull();
++          clearResolvedCoinIdCache();
++          expect(await getContractCoinInfo('solana', mint)).toBeNull();
++          expect(await getCoinInfo('usd-coin')).toBeNull();
++        }
+       );
 -
 -      const result = await getContractCoinInfo('solana', USDC_MINT);
 -
@@ -3763,11 +3733,42 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -      if (!backendBaseUrl) {
 -        console.log('Skipping backend integration test - backend not available');
 -        return;
--      }
++    }
++    for (const id of ['unlisted', '../other', 'user?wallet', '', mint]) {
++      it(prices + ' must not send arbitrary identifiers ' + id, async () => {
++        await endpoints.save({ ...initialPolicy(), prices });
++        expect(await getMarketChart(id)).toBeNull();
++        expect(await getCoinInfo(id)).toBeNull();
++        expect(await getContractCoinInfo('ethereum', id)).toBeNull();
++        expect(await getContractMarketChart('unlisted', id)).toBeNull();
++      });
++    }
++    it.each(['btc', 'eur', 'usd/../', ''])(
++      'no unsupported currency %s when ' + prices + ' selected',
++      async (currency) => {
++        await endpoints.save({ ...initialPolicy(), prices });
++        expect(await getMarketChart('solana', 7, currency)).toBeNull();
++        expect(await getCoinInfo('bitcoin', currency)).toBeNull();
++        expect(await getContractCoinInfo('solana', mint, currency)).toBeNull();
+       }
 -      if (!hasExplicitStaticApi) {
 -        console.log('Skipping price integration test - static API URL is not configured');
 -        return;
--      }
++    );
++    it('no identity, contract, or alternate lookup with custom-only ' + prices, async () => {
++      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++      for (const token of [{ coingeckoId: 'solana' }, { address: mint }, {}]) {
++        const item = {
++          ...token,
++          name: 'Token',
++          symbol: 'TOKEN',
++          decimals: 6,
++          amount: 1,
++          uiAmount: 0.000001,
++        };
++        expect(await getTokenCoinInfo(item)).toBeNull();
++        expect(await getTokenMarketChart(item)).toBeNull();
+       }
 -
 -      mockStaticApiClientGet.mockImplementation(async (path) => ({
 -        data: await fetchBackendJson(path as string),
@@ -3886,11 +3887,12 @@ diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/sr
 -      const result = await getMarketChart('solana');
 -
 -      expect(result).toBeNull();
--    });
+     });
 -  });
 +  }
  });
 diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shared/src/api/services/solana-nft.test.ts
+index a1dc52f..7d65b3c 100644
 --- a/packages/shared/src/api/services/solana-nft.test.ts
 +++ b/packages/shared/src/api/services/solana-nft.test.ts
 @@ -1,238 +1,22 @@
@@ -4023,19 +4025,7 @@ diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shar
 -      )
 -      .mockResolvedValueOnce(
 -        page(['Mint222'], { total: 2, limit: 100, offset: 100, hasMore: false, nextOffset: null })
-+offline();
-+describe('NFT RPC access policy', () => {
-+  const owner = '11111111111111111111111111111111';
-+  for (const noCache of [false, true]) {
-+    for (const includeSpam of [false, true]) {
-+      it.each(['solana-mainnet', 'solana-testnet', 'solana-devnet'])(
-+        'requires a permitted endpoint for %s, noCache=' + noCache + ', includeSpam=' + includeSpam,
-+        async (id) => {
-+          await expect(getSolanaNfts(id, owner, noCache, { includeSpam })).rejects.toThrow(
-+            'RPC restricted'
-+          );
-+        }
-       );
+-      );
 -
 -    const { nfts: result } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
 -
@@ -4089,12 +4079,8 @@ diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shar
 -    await expect(getSolanaNfts('solana-mainnet', 'Owner111', false)).rejects.toThrow(
 -      'server_error'
 -    );
-+    }
-+  }
-+  it.each(['bitcoin-mainnet', '__proto__', 'unknown'])('rejects wrong network %s', async (id) => {
-+    await expect(getSolanaNfts(id, owner, false)).rejects.toThrow('Unsupported network');
-   });
- });
+-  });
+-});
 -
 -describe.skipIf(!backendBaseUrl)('solana-nft service integration', () => {
 -  const testOwner = 'DYw8jCTfwHNRJhhmFcbXvVDTqWMEVFBX6ZKUmG5CNSKK';
@@ -4127,7 +4113,18 @@ diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shar
 -          for (const [key, value] of Object.entries(params)) {
 -            url.searchParams.set(key, String(value));
 -          }
--        }
++offline();
++describe('NFT RPC access policy', () => {
++  const owner = '11111111111111111111111111111111';
++  for (const noCache of [false, true]) {
++    for (const includeSpam of [false, true]) {
++      it.each(['solana-mainnet', 'solana-testnet', 'solana-devnet'])(
++        'requires a permitted endpoint for %s, noCache=' + noCache + ', includeSpam=' + includeSpam,
++        async (id) => {
++          await expect(getSolanaNfts(id, owner, noCache, { includeSpam })).rejects.toThrow(
++            'RPC restricted'
++          );
+         }
 -
 -        const liveResponse = await fetch(url.toString(), {
 -          method: 'GET',
@@ -4147,10 +4144,16 @@ diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shar
 -        expect(nft.mint.address).toBeTruthy();
 -        expect(nft.media).toBeTruthy();
 -      }
--    }
++      );
+     }
 -  );
--});
++  }
++  it.each(['bitcoin-mainnet', '__proto__', 'unknown'])('rejects wrong network %s', async (id) => {
++    await expect(getSolanaNfts(id, owner, false)).rejects.toThrow('Unsupported network');
++  });
+ });
 diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/src/api/services/solana.test.ts
+index b4a4ffc..e6af5c1 100644
 --- a/packages/shared/src/api/services/solana.test.ts
 +++ b/packages/shared/src/api/services/solana.test.ts
 @@ -1,385 +1,30 @@
@@ -4169,36 +4172,7 @@ diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/s
 -    },
 -    get: vi.fn(),
 -  };
-+import { describe, it, expect } from 'vitest';
-+import { offline } from '../../direct/offline.test-utils';
-+import { fetchSolanaAccountBalance, getSolanaTransactions, solanaApiFunctions } from './solana';
-+offline();
-+describe('Solana cannot fall back to a server with no permitted endpoint', () => {
-+  const owner = '11111111111111111111111111111111';
-+  for (const id of [
-+    'solana-mainnet',
-+    'solana-devnet',
-+    'solana-testnet',
-+    'solana-localnet',
-+  ] as const) {
-+    it(id + ' refuses unavailable balances rather than showing a zero account', async () => {
-+      await expect(fetchSolanaAccountBalance(id, owner)).rejects.toThrow('RPC restricted');
-+    });
-+    it(id + ' has no implicit history server, even with paging', async () => {
-+      await expect(getSolanaTransactions(id, owner, { limit: 5 })).rejects.toThrow(
-+        'RPC restricted'
-+      );
-+    });
-+    it(id + ' rejects a malformed owner before lookup', async () => {
-+      await expect(solanaApiFunctions.fetchBalance(id, 'invalid')).rejects.toThrow(
-+        /address|base[ -]?58|bytes/i
-+      );
-+    });
-+    it(id + ' never silently empties the collection', async () => {
-+      await expect(solanaApiFunctions.fetchNfts(id, owner, true)).rejects.toThrow('RPC restricted');
-+    });
-+  }
- });
+-});
 -
 -vi.mock('./solana-nft', () => ({
 -  getSolanaNfts: vi.fn(),
@@ -4207,7 +4181,9 @@ diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/s
 -import { ApiError, apiClient, get } from '../client';
 -import { getReachableBackendBaseUrl } from '../test-backend';
 -import { getSolanaNfts } from './solana-nft';
--import { fetchSolanaAccountBalance, getSolanaTransactions, solanaApiFunctions } from './solana';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
+ import { fetchSolanaAccountBalance, getSolanaTransactions, solanaApiFunctions } from './solana';
 -
 -const mockApiClientGet = vi.mocked(apiClient.get);
 -const mockGet = vi.mocked(get);
@@ -4331,7 +4307,31 @@ diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/s
 -      oldestSignature: 'cursor-1',
 -      hasMore: true,
 -      hidden: 2,
--    });
++offline();
++describe('Solana cannot fall back to a server with no permitted endpoint', () => {
++  const owner = '11111111111111111111111111111111';
++  for (const id of [
++    'solana-mainnet',
++    'solana-devnet',
++    'solana-testnet',
++    'solana-localnet',
++  ] as const) {
++    it(id + ' refuses unavailable balances rather than showing a zero account', async () => {
++      await expect(fetchSolanaAccountBalance(id, owner)).rejects.toThrow('RPC restricted');
++    });
++    it(id + ' has no implicit history server, even with paging', async () => {
++      await expect(getSolanaTransactions(id, owner, { limit: 5 })).rejects.toThrow(
++        'RPC restricted'
++      );
++    });
++    it(id + ' rejects a malformed owner before lookup', async () => {
++      await expect(solanaApiFunctions.fetchBalance(id, 'invalid')).rejects.toThrow(
++        /address|base[ -]?58|bytes/i
++      );
++    });
++    it(id + ' never silently empties the collection', async () => {
++      await expect(solanaApiFunctions.fetchNfts(id, owner, true)).rejects.toThrow('RPC restricted');
+     });
 -  });
 -
 -  it('returns empty transaction history on 404', async () => {
@@ -4567,8 +4567,10 @@ diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/s
 -    await expect(getSolanaTransactions('solana-mainnet', 'Owner111')).rejects.toThrow('Boom');
 -    expect(consoleError).toHaveBeenCalled();
 -  });
--});
++  }
+ });
 diff --git a/packages/shared/src/api/services/staking.test.ts b/packages/shared/src/api/services/staking.test.ts
+index 6a043f0..59adb0c 100644
 --- a/packages/shared/src/api/services/staking.test.ts
 +++ b/packages/shared/src/api/services/staking.test.ts
 @@ -1,39 +1,19 @@
@@ -4610,11 +4612,8 @@ diff --git a/packages/shared/src/api/services/staking.test.ts b/packages/shared/
 +  );
 +  it('SKR requires a mainnet node', async () => {
 +    await expect(getSkrStake(owner)).rejects.toThrow('RPC restricted');
-+  });
-+  it('rejects an unrelated chain', async () => {
-+    await expect(getStakeAccounts('bitcoin-mainnet', owner)).rejects.toThrow('Unsupported network');
    });
- });
+-});
 -
 -describe('getSkrStake', () => {
 -  it('reads the SKR position on mainnet', async () => {
@@ -4626,9 +4625,12 @@ diff --git a/packages/shared/src/api/services/staking.test.ts b/packages/shared/
 -      params: { owner: WALLET },
 -      timeout: 15000,
 -    });
--  });
--});
++  it('rejects an unrelated chain', async () => {
++    await expect(getStakeAccounts('bitcoin-mainnet', owner)).rejects.toThrow('Unsupported network');
+   });
+ });
 diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/src/api/services/tokens.test.ts
+index dfa7030..c98697b 100644
 --- a/packages/shared/src/api/services/tokens.test.ts
 +++ b/packages/shared/src/api/services/tokens.test.ts
 @@ -1,52 +1,10 @@
@@ -4671,7 +4673,9 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 +import { normalizeBackendTokens, getTokenList, searchTokens } from './tokens';
  import { normalizeIpfsUrl } from '../../utils/url';
 -import type { apiClient as apiClientType } from '../client';
--
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++offline();
+ 
 -let apiClient: typeof apiClientType;
 -let getTokenList: typeof getTokenListType;
 -let searchTokens: typeof searchTokensType;
@@ -4684,13 +4688,10 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 -/**
 - * Sample BackendToken data for testing
 - */
-+import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
-+offline();
-+
  const mockBackendTokens = [
    {
      symbol: 'SOL',
-@@ -283,182 +241,38 @@
+@@ -283,182 +241,38 @@ describe('Token Service - Pure Functions', () => {
    // Async Service Functions Tests
    // ==========================================================================
  
@@ -4845,7 +4846,7 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 -        await searchTokens(query, 'solana-mainnet');
 -
 -        expect(mockApiClientGet).toHaveBeenCalled();
--      });
+       });
 -
 -      it('should match tokens by name, symbol, or address', async () => {
 -        const query = 'Solana';
@@ -4855,7 +4856,11 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 -        const result = await searchTokens(query, 'solana-mainnet');
 -
 -        expect(Array.isArray(result)).toBe(true);
--      });
++      it('isolates changes to the returned list on ' + network, async () => {
++        const old = await getTokenList(network);
++        old.pop();
++        expect(await getTokenList(network)).toHaveLength(1);
+       });
 -
 -      it('returns an empty array when the search endpoint fails', async () => {
 -        mockApiClientGet.mockRejectedValueOnce(new Error('Search error'));
@@ -4878,13 +4883,6 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 -
 -        expect(result1).toEqual(result2);
 -        expect(mockApiClientGet).toHaveBeenCalledTimes(1);
--      });
-+      });
-+      it('isolates changes to the returned list on ' + network, async () => {
-+        const old = await getTokenList(network);
-+        old.pop();
-+        expect(await getTokenList(network)).toHaveLength(1);
-+      });
 +      it.each(['usdc', ' USD ', 'Dc'])(
 +        'matches locally by symbol on ' + network + ' for %s',
 +        async (query) => {
@@ -4896,7 +4894,7 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
 +        await expect(searchTokens(USDC_MINT_BY_NETWORK[network]!, network)).rejects.toThrow(
 +          'RPC restricted'
 +        );
-+      });
+       });
 +    }
 +    it('never reuses a mainnet mint on another network', async () => {
 +      expect(await getTokenList('solana-testnet')).toEqual([]);
@@ -4905,9 +4903,10 @@ diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/s
    });
  });
 diff --git a/packages/shared/src/blockchain/solana/networks.test.ts b/packages/shared/src/blockchain/solana/networks.test.ts
+index 1cedc85..ad1135b 100644
 --- a/packages/shared/src/blockchain/solana/networks.test.ts
 +++ b/packages/shared/src/blockchain/solana/networks.test.ts
-@@ -76,8 +76,15 @@
+@@ -76,8 +76,15 @@ describe('SOLANA_TRANSACTION_VERSION', () => {
    // both activated SIMD-0296 (v1, 4096-byte transactions). A cluster's entry
    // and this pin move together — nothing else moves.
    it('sends v1 on devnet and on mainnet', () => {
@@ -4924,51 +4923,11 @@ diff --git a/packages/shared/src/blockchain/solana/networks.test.ts b/packages/s
 +    expect(transactionVersionFor('solana-localnet')).toBe(0);
    });
  });
-diff --git a/packages/shared/src/blockchain/solana/prepared-transactions.test.ts b/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
---- a/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
-+++ b/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
-@@ -9,6 +9,7 @@
-   getCompiledTransactionMessageDecoder,
-   getCompiledTransactionMessageEncoder,
-   getTransactionDecoder,
-+  getSignatureFromTransaction,
-   getTransactionEncoder,
-   setTransactionMessageFeePayer,
-   setTransactionMessageLifetimeUsingBlockhash,
-@@ -216,7 +217,13 @@
-       BURN_NFT
-     );
- 
--    expect(signatures).toEqual(['signature-1']);
-+    expect(signatures).toHaveLength(1);
-+    expect(signatures).toEqual(
-+      rpc.sendTransaction.mock.calls.map(([wire]) =>
-+        getSignatureFromTransaction(decodeSent(wire as string).transaction)
-+      )
-+    );
-+    expect(signatures).not.toEqual(['signature-1']);
-     expect(rpc.getLatestBlockhash).toHaveBeenCalledWith({ commitment: 'confirmed' });
-     expect(rpc.sendTransaction).toHaveBeenCalledWith(expect.any(String), {
-       encoding: 'base64',
-@@ -305,7 +312,13 @@
-       ...BURN_NFT,
-     });
- 
--    expect(signatures).toEqual(['signature-extend', 'signature-burn']);
-+    expect(signatures).toHaveLength(2);
-+    expect(signatures).toEqual(
-+      rpc.sendTransaction.mock.calls.map(([wire]) =>
-+        getSignatureFromTransaction(decodeSent(wire as string).transaction)
-+      )
-+    );
-+    expect(signatures).not.toEqual(['signature-extend', 'signature-burn']);
-     // Two polls: the first sees the warm-up slot, the second clears it.
-     expect(getAccountInfo).toHaveBeenCalledTimes(2);
-     expect(getAccountInfo).toHaveBeenCalledWith(LOOKUP_TABLE_ADDRESS, {
 diff --git a/packages/shared/src/config/explorers.test.ts b/packages/shared/src/config/explorers.test.ts
+index 37ce920..7cc2802 100644
 --- a/packages/shared/src/config/explorers.test.ts
 +++ b/packages/shared/src/config/explorers.test.ts
-@@ -28,13 +28,21 @@
+@@ -28,13 +28,21 @@ describe('EXPLORERS structure', () => {
      }
    });
  
@@ -4993,9 +4952,10 @@ diff --git a/packages/shared/src/config/explorers.test.ts b/packages/shared/src/
        }
      }
 diff --git a/packages/shared/src/core/broadcast/solana.test.ts b/packages/shared/src/core/broadcast/solana.test.ts
+index d72c0f7..08add0f 100644
 --- a/packages/shared/src/core/broadcast/solana.test.ts
 +++ b/packages/shared/src/core/broadcast/solana.test.ts
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,7 @@ import {
    createKeyPairSignerFromPrivateKeyBytes,
    getCompiledTransactionMessageDecoder,
    getTransactionDecoder,
@@ -5003,7 +4963,7 @@ diff --git a/packages/shared/src/core/broadcast/solana.test.ts b/packages/shared
    isSolanaError,
    SOLANA_ERROR__BLOCK_HEIGHT_EXCEEDED,
  } from '@solana/kit';
-@@ -76,7 +77,11 @@
+@@ -76,7 +77,11 @@ describe('signAndSendSolanaTransaction', () => {
  
      const signature = await signAndSendSolanaTransaction(account, FIXTURE_B64, UNVERIFIED);
  
@@ -5016,7 +4976,7 @@ diff --git a/packages/shared/src/core/broadcast/solana.test.ts b/packages/shared
      const [wire, config] = rpc.sendTransaction.mock.calls[0];
      expect(config).toMatchObject({
        encoding: 'base64',
-@@ -192,6 +197,10 @@
+@@ -192,6 +197,10 @@ describe('signAndSendSolanaTransaction', () => {
        allowedPrograms: [SYSTEM_PROGRAM],
      });
  
@@ -5029,6 +4989,7 @@ diff --git a/packages/shared/src/core/broadcast/solana.test.ts b/packages/shared
    });
  });
 diff --git a/packages/shared/src/hooks/useDataAttribution.test.tsx b/packages/shared/src/hooks/useDataAttribution.test.tsx
+index 726ebe6..d8252fd 100644
 --- a/packages/shared/src/hooks/useDataAttribution.test.tsx
 +++ b/packages/shared/src/hooks/useDataAttribution.test.tsx
 @@ -1,63 +1,64 @@
@@ -5136,9 +5097,10 @@ diff --git a/packages/shared/src/hooks/useDataAttribution.test.tsx b/packages/sh
    });
  });
 diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx b/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
+index 247ceea..f41601f 100644
 --- a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
 +++ b/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
-@@ -54,6 +54,7 @@
+@@ -54,6 +54,7 @@ describe('useEnsureMirrorNetworks', () => {
      await waitFor(() => expect(mockEditAccount).toHaveBeenCalledTimes(1));
      expect(mockEnsureMirrorNetworks).toHaveBeenCalledWith(accountState.activeAccount, [
        'solana-devnet',
@@ -5146,7 +5108,7 @@ diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx b/packag
      ]);
      expect(mockEditAccount).toHaveBeenCalledWith('account-1', {
        newDerivedAccounts: [{ id: 'devnet-account' }],
-@@ -82,6 +83,7 @@
+@@ -82,6 +83,7 @@ describe('useEnsureMirrorNetworks', () => {
      accountState.activeAccount = walletHolding({
        'solana-mainnet': [{}],
        'solana-devnet': [{}],
@@ -5154,3 +5116,45 @@ diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx b/packag
      });
      renderHook(() => useEnsureMirrorNetworks(true));
      expect(mockEnsureMirrorNetworks).not.toHaveBeenCalled();
+diff --git a/packages/shared/src/core/prepared-transactions.test.ts b/packages/shared/src/core/prepared-transactions.test.ts
+index 7b49d0d..83bc54e 100644
+--- a/packages/shared/src/core/prepared-transactions.test.ts
++++ b/packages/shared/src/core/prepared-transactions.test.ts
+@@ -9,6 +9,7 @@ import {
+   getCompiledTransactionMessageDecoder,
+   getCompiledTransactionMessageEncoder,
+   getTransactionDecoder,
++  getSignatureFromTransaction,
+   getTransactionEncoder,
+   setTransactionMessageFeePayer,
+   setTransactionMessageLifetimeUsingBlockhash,
+@@ -216,7 +217,13 @@ describe('prepared-transactions', () => {
+       BURN_NFT
+     );
+ 
+-    expect(signatures).toEqual(['signature-1']);
++    expect(signatures).toHaveLength(1);
++    expect(signatures).toEqual(
++      rpc.sendTransaction.mock.calls.map(([wire]) =>
++        getSignatureFromTransaction(decodeSent(wire as string).transaction)
++      )
++    );
++    expect(signatures).not.toEqual(['signature-1']);
+     expect(rpc.getLatestBlockhash).toHaveBeenCalledWith({ commitment: 'confirmed' });
+     expect(rpc.sendTransaction).toHaveBeenCalledWith(expect.any(String), {
+       encoding: 'base64',
+@@ -305,7 +312,13 @@ describe('prepared-transactions', () => {
+       ...BURN_NFT,
+     });
+ 
+-    expect(signatures).toEqual(['signature-extend', 'signature-burn']);
++    expect(signatures).toHaveLength(2);
++    expect(signatures).toEqual(
++      rpc.sendTransaction.mock.calls.map(([wire]) =>
++        getSignatureFromTransaction(decodeSent(wire as string).transaction)
++      )
++    );
++    expect(signatures).not.toEqual(['signature-extend', 'signature-burn']);
+     // Two polls: the first sees the warm-up slot, the second clears it.
+     expect(getAccountInfo).toHaveBeenCalledTimes(2);
+     expect(getAccountInfo).toHaveBeenCalledWith(LOOKUP_TABLE_ADDRESS, {

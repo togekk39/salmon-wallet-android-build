@@ -1,8 +1,8 @@
 diff --git a/apps/mobile/__tests__/app/password.test.tsx b/apps/mobile/__tests__/app/password.test.tsx
-index 123e979..b67b33c 100644
+index 824bca0..8df04b0 100644
 --- a/apps/mobile/__tests__/app/password.test.tsx
 +++ b/apps/mobile/__tests__/app/password.test.tsx
-@@ -417,10 +417,8 @@ describe('PasswordScreen', () => {
+@@ -441,10 +441,8 @@ describe('PasswordScreen', () => {
        view.unmount();
        await act(async () => {});
  
@@ -45,6 +45,61 @@ index e58a67b..d799788 100644
    signature: (s: string) => s,
  }));
  
+diff --git a/packages/shared/src/blockchain/solana/solana-account.test.ts b/packages/shared/src/blockchain/solana/solana-account.test.ts
+index ca44272..d0a7fcc 100644
+--- a/packages/shared/src/blockchain/solana/solana-account.test.ts
++++ b/packages/shared/src/blockchain/solana/solana-account.test.ts
+@@ -49,30 +49,28 @@ describe('SolanaAccount', () => {
+     vi.clearAllMocks();
+   });
+ 
+-  it('caches the kit rpc client per node url and derives the subscriptions endpoint', async () => {
++  it('keeps one policy-driven client per chain, ignores legacy node overrides and releases both transports', async () => {
+     const account = await createAccount();
+-    const network = SOLANA_NETWORKS['solana-mainnet'];
+-    const originalNodeUrl = network.config.nodeUrl;
+-
++    const other = await createAccount(undefined, SOLANA_NETWORKS['solana-devnet']);
++    const config = SOLANA_NETWORKS['solana-mainnet'].config;
++    const { nodeUrl, wsUrl } = config;
+     const rpc = account.getRpc();
+-    const derived = account.getRpcSubscriptions();
+-    expect(account.getRpc()).toBe(rpc);
+-    expect(account.getRpcSubscriptions()).toBe(derived);
+-
+-    network.config.nodeUrl = 'https://new-rpc.example';
+-    const rebuilt = account.getRpc();
+-    expect(rebuilt).not.toBe(rpc);
+-
+-    // A same-host wsUrl from the backend wins over the derivation.
+-    network.config.wsUrl = 'wss://new-rpc.example/ws';
+-    expect(account.getRpcSubscriptions()).not.toBe(derived);
+-
+-    // disconnect() drops every cached client, not just the connection.
+-    await account.disconnect();
+-    expect(account.getRpc()).not.toBe(rebuilt);
+-
+-    delete network.config.wsUrl;
+-    network.config.nodeUrl = originalNodeUrl;
++    const subscriptions = account.getRpcSubscriptions();
++    try {
++      expect(other.getRpc()).not.toBe(rpc);
++      expect(other.getRpcSubscriptions()).not.toBe(subscriptions);
++      config.nodeUrl = 'https://new-rpc.example';
++      config.wsUrl = 'wss://new-rpc.example/ws';
++      expect(account.getRpc()).toBe(rpc);
++      expect(account.getRpcSubscriptions()).toBe(subscriptions);
++      await account.disconnect();
++      expect(account.getRpc()).not.toBe(rpc);
++      expect(account.getRpcSubscriptions()).not.toBe(subscriptions);
++    } finally {
++      config.nodeUrl = nodeUrl;
++      if (wsUrl === undefined) delete config.wsUrl;
++      else config.wsUrl = wsUrl;
++    }
+   });
+ 
+   it('reads the balance through the kit rpc at the configured commitment', async () => {
 diff --git a/packages/shared/src/blockchain/solana/solana-transfer.test.ts b/packages/shared/src/blockchain/solana/solana-transfer.test.ts
 index caf9ba2..9021c72 100644
 --- a/packages/shared/src/blockchain/solana/solana-transfer.test.ts
@@ -112,10 +167,10 @@ index 0a8d88f..43d97aa 100644
  
      emit({ value: { signature: 'a' } });
 diff --git a/packages/shared/src/hooks/useAvailableNetworks.test.ts b/packages/shared/src/hooks/useAvailableNetworks.test.ts
-index 2db7088..9bc8b5a 100644
+index 99872ab..309842e 100644
 --- a/packages/shared/src/hooks/useAvailableNetworks.test.ts
 +++ b/packages/shared/src/hooks/useAvailableNetworks.test.ts
-@@ -850,12 +850,12 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+@@ -851,12 +851,12 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
  
      // TestFlight builds run as staging: they get the same pinned hosts.
      it('holds a staging build to the same hosts', async () => {
@@ -130,7 +185,7 @@ index 2db7088..9bc8b5a 100644
        expect(await merge('https://rpc.example/x')).toBe('https://rpc.example/x');
      });
    });
-@@ -902,7 +902,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+@@ -903,7 +903,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
      const local = { nodeUrl: 'http://localhost:8899', wsUrl: 'ws://127.0.0.1:8900' };
  
      it('is accepted over plain http in a build that declares itself local', async () => {
@@ -139,7 +194,7 @@ index 2db7088..9bc8b5a 100644
        vi.mocked(networkService.getNetworks).mockResolvedValue([
          { id: MAINNET, blockchain: 'solana', config: local },
        ] as any);
-@@ -916,7 +916,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+@@ -917,7 +917,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
      });
  
      it('is accepted on the IPv6 loopback too', async () => {
@@ -148,7 +203,7 @@ index 2db7088..9bc8b5a 100644
        vi.mocked(networkService.getNetworks).mockResolvedValue([
          { id: MAINNET, blockchain: 'solana', config: { nodeUrl: 'http://[::1]:8899' } },
        ] as any);
-@@ -938,7 +938,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+@@ -939,7 +939,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
      });
  
      it.each(['production', 'staging'])('is refused in a %s build', async (env) => {
@@ -325,10 +380,10 @@ index d98c3b0..a6ce150 100644
        symbol: 'USDC',
      });
 diff --git a/packages/shared/src/utils/mwa-sign.test.ts b/packages/shared/src/utils/mwa-sign.test.ts
-index 4543d20..2adaaaf 100644
+index a407adc..aa53eff 100644
 --- a/packages/shared/src/utils/mwa-sign.test.ts
 +++ b/packages/shared/src/utils/mwa-sign.test.ts
-@@ -98,7 +98,8 @@ describe('mwaSignAndSend', () => {
+@@ -100,7 +100,8 @@ describe('mwaSignAndSend', () => {
      );
  
      expect(result).toEqual({
@@ -338,58 +393,3 @@ index 4543d20..2adaaaf 100644
      });
    });
  
-diff --git a/packages/shared/src/blockchain/solana/SolanaAccount.test.ts b/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
-index 45936b9..6dae8c5 100644
---- a/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
-+++ b/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
-@@ -49,30 +49,28 @@ describe('SolanaAccount', () => {
-     vi.clearAllMocks();
-   });
- 
--  it('caches the kit rpc client per node url and derives the subscriptions endpoint', async () => {
-+  it('keeps one policy-driven client per chain, ignores legacy node overrides and releases both transports', async () => {
-     const account = await createAccount();
--    const network = SOLANA_NETWORKS['solana-mainnet'];
--    const originalNodeUrl = network.config.nodeUrl;
--
-+    const other = await createAccount(undefined, SOLANA_NETWORKS['solana-devnet']);
-+    const config = SOLANA_NETWORKS['solana-mainnet'].config;
-+    const { nodeUrl, wsUrl } = config;
-     const rpc = account.getRpc();
--    const derived = account.getRpcSubscriptions();
--    expect(account.getRpc()).toBe(rpc);
--    expect(account.getRpcSubscriptions()).toBe(derived);
--
--    network.config.nodeUrl = 'https://new-rpc.example';
--    const rebuilt = account.getRpc();
--    expect(rebuilt).not.toBe(rpc);
--
--    // A same-host wsUrl from the backend wins over the derivation.
--    network.config.wsUrl = 'wss://new-rpc.example/ws';
--    expect(account.getRpcSubscriptions()).not.toBe(derived);
--
--    // disconnect() drops every cached client, not just the connection.
--    await account.disconnect();
--    expect(account.getRpc()).not.toBe(rebuilt);
--
--    delete network.config.wsUrl;
--    network.config.nodeUrl = originalNodeUrl;
-+    const subscriptions = account.getRpcSubscriptions();
-+    try {
-+      expect(other.getRpc()).not.toBe(rpc);
-+      expect(other.getRpcSubscriptions()).not.toBe(subscriptions);
-+      config.nodeUrl = 'https://new-rpc.example';
-+      config.wsUrl = 'wss://new-rpc.example/ws';
-+      expect(account.getRpc()).toBe(rpc);
-+      expect(account.getRpcSubscriptions()).toBe(subscriptions);
-+      await account.disconnect();
-+      expect(account.getRpc()).not.toBe(rpc);
-+      expect(account.getRpcSubscriptions()).not.toBe(subscriptions);
-+    } finally {
-+      config.nodeUrl = nodeUrl;
-+      if (wsUrl === undefined) delete config.wsUrl;
-+      else config.wsUrl = wsUrl;
-+    }
-   });
- 
-   it('reads the balance through the kit rpc at the configured commitment', async () => {

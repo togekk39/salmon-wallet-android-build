@@ -6,7 +6,7 @@ import {
   getCoinInfo,
   getContractMarketChart,
 } from '../../work/upstream/packages/shared/src/api/services/price';
-import { getExchangeRates } from '../../work/upstream/packages/shared/src/api/services/exchangeRates';
+import { getExchangeRates } from '../../work/upstream/packages/shared/src/api/services/exchange-rates';
 import { USDC_MINT_BY_NETWORK } from '../../work/upstream/packages/shared/src/blockchain/solana/known-mints';
 import { jupiterQuotes } from '../../work/upstream/packages/shared/src/powerups/swap/api';
 import { SOL_CONSTANTS } from '../../work/upstream/packages/shared/src/utils/balance';

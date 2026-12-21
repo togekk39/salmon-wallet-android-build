@@ -9,7 +9,7 @@ import tempfile
 import direct_lock
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1"
+PIN = "d8ca47db6d9e4d16091184f1c94b98623c515765"
 
 
 def check(condition, reason):
@@ -20,11 +20,12 @@ def check(condition, reason):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-zip", type=Path, help="Export the reviewed prebuild source and test adjustments to a new file")
+    parser.add_argument("--source", type=Path, default=ROOT / "work/upstream")
     args = parser.parse_args()
     os.environ.update(CHANNEL="mwa-test", MWA_AUTOMATIC="true", CODE="7")
     with tempfile.TemporaryDirectory(prefix="direct-replay-") as directory:
         checkout = Path(directory)
-        subprocess.run(["git", "clone", "--no-hardlinks", "-q", ROOT / "work/upstream", checkout], check=True)
+        subprocess.run(["git", "clone", "--no-hardlinks", "-q", args.source, checkout], check=True)
 
         def git(*args, data=None):
             return subprocess.check_output(["git", *args], input=data, cwd=checkout)

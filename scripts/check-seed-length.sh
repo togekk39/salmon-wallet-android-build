@@ -12,7 +12,7 @@ restore_patches() {
 }
 trap restore_patches EXIT
 extra=()
-if [[ ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7 ]]; then
+if [[ (${CHANNEL:-} == pr || (${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7)) ]]; then
   pattern=$(node "$root/scripts/direct-jest.cjs")
   extra=("--transformIgnorePatterns=$pattern")
 fi
