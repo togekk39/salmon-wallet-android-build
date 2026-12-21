@@ -100,4 +100,4 @@ jobs:
           node --no-warnings ../../node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath \
             src/mwa/{MwaRoot.test.tsx,MwaRequest.test.tsx,MwaRequestDetails.test.tsx,session-open.test.ts,useMwaSession.test.ts} \
             src/components/{QRCode/QRCode,QRScanner/QRScanner,SolanaPayRequestSheet/SolanaPayRequestSheet}.test.tsx \
-            src/seed-vault/{bridge,useDeviceCapabilities}.test.ts src/security/biometricStore.test.ts __tests__/app/{password,send-solana-pay}.test.tsx
+            src/seed-vault/{bridge,useDeviceCapabilities}.test.ts src/security/biometric-store.test.ts __tests__/app/{password,send-solana-pay}.test.tsx

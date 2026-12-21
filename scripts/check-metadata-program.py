@@ -48,6 +48,21 @@ def metadata(program=PROGRAM):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--compressed":
+        for name, program, pin in (
+            ("bubblegum", "BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY",
+             "3d75d7c63ed8a80aba9ca065914605b2fb7a6510f71fdf681805b03b6f114cb1"),
+            ("compression", "cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK",
+             "1dc673250c1ed0f65b9aeee9734e4d981f40aaa67a20933024338477406922ea"),
+            ("noop", "noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV",
+             "3ebf49dd7d38bd45422caa3482446cd2d4867f956b040b1b75d6aafabdce8db7"),
+        ):
+            payload = metadata(program)
+            if hashlib.sha256(payload).hexdigest() != pin:
+                raise SystemExit("Program update requires review")
+            with (Path(sys.argv[2]) / (name + ".so")).open("xb") as dest:
+                dest.write(payload)
+        raise SystemExit()
     if sys.argv[1:] == ["--inventory"]:
         for program in ("BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY",
                         "cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK",

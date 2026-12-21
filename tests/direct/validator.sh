@@ -27,7 +27,11 @@ programs=()
 if [[ ${METADATA_TEST:-} == true ]]; then
   # Only on the disposable local Solana test validator. Never distribute a BPF binary.
   python3 -I "$root/scripts/check-metadata-program.py" "$temp/token-metadata.so"
-  programs=(--bpf-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s "$temp/token-metadata.so")
+  python3 -I "$root/scripts/check-metadata-program.py" --compressed "$temp"
+  programs=(--bpf-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s "$temp/token-metadata.so"
+            --bpf-program BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY "$temp/bubblegum.so"
+            --bpf-program cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK "$temp/compression.so"
+            --bpf-program noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV "$temp/noop.so")
 fi
 HOME="$temp" SOLANA_METRICS_CONFIG="" RAYON_NUM_THREADS=3 solana-release/bin/solana-test-validator \
  "${programs[@]}" --bind-address 127.0.0.1 --rpc-port 18899 --faucet-port 18990 --gossip-port 18992 \
