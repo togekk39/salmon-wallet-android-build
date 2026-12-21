@@ -74,7 +74,9 @@ assert.equal(manager.status(chain,manager.list(chain)[0]).state,'offline');
 console.log('PASS DNS failure, no automatic switch, custom-only, circuit breaker');
 await manager.save({...policy(root),nodes:{'solana-devnet':[{http:root}]}});
 await assert.rejects(new SolanaRpcProvider('solana-devnet',manager).rpc.getBalance(sender.address).send(),/wrongChain/);
-await assert.rejects(manager.save(policy('https://static.salmonwallet.io')));
+for(const host of ['static.salmonwallet.io','api.salmonwallet.io.','te4x28v8e0.execute-api.us-east-1.amazonaws.com','vdlgzf8qjd.execute-api.us-east-1.amazonaws.com','d1fh2pwo7kzely.cloudfront.net']){
+ await assert.rejects(manager.save(policy('https://'+host)));
+}
 console.log('PASS wrong network and forbidden endpoints');
 await manager.save(policy(root));
 await endpoints.init(store,fetch);
@@ -151,6 +153,7 @@ async function submit(ix){
  assert.equal(sig,result);
  await settled(sig);
  assert.equal((await report).value.value.err,null);
+ return sig;
 }
 for(const [program,blocked] of [[SPL,false],[TOKEN_2022_PROGRAM_ADDRESS,false],[TOKEN_2022_PROGRAM_ADDRESS,true]]){
  const mint=await generateKeyPairSigner();
@@ -168,7 +171,8 @@ for(const [program,blocked] of [[SPL,false],[TOKEN_2022_PROGRAM_ADDRESS,false],[
  assert.equal((await change).value.value.account.owner,program);
  assert((await back).value.value.lamports>0n);
  const before=posts,unique=transfers.size;
- const transferOptions={...opts,decimals:6,amountText:'1.234567'};
+ let costs;
+ const transferOptions={...opts,decimals:6,amountText:'1.234567',onCosts:value=>{costs=value}};
  const quote=()=>estimateFee(r,sender,receiver.address,mint.address,1.234567,transferOptions);
  if(blocked){
    await assert.rejects(quote(),/direct.unsupported/);assert.equal(posts,before);
@@ -180,14 +184,39 @@ for(const [program,blocked] of [[SPL,false],[TOKEN_2022_PROGRAM_ADDRESS,false],[
  await confirmed(transfer);
  assert.equal(transfers.size,unique+1);
  const [dest]=await findAssociatedTokenPda({owner:receiver.address,mint:mint.address,tokenProgram:program});
+ const actualRent=(await r.getAccountInfo(dest,{encoding:'base64',commitment:'confirmed'}).send()).value.lamports;
+ assert.equal(costs.rentLamports,actualRent.toString());
+ assert.equal(costs.rawUnits,'1234567');
+ assert.equal(costs.withheldUnits,'0');
  assert.equal((await r.getTokenAccountBalance(dest,{commitment:'confirmed'}).send()).value.amount,'1234567');
  const balances=await solanaBalances(chain,receiver.address);
  assert.equal(balances.find(b=>b.mint===mint.address).amount,1234567);
  const rows=await solanaHistory(chain,receiver.address);
  assert(rows.transactions.some(t=>t.signature===transfer.txId&&t.inputs.some(i=>i.contract===mint.address&&i.amount==='1234567')));
- console.log('PASS '+(program===SPL?'SPL':'Token-2022')+' ATA creation, transfer checked, exact balance and history');
+ // The recipient owner is not among this transaction's account metas.
+ const tokenOnly=await submit([getMintToInstruction({mint:mint.address,token:dest,mintAuthority:sender,amount:11n},{programAddress:program})]);
+ const ownerHistory=await r.getSignaturesForAddress(receiver.address,{commitment:'confirmed'}).send();
+ assert(!ownerHistory.some(row=>row.signature===tokenOnly));
+ const indexed=await solanaHistory(chain,receiver.address,{limit:1});
+ assert.equal(indexed.transactions[0].signature,tokenOnly);
+ assert(indexed.transactions[0].inputs.some(i=>i.contract===mint.address&&i.amount==='11'));
+ assert(indexed.hasMore&&indexed.oldestSignature);
+ const next=await solanaHistory(chain,receiver.address,{limit:1,before:indexed.oldestSignature});
+ assert.equal(next.transactions[0].signature,transfer.txId);
+ console.log('PASS token-only history missing from main address, exact delta and pagination');
+ console.log('PASS '+(program===SPL?'SPL':'Token-2022')+' ATA creation and exact rent, transfer checked, exact balance and history');
 }
 console.log('PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe');
+const originalPolicy=endpoints.current;
+await estimateFee(r,sender,receiver.address,SOL_ADDRESS,0.01,opts);
+const revisionPosts=posts;
+await endpoints.save({...policy(),customOnly:true,prices:'jupiter',images:true,merchants:true});
+assert.equal(endpoints.optional,null);
+await assert.rejects(r.getBalance(sender.address).send(),/restricted/);
+await assert.rejects(createTransfer(r,sender,receiver.address,SOL_ADDRESS,0.01,opts),/direct.simulation/);
+assert.equal(posts,revisionPosts);
+await endpoints.save(originalPolicy);
+console.log('PASS policy change invalidates pending review and disables all optional providers');
 const previous=posts;
 const expired=await r.getLatestBlockhash().send();
 await estimateFee(r,sender,receiver.address,SOL_ADDRESS,0.01,opts);

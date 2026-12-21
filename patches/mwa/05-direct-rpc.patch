@@ -26,12 +26,24 @@ index ff70f0b..1c0a59c 100644
            chrome: when a task engages the shell they leave with the verb at
            full depth (the chrome's half depth is the header row's business, not
 diff --git a/apps/mobile/app/(app)/send/review.tsx b/apps/mobile/app/(app)/send/review.tsx
-index cc27a91..a434677 100644
+index cc27a91..8a164b8 100644
 --- a/apps/mobile/app/(app)/send/review.tsx
 +++ b/apps/mobile/app/(app)/send/review.tsx
-@@ -69,6 +69,7 @@ export default function SendReviewScreen() {
+@@ -24,8 +24,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
+ import {
+   fontFamilyNative,
+   fontSize,
+-  formatTokenAmount,
+-  getShortAddress,
+   isSendRequestUnderfunded,
+   s,
+   sendRequestReviewRows,
+@@ -68,7 +66,10 @@ export default function SendReviewScreen() {
+     submit,
      reset,
      estimatedFee,
++    tokenCosts,
++    reviewNetwork,
      estimateFee,
 +    retryFee,
      request,
@@ -55,7 +67,75 @@ index cc27a91..a434677 100644
  
    return (
      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-@@ -207,14 +208,19 @@ export default function SendReviewScreen() {
+@@ -178,19 +179,49 @@ export default function SendReviewScreen() {
+             }
+           />
+           <KeyValueRow
+-            testID="send-review-to"
+-            label={t('transactions.to')}
+-            value={recipient?.name ?? getShortAddress(destinationAddress) ?? destinationAddress}
++            testID="send-review-network"
++            label={t('direct.networkName')}
++            value={reviewNetwork ?? '—'}
+           />
+-          {/* The address gets its own row only when "To" shows a contact's name;
+-              otherwise "To" already is the address. */}
+           {!!recipient?.name && (
+             <KeyValueRow
+-              testID="send-confirm-address"
+-              label={t('send.screens.address')}
+-              value={getShortAddress(destinationAddress) ?? destinationAddress}
++              testID="send-review-to"
++              label={t('transactions.to')}
++              value={recipient.name}
+             />
+           )}
++          <KeyValueRow
++            testID="send-confirm-address"
++            layout="stacked"
++            valueFont="mono"
++            label={t('send.screens.address')}
++            value={destinationAddress}
++          />
++          {!!tokenCosts && token && (
++            <>
++              <KeyValueRow
++                layout="stacked"
++                valueFont="mono"
++                label={t('direct.mint')}
++                value={token.address}
++              />
++              <KeyValueRow layout="stacked" label={t('direct.units')} value={tokenCosts.rawUnits} />
++              {tokenCosts.withheldUnits !== '0' && (
++                <KeyValueRow
++                  layout="stacked"
++                  label={t('direct.withheld')}
++                  value={tokenCosts.withheldUnits}
++                />
++              )}
++              {tokenCosts.rentLamports !== '0' && (
++                <KeyValueRow
++                  layout="stacked"
++                  label={t('direct.rent')}
++                  value={tokenCosts.rentLamports}
++                />
++              )}
++            </>
++          )}
+           {resolvedFromDomain !== null && (
+             <KeyValueRow
+               testID="send-confirm-resolved-from"
+@@ -202,19 +233,28 @@ export default function SendReviewScreen() {
+           <KeyValueRow
+             testID="send-review-fee"
+             label={t('token.send.networkFee')}
+-            value={estimatedFee ? `~${estimatedFee}` : '—'}
++            value={
++              estimatedFee
++                ? `~${estimatedFee} ${reviewNetwork?.startsWith('bitcoin') ? 'BTC' : 'SOL'}`
++                : '—'
++            }
+             valueTone={estimatedFee ? 'primary' : 'secondary'}
            />
          </Card>
  
@@ -1080,9 +1160,18 @@ index b39f765..434947c 100644
  
  /** A transport that records batches in memory. Useful for tests and previews. */
 diff --git a/packages/shared/src/api/client.ts b/packages/shared/src/api/client.ts
-index 3ed3871..8afba28 100644
+index 3ed3871..97e35ca 100644
 --- a/packages/shared/src/api/client.ts
 +++ b/packages/shared/src/api/client.ts
+@@ -11,7 +11,7 @@ import axios, {
+   AxiosResponse,
+   InternalAxiosRequestConfig,
+ } from 'axios';
+-import { getApiUrl, getStaticApiUrl, Environment } from './config';
++import { getStaticApiUrl, Environment } from './config';
+ 
+ // ============================================================================
+ // Request/Response Types
 @@ -250,133 +250,11 @@ export function resolveRetryDelay({
   * Create a configured axios instance with interceptors
   */
@@ -2413,6 +2502,51 @@ index f6db769..2985cd1 100644
 +    },
 +  ];
  }
+diff --git a/packages/shared/src/blockchain/solana/SolanaAccount.ts b/packages/shared/src/blockchain/solana/SolanaAccount.ts
+index 3ee702a..ec57986 100644
+--- a/packages/shared/src/blockchain/solana/SolanaAccount.ts
++++ b/packages/shared/src/blockchain/solana/SolanaAccount.ts
+@@ -168,7 +168,20 @@ export class SolanaAccount extends SolanaReadAccount {
+         // it, which from here is indistinguishable from waiting. Re-sending
+         // the same signed bytes covers that: same blockhash, same signature,
+         // so it cannot pay twice.
+-        wireTransaction ? { resend: () => resendTransaction(rpc, wireTransaction) } : undefined
++        wireTransaction
++          ? {
++              resend: async () => {
++                const current = (
++                  await rpc
++                    .getSignatureStatuses([result.txId as Signature], {
++                      searchTransactionHistory: true,
++                    })
++                    .send()
++                ).value[0];
++                if (current === null) await resendTransaction(rpc, wireTransaction);
++              },
++            }
++          : undefined
+       );
+     }
+     return { txId: result.txId as string };
+@@ -189,13 +202,18 @@ export class SolanaAccount extends SolanaReadAccount {
+     amount: number,
+     opts?: EstimateFeeOptions
+   ): Promise<FeeEstimateResult | null> {
++    let costs: FeeEstimateResult['tokenCosts'];
+     const fee = await estimateSolanaFee(this.getRpc(), this.signer, address(to), token, amount, {
+       ...opts,
++      onCosts: (value) => {
++        costs = value;
++      },
+       version: transactionVersionFor(this.network.networkId),
+     });
+     if (fee === null) return null;
+     const feeInSol = removeDecimals(fee, 9);
+     return {
++      tokenCosts: costs,
+       fee: feeInSol.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''),
+     };
+   }
 diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
 index 3df282d..c629098 100644
 --- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
@@ -2526,7 +2660,7 @@ index 8a3e956..871ad30 100644
    'solana-devnet': '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
  };
 diff --git a/packages/shared/src/blockchain/solana/networks.ts b/packages/shared/src/blockchain/solana/networks.ts
-index 1300470..92d2456 100644
+index 1300470..4d27b23 100644
 --- a/packages/shared/src/blockchain/solana/networks.ts
 +++ b/packages/shared/src/blockchain/solana/networks.ts
 @@ -1,4 +1,4 @@
@@ -2535,7 +2669,17 @@ index 1300470..92d2456 100644
  import type { Rpc, RpcSubscriptions, SolanaRpcApi, SolanaRpcSubscriptionsApi } from '@solana/kit';
  import type { SolanaNetwork, SolanaNetworkId } from '../../types/blockchain';
  
-@@ -32,26 +32,16 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
+@@ -10,8 +10,7 @@ export type SolanaRpcSubscriptions = RpcSubscriptions<SolanaRpcSubscriptionsApi>
+ 
+ /**
+  * Pre-defined network configurations for common Solana networks.
+- * RPC URLs here are public fallbacks — useAvailableNetworks merges
+- * the real URLs from the backend API at runtime.
++ * Display metadata only. Direct clients always consult the current RPC policy.
+  */
+ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
+   'solana-mainnet': {
+@@ -32,26 +31,16 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
        commitment: 'confirmed',
      },
    },
@@ -2569,7 +2713,7 @@ index 1300470..92d2456 100644
  }
  
  /**
-@@ -68,6 +58,7 @@ export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
+@@ -68,6 +57,7 @@ export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
  export const SOLANA_TRANSACTION_VERSION: Readonly<Record<SolanaNetworkId, 0 | 1>> = {
    'solana-mainnet': 1,
    'solana-devnet': 1,
@@ -2602,7 +2746,7 @@ index 765f9fa..4b4c1c2 100644
    // Chunked rather than truncated: a signature the poller silently dropped is
    // one the user is never told the outcome of, which is the failure this whole
 diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
-index 65fae7a..b828fa0 100644
+index 65fae7a..d45551e 100644
 --- a/packages/shared/src/blockchain/solana/transfer.ts
 +++ b/packages/shared/src/blockchain/solana/transfer.ts
 @@ -51,6 +51,7 @@ import type {
@@ -2613,23 +2757,26 @@ index 65fae7a..b828fa0 100644
  import { sendExpectingOutcome } from './confirm';
  import { getAddMemoInstruction } from '@solana-program/memo';
  import { getSetComputeUnitPriceInstruction } from '@solana-program/compute-budget';
-@@ -61,6 +62,7 @@ import {
+@@ -61,7 +62,9 @@ import {
    findAssociatedTokenPda,
    getCreateAssociatedTokenIdempotentInstruction,
    getTransferCheckedWithFeeInstruction,
 +  getTransferCheckedInstruction,
    getTransferInstruction,
++  getTokenSize,
  } from '@solana-program/token-2022';
  import type { Extension, TransferFee } from '@solana-program/token-2022';
-@@ -100,6 +102,7 @@ const MEMO_PROGRAM_ADDRESS = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcH
+ 
+@@ -100,6 +103,8 @@ const MEMO_PROGRAM_ADDRESS = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcH
  export type TransferTransactionVersion = 0 | 1;
  
  export interface TransferOptions {
 +  review?: boolean;
++  onCosts?: (costs: { rentLamports: string; withheldUnits: string; rawUnits: string }) => void;
    /** Simulate transaction instead of sending */
    simulate?: boolean;
    /** Message version to build; defaults to 0 (see `SOLANA_TRANSACTION_VERSION`) */
-@@ -155,16 +158,36 @@ export interface TransferResult {
+@@ -155,16 +160,36 @@ export interface TransferResult {
  /**
   * Options for estimating transaction fees
   */
@@ -2674,7 +2821,7 @@ index 65fae7a..b828fa0 100644
  export interface TransferFeeInfo {
    /** Fee amount in token's smallest unit */
    fee: bigint;
-@@ -346,7 +369,8 @@ function typedBaseUnits(amount: number | string, decimals: number): bigint {
+@@ -346,7 +371,8 @@ function typedBaseUnits(amount: number | string, decimals: number): bigint {
  
  /** A transfer that would move nothing is refused rather than sent. */
  function assertMovesSomething(rawAmount: bigint): void {
@@ -2684,7 +2831,7 @@ index 65fae7a..b828fa0 100644
  }
  
  /**
-@@ -521,11 +545,30 @@ export async function createTransfer(
+@@ -521,11 +547,30 @@ export async function createTransfer(
    opts: TransferOptions = {}
  ): Promise<TransferResult> {
    const { simulate = false } = opts;
@@ -2720,7 +2867,7 @@ index 65fae7a..b828fa0 100644
    const { result, wireTransaction } = await executeTransaction(rpc, transaction, simulate);
    return {
      txId: result,
-@@ -610,6 +653,11 @@ export async function createSplTransaction(
+@@ -610,6 +655,11 @@ export async function createSplTransaction(
      throw new Error(`Token mint ${tokenAddress} not found`);
    }
  
@@ -2732,7 +2879,7 @@ index 65fae7a..b828fa0 100644
    const [fromTokenAddress] = await findAssociatedTokenPda({
      owner: signer.address,
      mint: mintAddress,
-@@ -627,6 +675,51 @@ export async function createSplTransaction(
+@@ -627,6 +677,53 @@ export async function createSplTransaction(
      tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
        ? getExtensions(unwrapOption(mint.data.extensions))
        : [];
@@ -2749,6 +2896,7 @@ index 65fae7a..b828fa0 100644
 +    'TokenGroupMember',
 +  ]);
 +  if (extensions.some((e) => !safeMint.has(e.__kind))) throw new Error('direct.unsupported');
++  let newAccount = false;
 +  if (opts.review) {
 +    if (
 +      mint.programAddress !== tokenProgram ||
@@ -2761,6 +2909,7 @@ index 65fae7a..b828fa0 100644
 +      fetchMaybeToken(rpc, toTokenAddress),
 +    ]);
 +    if (!source.exists) throw new Error('direct.unsupported');
++    newAccount = !destination.exists;
 +    for (const [account, owner] of [
 +      [source, signer.address],
 +      [destination, to],
@@ -2784,7 +2933,40 @@ index 65fae7a..b828fa0 100644
    const transferAmount = await rawTransferAmount(rpc, extensions, amount, decimals, {
      amountText: opts.amountText,
      maxSource: opts.max ? fromTokenAddress : undefined,
-@@ -680,16 +773,28 @@ export async function createSplTransaction(
+@@ -658,9 +755,30 @@ export async function createSplTransaction(
+ 
+   const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
+ 
++  const fee = transferFeeConfig ? await transferFeeFor(rpc, transferFeeConfig, transferAmount) : 0n;
++  if (opts.review && opts.onCosts) {
++    let rent = 0n;
++    if (newAccount) {
++      const bytes =
++        tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
++          ? getTokenSize(
++              transferFeeConfig
++                ? [
++                    { __kind: 'ImmutableOwner' },
++                    { __kind: 'TransferFeeAmount', withheldAmount: 0n },
++                  ]
++                : [{ __kind: 'ImmutableOwner' }]
++            )
++          : getTokenSize();
++      rent = await rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send();
++    }
++    opts.onCosts({
++      rentLamports: rent.toString(),
++      withheldUnits: fee.toString(),
++      rawUnits: transferAmount.toString(),
++    });
++  }
+   if (transferFeeConfig) {
+-    const fee = await transferFeeFor(rpc, transferFeeConfig, transferAmount);
+-
+     instructions.push(
+       withReferences(
+         getTransferCheckedWithFeeInstruction({
+@@ -680,16 +798,28 @@ export async function createSplTransaction(
    } else {
      instructions.push(
        withReferences(
@@ -2823,7 +3005,7 @@ index 65fae7a..b828fa0 100644
          references
        )
      );
-@@ -714,27 +819,11 @@ async function executeTransaction(
+@@ -714,27 +844,11 @@ async function executeTransaction(
    result: Signature | SimulatedTransferResponse;
    wireTransaction?: Base64EncodedWireTransaction;
  }> {
@@ -2854,7 +3036,7 @@ index 65fae7a..b828fa0 100644
    const result = await sendExpectingOutcome(
      () =>
        rpc
-@@ -793,6 +882,8 @@ export async function estimateFee(
+@@ -793,6 +907,8 @@ export async function estimateFee(
    amount: number,
    opts: EstimateFeeOptions = {}
  ): Promise<number | null> {
@@ -2863,7 +3045,7 @@ index 65fae7a..b828fa0 100644
    const transaction = isNativeSol(token)
      ? await createSolTransaction(rpc, signer, to, amount, opts)
      : await createSplTransaction(rpc, signer, to, token, amount, opts);
-@@ -800,6 +891,13 @@ export async function estimateFee(
+@@ -800,6 +916,13 @@ export async function estimateFee(
    const compiled = compileTransaction(transaction);
    const message = getBase64Decoder().decode(compiled.messageBytes) as TransactionMessageBytesBase64;
    const { value } = await rpc.getFeeForMessage(message).send();
@@ -3079,10 +3261,10 @@ index 0000000..83fd710
 +}
 diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
 new file mode 100644
-index 0000000..b4cd6ea
+index 0000000..6f9f30c
 --- /dev/null
 +++ b/packages/shared/src/direct/endpoints.ts
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,396 @@
 +import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '@solana/rpc-spec-types';
 +import type { BitcoinNetworkId, SolanaNetworkId } from '../types/blockchain';
 +
@@ -3132,9 +3314,11 @@ index 0000000..b4cd6ea
 +  write: (key: string, value: string) => Promise<void>;
 +}
 +export function isOfficial(host: string) {
-+  return /(^|\.)(salmonwallet\.io|te4x28v8e0\.execute-api\.us-east-1\.amazonaws\.com|vdlgzf8qjd\.execute-api\.us-east-1\.amazonaws\.com|d1fh2pwo7kzely\.cloudfront\.net)\.?$/i.test(
-+    host
-+  );
++  const domain = host.toLowerCase().replace(/\.+$/, '');
++  if (domain === 'salmonwallet.io' || domain.endsWith('.salmonwallet.io')) return true;
++  // Reserve the entire service identifier, including regional and alternate host aliases.
++  const reserved = ['te4x28v8e0', 'vdlgzf8qjd', 'd1fh2pwo7kzely'];
++  return domain.split('.').some((label) => reserved.includes(label));
 +}
 +function clean(raw: string, protocol: string) {
 +  if (typeof raw !== 'string' || raw.length > 1024 || /[\s\\#]/.test(raw))
@@ -3214,6 +3398,8 @@ index 0000000..b4cd6ea
 +      credentials: 'omit',
 +      cache: 'no-store',
 +    });
++    if (r.url && new URL(r.url).origin !== new URL(url).origin)
++      throw new TransportFailure('restricted');
 +    if (r.redirected) throw new TransportFailure('restricted');
 +    if (r.status === 429)
 +      throw new TransportFailure('rate', retryDelay(r.headers.get('Retry-After')));
@@ -3552,10 +3738,10 @@ index 0000000..ac7891d
 +}
 diff --git a/packages/shared/src/direct/rpc.ts b/packages/shared/src/direct/rpc.ts
 new file mode 100644
-index 0000000..6b7a2ec
+index 0000000..ee43218
 --- /dev/null
 +++ b/packages/shared/src/direct/rpc.ts
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,182 @@
 +import {
 +  createSolanaRpcFromTransport,
 +  createSolanaRpcSubscriptionsFromTransport,
@@ -3597,10 +3783,42 @@ index 0000000..6b7a2ec
 +      );
 +    case 'getFeeForMessage':
 +      return (typeof value === 'bigint' && value >= 0n) || value === null;
++    case 'isBlockhashValid':
++      return typeof value === 'boolean';
 +    case 'getSignatureStatuses':
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (s) =>
++            s === null ||
++            (!!s &&
++              typeof s === 'object' &&
++              typeof s.slot === 'bigint' &&
++              'err' in s &&
++              (s.confirmationStatus === null ||
++                ['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)))
++        )
++      );
 +    case 'getTokenAccountsByOwner':
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (a) =>
++            typeof a?.pubkey === 'string' &&
++            isAddress(a.pubkey) &&
++            typeof a.account?.owner === 'string' &&
++            isAddress(a.account.owner)
++        )
++      );
 +    case 'getMultipleAccounts':
-+      return Array.isArray(value);
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (a) =>
++            a === null ||
++            (typeof a?.owner === 'string' && isAddress(a.owner) && typeof a.lamports === 'bigint')
++        )
++      );
 +    case 'getTokenAccountBalance':
 +      return (
 +        !!value &&
@@ -4127,23 +4345,41 @@ index ac84323..c839585 100644
      if (missing.length === 0) return;
      if (attemptedRef.current === activeAccount.id) return;
 diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
-index 2b44f1b..352b9b9 100644
+index 2b44f1b..d377629 100644
 --- a/packages/shared/src/hooks/useSendFlowState.ts
 +++ b/packages/shared/src/hooks/useSendFlowState.ts
-@@ -97,26 +97,35 @@ export function useSendFlowState({
+@@ -12,7 +12,9 @@
+  * It owns no platform: the account, the chain and the token list come in as
+  * params; haptics, routing and keyboards stay with the caller.
+  */
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
++import { endpoints } from '../direct/endpoints';
++import type { FeeEstimateResult } from '../types/send';
+ import type { TransferRequest } from '../blockchain/solana/transfer-request';
+ import type { BlockchainAccount, BlockchainType } from '../types/blockchain';
+ import type { SendRecipient, SendRequest, SendToken } from '../types/ui/send-sheet';
+@@ -97,41 +99,58 @@ export function useSendFlowState({
      [tokens]
    );
  
 -  // The fee, held against the pair it was measured on: Solana charges per
 -  // signature, so the estimate does not move with the amount being typed. The
 -  // pair changing drops the estimate rather than showing yesterday's number.
+-  const [fee, setFee] = useState<{ key: string; value: string } | null>(null);
 +  // An approved quote is scoped to the full payment intent.
-   const [fee, setFee] = useState<{ key: string; value: string } | null>(null);
++  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  const [fee, setFee] = useState<{
++    key: string;
++    value: string;
++    tokenCosts?: FeeEstimateResult['tokenCosts'];
++  } | null>(null);
    const feeRequestedFor = useRef<string | null>(null);
 -  const feeKey = token && recipient ? `${token.address}:${recipient.address}` : null;
 +  const feeKey =
 +    token && recipient && account
 +      ? JSON.stringify([
++          revision,
 +          account.getNetworkId(),
 +          account.getReceiveAddress(),
 +          token.address,
@@ -4177,8 +4413,9 @@ index 2b44f1b..352b9b9 100644
 +    if (!(parseFloat(amount) > 0)) return;
      if (feeRequestedFor.current === feeKey) return;
      feeRequestedFor.current = feeKey;
++    setFee(null);
      void (async () => {
-@@ -124,14 +133,14 @@ export function useSendFlowState({
+       const result = await sendHook.estimateFee({
          token: { address: token.address, decimals: token.decimals ?? 9, symbol: token.symbol },
          recipientAddress: recipient.address,
          resolvedRecipientAddress: recipient.resolvedAddress,
@@ -4192,14 +4429,15 @@ index 2b44f1b..352b9b9 100644
 -      // the hook's own `feeEstimateFailed` is what surfaces the failure.
 -      if (result) setFee({ key: feeKey, value: result.fee });
 -      else if (feeRequestedFor.current === feeKey) feeRequestedFor.current = null;
-+      if (result && feeRequestedFor.current === feeKey) setFee({ key: feeKey, value: result.fee });
++      if (result && feeRequestedFor.current === feeKey)
++        setFee({ key: feeKey, value: result.fee, tokenCosts: result.tokenCosts });
      })();
 -  }, [feeKey, token, recipient, sendHook]);
 +  }, [feeKey, token, recipient, sendHook, amount, maxFor, request]);
  
    // Judged on whatever recipient the flow holds, so a scanned or pasted
    // request reaches the review with the same verdict as a typed address.
-@@ -198,7 +207,7 @@ export function useSendFlowState({
+@@ -198,7 +217,7 @@ export function useSendFlowState({
  
    /** Commit the transfer. The hook's `failed` status is the report. */
    const submit = useCallback(async () => {
@@ -4208,7 +4446,7 @@ index 2b44f1b..352b9b9 100644
      // A new wallet's first transaction waits on the phrase check (DEV-208).
      if (!(await requireBackup())) return;
      try {
-@@ -215,7 +224,7 @@ export function useSendFlowState({
+@@ -215,7 +234,7 @@ export function useSendFlowState({
      } catch {
        // The hook's `failed` status is the report; the failure surface renders it.
      }
@@ -4217,16 +4455,19 @@ index 2b44f1b..352b9b9 100644
  
    return {
      token,
-@@ -229,6 +238,7 @@ export function useSendFlowState({
+@@ -228,7 +247,10 @@ export function useSendFlowState({
+     setAmount,
      sendHook,
      estimatedFee,
++    tokenCosts: fee?.key === feeKey ? fee.tokenCosts : undefined,
++    reviewNetwork: account?.getNetworkId(),
      estimateFee,
 +    retryFee,
      txId,
      submit,
      reset,
 diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
-index 4ac1b4a..99f10eb 100644
+index 4ac1b4a..93715b1 100644
 --- a/packages/shared/src/hooks/useSendTransaction.ts
 +++ b/packages/shared/src/hooks/useSendTransaction.ts
 @@ -31,7 +31,7 @@ import type {
@@ -4238,7 +4479,13 @@ index 4ac1b4a..99f10eb 100644
  import { useSettleUntilChanged } from '../query/invalidation';
  import { usePendingTransactionsOptional } from '../contexts/PendingTransactionsContext';
  import { trackEvent, trackFirstTime } from '../analytics';
-@@ -166,11 +166,26 @@ export function useSendTransaction({
+@@ -160,17 +160,31 @@ export function useSendTransaction({
+       setStatus('estimating-fee');
+       setError(null);
+       setErrorDetail(null);
+-      setErrorDetail(null);
+ 
+       try {
          const effectiveRecipientAddress =
            params.resolvedRecipientAddress ?? params.recipientAddress;
  
@@ -4270,7 +4517,7 @@ index 4ac1b4a..99f10eb 100644
  
          // A newer estimate, or a send, started while this one was in flight.
          // The caller still gets its answer; the shared state belongs to
-@@ -181,12 +196,13 @@ export function useSendTransaction({
+@@ -181,12 +195,13 @@ export function useSendTransaction({
          setFeeEstimateFailed(false);
          return result;
        } catch (err) {
@@ -4288,7 +4535,15 @@ index 4ac1b4a..99f10eb 100644
          setFeeEstimateFailed(true);
          return null;
        }
-@@ -248,6 +264,7 @@ export function useSendTransaction({
+@@ -236,7 +251,6 @@ export function useSendTransaction({
+       setStatus('creating');
+       setError(null);
+       setErrorDetail(null);
+-      setErrorDetail(null);
+ 
+       try {
+         setStatus('sending');
+@@ -248,6 +262,7 @@ export function useSendTransaction({
            // Token metadata for Ethereum ERC20/NFT transfers; memo and references
            // for a Solana Pay request (other chains ignore them).
            {
@@ -4317,12 +4572,17 @@ index cd0aedf..a6d2c86 100644
  export * from './config';
  export * from './contexts';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 8bfdf22..1edb379 100644
+index 8bfdf22..27f9669 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
-@@ -1,4 +1,49 @@
+@@ -1,4 +1,54 @@
  {
 +  "direct": {
++    "networkName": "Network",
++    "mint": "Mint address",
++    "units": "Amount in base units",
++    "withheld": "Token fee in base units",
++    "rent": "Estimated new account rent in lamports",
 +    "network": "Network & privacy",
 +    "title": "RPC Endpoints",
 +    "done": "Done",
@@ -4371,12 +4631,17 @@ index 8bfdf22..1edb379 100644
      "justNow": "Just now",
      "minutesAgo": "{{count}}m ago",
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 78f2700..2339f2c 100644
+index 78f2700..9214237 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
-@@ -1,4 +1,49 @@
+@@ -1,4 +1,54 @@
  {
 +  "direct": {
++    "networkName": "Red",
++    "mint": "Dirección del token",
++    "units": "Cantidad en unidades mínimas",
++    "withheld": "Comisión en unidades mínimas",
++    "rent": "Depósito estimado de cuenta en lamports",
 +    "network": "Red y privacidad",
 +    "title": "Nodos RPC",
 +    "done": "Listo",
@@ -4523,6 +4788,18 @@ index 5a9c19e..0cdbc9e 100644
    config: SolanaNetworkConfig;
  }
  
+diff --git a/packages/shared/src/types/send.ts b/packages/shared/src/types/send.ts
+index b0ea6ba..0934a4a 100644
+--- a/packages/shared/src/types/send.ts
++++ b/packages/shared/src/types/send.ts
+@@ -42,6 +42,7 @@ export interface SendTransactionParams {
+  * Fee estimation result.
+  */
+ export interface FeeEstimateResult {
++  tokenCosts?: { rentLamports: string; withheldUnits: string; rawUnits: string };
+   /** Fee amount in native token units (e.g., "0.000005") */
+   fee: string;
+   /** Fee amount in USD */
 diff --git a/packages/shared/src/utils/avatar.ts b/packages/shared/src/utils/avatar.ts
 index 02bd356..6219b63 100644
 --- a/packages/shared/src/utils/avatar.ts

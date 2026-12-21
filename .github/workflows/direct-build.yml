@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: direct-rpc-acceptance
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
