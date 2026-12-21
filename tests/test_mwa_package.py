@@ -68,6 +68,8 @@ class VerifiedBundle(unittest.TestCase):
         self.assertFalse(info["signed"])
         self.assertEqual(info["channel"], "mwa-test")
         self.assertIn("patches/mwa/03-r8.patch", info["patches"])
+        seed = "patches/mwa/04-seed-length.patch"
+        self.assertEqual(info["patches"][seed], bundle.digest(bundle.ROOT / seed))
 
     def test_reject_wrong_run_or_source(self):
         for update in [

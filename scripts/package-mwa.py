@@ -16,6 +16,7 @@ from releases import DIGEST, MAX_CODE, UPSTREAM, VERSION, checked_sha, require
 PACKAGE = "io.github.togekk39.salmonwallet.mwatest"
 PATCHES = ("patches/01-community.patch", "tests/mwa/identity.patch",
            "patches/02-unsigned.patch", "patches/mwa/03-r8.patch")
+SEED_PATCH = "patches/mwa/04-seed-length.patch"
 REVIEW = Path("work/review.json")
 OUTPUT = Path("work/verified")
 
@@ -63,11 +64,12 @@ def package(env):
             and apk["packageId"] == PACKAGE and apk["versionName"] == env["VERSION"]
             and apk["versionCode"] == expected["versionCode"], "APK differs from emulator input")
     # The pin identifies the owner's future signing key. CI's emulator key is disposable.
+    patches = PATCHES + ((SEED_PATCH,) if expected["versionCode"] >= 6 else ())
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,
                 certificateSha256=policy["certificateSha256"], sha256=apk["sha256"], signed=False,
                 abi=apk["abi"], permissions=apk["permissions"], warnings=apk["warnings"],
                 tools=tools, publicConfig=CONFIG["public_config"],
-                patches={name: digest(ROOT / name) for name in PATCHES},
+                patches={name: digest(ROOT / name) for name in patches},
                 runUrl=f"https://github.com/{REPO}/actions/runs/{expected['runId']}",
                 mwaVerified=True, upgradeVerified=True,
                 scope="Android 36 AOSP x86_64, disposable signing key, Devnet MWA authorization, "

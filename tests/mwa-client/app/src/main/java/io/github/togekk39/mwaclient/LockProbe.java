@@ -16,7 +16,9 @@ public final class LockProbe extends Instrumentation {
     private static final Set<String> KNOWN = Set.of(
             "lock-screen", "lock-overlay", "lock-password-input", "lock-unlock-button",
             "lock-error", "lock-throttle-notice", "lock-biometric-button", "lock-notice",
-            "select-create-button", "wallet-init-error", "update-required", "home-screen");
+            "select-create-button", "wallet-init-error", "update-required", "home-screen",
+            "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
+            "create-seed-12-words", "create-seed-24-words");
     private final Bundle result = new Bundle();
     private int visited;
 

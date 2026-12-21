@@ -1,0 +1,145 @@
+diff --git a/apps/mobile/__tests__/app/create-seed-copy.test.tsx b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+index 1886e30..8f8565e 100644
+--- a/apps/mobile/__tests__/app/create-seed-copy.test.tsx
++++ b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+@@ -16,7 +16,13 @@ jest.mock('react-i18next', () => ({
+
+ const mockPush = jest.fn();
++let mockWordCount: string | undefined;
++const mockSetStashItem = jest.fn();
++const mockGenerate = jest.fn((bits: number) =>
++  bits === 128 ? PHRASE : Array.from({ length: 24 }, (_, i) => `zzfixture${i + 1}`).join(' ')
++);
+ const mockRemoveStashItem = jest.fn();
+
+ jest.mock('expo-router', () => ({
++  useLocalSearchParams: () => ({ wordCount: mockWordCount }),
+   router: { back: jest.fn(), push: (...args: unknown[]) => mockPush(...args) },
+   // Focus happens once here, on mount.
+@@ -31,8 +37,8 @@ jest.mock('@salmon/shared', () =>
+   require('../../test-utils/sharedWith').sharedWith({
+     ...jest.requireActual('../../test-utils/themeTokens'),
+-    generateMnemonic: () => PHRASE,
++    generateMnemonic: (bits: number) => mockGenerate(bits),
+     generateValidationPositions: () => [1, 2, 3],
+     validateMnemonicWords: () => ({ isValid: false, results: [] }),
+-    setStashItem: jest.fn(),
++    setStashItem: (...args: unknown[]) => mockSetStashItem(...args),
+     removeStashItem: (key: string) => mockRemoveStashItem(key),
+     useSecretCopied: jest.requireActual('@salmon/shared/src/hooks/useSecretCopied').useSecretCopied,
+@@ -42,4 +48,5 @@ jest.mock('@salmon/shared', () =>
+
+ jest.mock('../../src/icons', () => ({
++  WarningIcon: () => null,
+   CheckCircleIcon: () => null,
+   SparkleIcon: () => null,
+@@ -58,13 +65,16 @@ jest.mock('../../src/components', () => {
+       React.createElement(View, null, props.title, props.body, props.secondary, props.action),
+     ScreenHeader: () => null,
+-    SeedWordGrid: () => null,
++    SeedWordGrid: ({ words }: { words: string[] }) =>
++      React.createElement(Text, { testID: 'grid' }, words.join(' ')),
+     SeedWordInput: () => null,
+     Toggle: () => null,
+     PrimaryButton: ({
+       onPress,
++      disabled,
+       testID,
+       children,
+     }: {
+       onPress: () => void;
++      disabled?: boolean;
+       testID?: string;
+       children: string;
+@@ -72,5 +82,5 @@ jest.mock('../../src/components', () => {
+       React.createElement(
+         TouchableOpacity,
+-        { onPress, testID },
++        { onPress, testID, disabled },
+         React.createElement(Text, null, children)
+       ),
+@@ -95,4 +105,77 @@ jest.mock('../../src/components', () => {
+
+ import CreateWalletScreen from '../../app/(auth)/create';
++import SeedWarningScreen from '../../app/(auth)/seed-warning';
++
++beforeEach(() => {
++  jest.clearAllMocks();
++  mockWordCount = undefined;
++});
++
++describe('phrase length selection', () => {
++  it('keeps Start gated and selects 24 before generating any words', () => {
++    render(<SeedWarningScreen />);
++    const start = screen.getByTestId('seed-warning-continue-button');
++    const body = screen.getByTestId('seed-warning-body');
++    expect(screen.getByTestId('seed-length-24').props.accessibilityState.checked).toBe(true);
++    expect(screen.getByTestId('seed-length-12').props.accessibilityState.checked).toBe(false);
++    fireEvent(body, 'layout', { nativeEvent: { layout: { height: 300 } } });
++    fireEvent(body, 'contentSizeChange', 360, 600);
++    fireEvent.press(screen.getByTestId('seed-length-12'));
++    expect(screen.getByTestId('seed-length-12').props.accessibilityState.checked).toBe(true);
++    expect(screen.getByTestId('seed-length-24').props.accessibilityState.checked).toBe(false);
++    fireEvent.press(start);
++    expect(mockPush).not.toHaveBeenCalled();
++    fireEvent.scroll(body, {
++      nativeEvent: {
++        contentOffset: { x: 0, y: 300 },
++        contentSize: { width: 360, height: 600 },
++        layoutMeasurement: { width: 360, height: 300 },
++      },
++    });
++    fireEvent.press(start);
++    expect(mockPush).toHaveBeenCalledWith({
++      pathname: '/(auth)/create',
++      params: { wordCount: '12' },
++    });
++    expect(mockGenerate).not.toHaveBeenCalled();
++  });
++
++  it('passes 24 when the warning fits without scrolling', () => {
++    render(<SeedWarningScreen />);
++    const body = screen.getByTestId('seed-warning-body');
++    fireEvent(body, 'contentSizeChange', 360, 400);
++    fireEvent(body, 'layout', { nativeEvent: { layout: { height: 600 } } });
++    fireEvent.press(screen.getByTestId('seed-warning-continue-button'));
++    expect(mockPush).toHaveBeenCalledWith({
++      pathname: '/(auth)/create',
++      params: { wordCount: '24' },
++    });
++  });
++
++  it.each([
++    [undefined, 256, 24],
++    ['24', 256, 24],
++    ['12', 128, 12],
++    ['invalid', 256, 24],
++  ] as const)(
++    'generates once and stashes the displayed words for %s',
++    async (count, bits, size) => {
++      mockWordCount = count;
++      const view = render(<CreateWalletScreen />);
++      const shown = screen.getByTestId('grid').props.children;
++      expect(shown.split(' ')).toHaveLength(size);
++      expect(screen.getByTestId(`create-seed-${size}-words`)).toBeTruthy();
++      view.rerender(<CreateWalletScreen />);
++      fireEvent.press(screen.getByTestId('create-backed-up-button'));
++      await waitFor(() => expect(mockSetStashItem).toHaveBeenCalledWith('pending-mnemonic', shown));
++      expect(mockGenerate).toHaveBeenCalledTimes(1);
++      expect(mockGenerate).toHaveBeenCalledWith(bits);
++      expect(mockPush).toHaveBeenCalledWith({
++        pathname: '/(auth)/networks',
++        params: { type: 'create' },
++      });
++    }
++  );
++});
+
+ describe('the create flow seed-phrase copy', () => {
+@@ -104,5 +187,5 @@ describe('the create flow seed-phrase copy', () => {
+
+     await waitFor(() => expect(screen.getByText('wallet.create.copied_clears')).toBeTruthy());
+-    expect(mockSecretCopy).toHaveBeenCalledWith(PHRASE);
++    expect(mockSecretCopy).toHaveBeenCalledWith(screen.getByTestId('grid').props.children);
+   });
+ });

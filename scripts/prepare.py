@@ -60,6 +60,10 @@ def prepare(sha, version, code):
                     and code >= policy["lastSignedCode"]
                     and (sha, version, str(code)) == tuple(os.environ[key] for key in ("PIN", "VERSION", "CODE")),
                     "Wrong MWA tracking inputs")
+            # Never alter the frozen pre-selector c3/c4 preview or the c5 baseline.
+            if code >= 6:
+                subprocess.run(["git", "apply", "--whitespace=error",
+                                ROOT / "patches/mwa/04-seed-length.patch"], check=True)
         else:
             require(preview["sha"] == sha and preview["version"] == version
                     and preview["versionCode"] == code and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE,

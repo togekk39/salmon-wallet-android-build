@@ -42,4 +42,9 @@ for pkg in mobile shared ui; do
   check "$pkg-coverage" pnpm --filter "@salmon/$pkg" --fail-if-no-match run test:coverage --maxWorkers=2
 done
 check tracked-files git diff --exit-code HEAD --
+# Keep the original coverage gates on the clean pinned tree. Test the
+# MWA-specific UI against that same revision in the isolated quality job.
+if [[ $failed == 0 && (${CHANNEL:-} == mwa-test || ${CHANNEL:-} == pr) ]]; then
+  check mwa-phrase-length "$root/scripts/check-seed-length.sh"
+fi
 exit "$failed"

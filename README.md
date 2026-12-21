@@ -10,6 +10,10 @@
 
 預設每 6 小時追蹤上游 `staging`。只選成功工作中的 `MWA-verified-c…`。此通道採用獨立的 `io.github.togekk39.salmonwallet.mwatest` 包名、固定的更新憑證及遞增版號，僅供無資產測試。GitHub 用一次性金鑰驗證 MWA 和跨版升級，實際更新由你在本機簽署。[初始開發版驗收](docs/MWA-TEST.md)
 
+### MWA 新錢包助記詞
+
+自動建置的版號 6 起，建立新錢包時可在安全提醒頁選擇 12 或 24 個英文單字，預設 24 詞。讀完提醒、按下開始後才會產生助記詞。請依序抄錄全部單字，畫面較小時往下捲動。回到提醒頁再按開始會產生新的一組，應以最後確認的畫面為準。更新會沿用既有錢包與地址。還原舊錢包請按原詞數與順序輸入，勿自行補詞。
+
 ### 一般社群版與正式通道
 
 | 目的 | 到哪裡找 | 使用限制 |
@@ -42,4 +46,4 @@ gh attestation verify salmon-wallet-community-android-*.apk --repo togekk39/salm
 
 [本機重建與 A55 檢查表](docs/BUILD.md) · [上游測試](docs/CHECKS.md) · [APK 驗證](docs/APK.md) · [模擬器測試](docs/SMOKE.md) · [簽署](docs/SIGNING.md) · [發行與復原](docs/PUBLISH.md)
 
-保留上游 [Apache 2.0 LICENSE](LICENSE) 及 [NOTICE](NOTICE)，Copyright 2022-2026 Salmon。社群差異限於識別、版本、建置和 OTA 隔離，不修改錢包的核心安全功能。
+保留上游 [Apache 2.0 LICENSE](LICENSE) 及 [NOTICE](NOTICE)，Copyright 2022-2026 Salmon。一般社群版調整識別、版本、建置和 OTA 隔離。MWA 版另有[建立錢包的詞數選項](patches/mwa/04-seed-length.patch)，沿用上游的 BIP39 產生器、儲存和簽署流程。
