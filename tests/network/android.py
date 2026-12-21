@@ -496,13 +496,14 @@ def local_network(password):
         if enabled not in wait(toggle):
             tap(toggle)
             wait(enabled)
-    adb("shell", "input keyevent BACK")
-    wait("wallet-header-copy-address")
-    # The selector scrolls horizontally on narrow AVD displays. A wider portrait
-    # layout keeps all four developer tabs and the same mobile breakpoints.
+    # Android Back can leave the task when a restored wallet entered settings
+    # as its first route. Check actual persistence with an offline cold restart.
+    m.offline()
+    time.sleep(2)
+    adb("shell", "am force-stop " + m.WALLET)
     adb("shell", "wm size 1500x3600")
-    time.sleep(3)
-    print("PASS developer settings changed, verifying chain selection", flush=True)
+    cold_unlock(password)
+    print("PASS developer settings changed, verifying chain selection after restart", flush=True)
     tab = "balance-chain-selector-option-" + chain
     for _ in range(6):
         controls = m.screen(launcher=True)
