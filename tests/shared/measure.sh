@@ -21,15 +21,19 @@ import re
 from pathlib import Path
 import sys
 log = re.sub(r"\x1b\[[0-9;]*m", "", Path(sys.argv[1]).read_text(errors="replace"))
+if "Running mixed versions is not supported" in log:
+    raise SystemExit("Review V8 reporter and Vitest versions")
 for file in ("local","esplora","market","privacy","derivation","skr"):
     pattern = "real esplora integration" if file == "esplora" else r"\b"+file+r"\.acceptance\.test\.ts\b"
     if not re.search(pattern, log):
         raise SystemExit("Missing execution evidence for "+file)
     print("Observed integration file", file)
-for path in sorted(set(re.findall(r"(?:acceptance/|src/direct/)[a-zA-Z0-9-]+(?:\.acceptance\.test)?\.ts:\d+:\d+", log)))[:20]:
+for path in sorted(set(re.findall(r"(?:acceptance/|src/direct/|src/blockchain/bitcoin/)[a-zA-Z0-9-]+(?:\.acceptance\.test)?\.ts:\d+:\d+", log)))[:20]:
     print("Frame", path)
 for error in ("AssertionError", "TimeoutError", "TypeError", "ReferenceError", "TransportFailure",
-              "Transform failed", "Failed to resolve import", "Cannot find package"):
+              "Transform failed", "Failed to resolve import", "Cannot find package", "Cannot find module", "Hook timed out", "ENOENT", "EEXIST",
+              "ERR_MODULE_NOT_FOUND", "Module not found", "Failed to load", "NetworkError", "SyntaxError",
+              "RPC unavailable", "Fetch failed", "AbortError"):
     if error in log:
         print("Observed", error)
 PY

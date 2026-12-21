@@ -49,9 +49,30 @@ jobs:
           set -euo pipefail
           umask 077
           cd work/upstream/packages/shared
+          python3 -I "$GITHUB_WORKSPACE/tests/shared/measure.py" --types
           pnpm exec tsc --noEmit
           echo "PASS shared types including direct contract tests"
           echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Align V8 reporter with Vitest only in this disposable test job
+        run: |
+          set -euo pipefail
+          folder=$(mktemp -d "$RUNNER_TEMP/v8.XXXXXXXX")
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 90 --retry 2 \
+            'https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-4.1.12.tgz' -o "$folder/v8.tgz"
+          echo "0d3c3ee5c934ec4601eb5a032f07e6ff0a21350f761685c21d60f1be9b080241  $folder/v8.tgz" | sha256sum -c -
+          tar -xzf "$folder/v8.tgz" --no-same-owner -C "$folder"
+          python3 -I tests/shared/coverage-pair.py "$folder" --install-on-runner
+          cd work/upstream
+          node - <<'JS'
+          const { createRequire } = require('node:module');
+          const resolver = createRequire(require.resolve('@vitest/coverage-v8/package.json'));
+          for (const name of ['vitest','@vitest/coverage-v8','@vitest/utils']) {
+            const version = resolver(name + '/package.json').version;
+            if (version !== '4.1.12') throw new Error('Mismatched ' + name);
+            console.log('PASS coverage tools', name, version);
+          }
+          JS
+          git diff --exit-code -- packages/shared/vitest.config.ts
       - name: Measure all unit tests and real isolated chain tests together
         env:
           DIRECT_MEASURE: 'true'

@@ -47,8 +47,8 @@ diff --git a/packages/shared/src/blockchain/bitcoin/bitcoin.test.ts b/packages/s
 +        await copyFile(join(process.env.MEASURE_ROOT!, name), join(folder, name));
 +      }
 +      process.env.MEASURE_DIR = folder;
-+      const script = '../../../../../acceptance/esplora';
-+      record = (await import(script)).evidence;
++      const ledger = await import('../../../../../acceptance/esplora');
++      record = ledger.evidence;
 +    }, 420000);
 +
 +    it('real esplora integration includes the lost response with exactly one POST per accepted send', () => {

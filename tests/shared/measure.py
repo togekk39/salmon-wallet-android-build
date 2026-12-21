@@ -1,11 +1,20 @@
 """Load the existing integration scenarios via Vitest's TypeScript loader instead of esbuild."""
 from pathlib import Path
+import sys
 
 root = Path(__file__).resolve().parents[2]
 upstream = root / "work/upstream"
 # Keep test harness code outside the shared package and its coverage scope.
 dest = upstream / "acceptance"
-dest.mkdir()
+if sys.argv[1:] == ['--types']:
+    dest.mkdir()
+    source = (root / "tests/chain/esplora.ts").read_text()
+    start = source.index("export let evidence: {")
+    stop = source.index("\n};\n", start) + 4
+    (dest / 'esplora.d.ts').write_text(source[start:stop].replace('export let', 'export declare let'))
+    raise SystemExit(0)
+if not (dest / 'esplora.d.ts').is_file():
+    raise ValueError('Run the Esplora declaration step before measuring')
 for name in ("direct/classic", "direct/local", "chain/market", "chain/skr", "chain/derivation",
              "chain/privacy", "chain/esplora"):
     source = (root / f"tests/{name}.ts").read_text()
