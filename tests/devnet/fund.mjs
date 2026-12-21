@@ -89,6 +89,7 @@ async function execute() {
         BigInt(transfer[0].parsed.info.lamports) !== 1000000n
       )
         throw Error('Wrong transfer');
+      if (process.argv[4] !== undefined) assert.equal(tx.meta.fee, BigInt(process.argv[4]));
       assert.equal(tx.meta.preBalances[0] - tx.meta.postBalances[0], 1000000n + tx.meta.fee);
       success.push(entry.signature);
     }

@@ -44,7 +44,18 @@ public final class LockProbe extends Instrumentation {
             "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
     private String paymentMint;
     private String destination;
-    private boolean hasAmount, hasDestination, hasNetwork;
+    private int fee;
+    // Read only a bounded, public network fee within the disposable review.
+    private void findFee(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 18 || node.isPassword() || !node.isVisibleToUser()
+                || !WALLET.equals(node.getPackageName())) return;
+        String row = String.valueOf(node.getText());
+        if (bitcoin && row.equals("~0.00000446 BTC")) fee = 446;
+        if (!bitcoin && row.matches("~0[.]00000[5-9][0-9]{0,3} SOL")) {
+            fee = new java.math.BigDecimal(row.substring(1, row.length()-4)).movePointRight(9).intValueExact();
+        }
+        for (int i = 0; i < node.getChildCount(); i++) findFee(node.getChild(i), depth + 1);
+    }
     private static final Set<String> PAYMENT = Set.of("home-send-button","balance-chain-selector-option-solana-devnet",
         "send-recipient-input","send-continue-button","send-selected-token","send-amount-input","send-review-button",
         "send-confirm-address","send-confirm-amount","send-review-network","send-confirm-button","send-review-fee",
@@ -156,6 +167,8 @@ public final class LockProbe extends Instrumentation {
         // Match only the expected amount in the native balance header, never export text.
         if(bitcoin && "balance-amount".equals(id) && containsExact(node,"50 BTC",0)) id="funded-btc";
         if(payment && destination!=null && "send-review-screen".equals(id)) {
+            findFee(node,0);
+            result.putString("reviewFee", Integer.toString(fee));
             result.putString("reviewAmount",containsExact(node,bitcoin ? "0.001 BTC" : "0.001 SOL",0)?"yes":"no");
             result.putString("reviewRecipient",containsExact(node,destination,0)?"yes":"no");
             result.putString("reviewNetwork",containsExact(node,bitcoin ? "bitcoin-regtest" : localLedger ? "solana-localnet" : "solana-devnet",0)?"yes":"no");
@@ -202,11 +215,6 @@ public final class LockProbe extends Instrumentation {
                 }
                 result.putString("performed", ok ? "yes" : "no");
             }
-            if(testField && destination!=null){
-                if(id.equals("send-confirm-amount"))hasAmount=containsExact(node,bitcoin ? "0.001 BTC" : "0.001 SOL",0);
-                if(id.equals("send-confirm-address"))hasDestination=containsExact(node,destination,0);
-                if(id.equals("send-review-network"))hasNetwork=containsExact(node,bitcoin ? "bitcoin-regtest" : localLedger ? "solana-localnet" : "solana-devnet",0);
-            }
             Rect r = new Rect();
             node.getBoundsInScreen(r);
             if (!r.isEmpty()) {
@@ -241,11 +249,6 @@ public final class LockProbe extends Instrumentation {
                 }
                 inspect(root, 0);
                 if (!watchBadge) result.remove("test-watch-remove");
-                if(destination!=null && (paymentMint!=null || bitcoin)) {
-                    result.putString("amount",hasAmount?"yes":"no");
-                    result.putString("recipient",hasDestination?"yes":"no");
-                    result.putString("network",hasNetwork?"yes":"no");
-                }
                 break;
             }
             SystemClock.sleep(150);

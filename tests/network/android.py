@@ -588,11 +588,17 @@ def payment_flow(password):
         controls=wait("send-confirm-button","send-failure")
         check("send-confirm-button" in controls, "no enabled confirmation")
         evidence=inspect("review")
-        print("Review controls",sorted(key for key in controls if key.startswith("send-")),flush=True)
-        print("Review exact matches",[k for k in ("amount","recipient","network","reviewAmount","reviewRecipient","reviewNetwork")
-                                  if "INSTRUMENTATION_RESULT: "+k+"=yes" in evidence],flush=True)
-        for field in ("amount","recipient","network"):
+        # Android can flatten the KeyValueRow children into sibling accessibility
+        # nodes. Require all four rows, then match their full visible values inside
+        # the single review scroll view. No partial recipient or ticker matching.
+        fields = {"send-confirm-address","send-confirm-amount","send-review-network","send-review-fee"}
+        check(fields <= controls.keys(), "missing review row")
+        for field in ("reviewAmount", "reviewRecipient", "reviewNetwork"):
             check("INSTRUMENTATION_RESULT: "+field+"=yes" in evidence, "review mismatch "+field)
+        fees=[int(match[1]) for s in evidence if (match:=re.fullmatch(r"INSTRUMENTATION_RESULT: reviewFee=([0-9]{1,4})",s))]
+        check(len(fees)==1 and (fees[0]==446 if bitcoin else 5000<=fees[0]<10000), "unexpected fee")
+        print("PASS four visible review rows, exact amount, recipient, network, fee", fees[0],
+              "sat" if bitcoin else "lamports", flush=True)
         tally,blocked=report()
         check(not tally["blocked"] and not tally["salmon"] and not blocked, "test network isolation")
         if local:
@@ -611,7 +617,7 @@ def payment_flow(password):
         if bitcoin:
             subprocess.run([sys.executable, "-I", "tests/ledger/bitcoin.py", "verify"], check=True, timeout=100)
         else:
-            check(fixture("verify", destination).startswith("PASS checked test payer"),"chain settlement")
+            check(fixture("verify", destination, str(fees[0])).startswith("PASS checked test payer"),"chain settlement")
         print("PASS Release transfer confirmed once, exact recipient, amount and network fee", flush=True)
     finally:
         disconnect()
@@ -652,6 +658,11 @@ def main():
             migrate_btc(password)
         else:
             import_public_vector(password)
+    elif local and os.getenv("DIRECT_PAYMENT") == "true":
+        # Use an already backed up public test vector for the live payment.
+        # A new real wallet requires a user phrase check before its first send.
+        # Its words must not be read by the instrumentation.
+        import_public_vector(password)
     else:
         m.create(password)
     m.offline()
