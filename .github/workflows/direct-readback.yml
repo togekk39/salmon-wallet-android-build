@@ -12,11 +12,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      SEVEN: '50869394747'
-      EIGHT: '50869816356'
-      SEVEN_SHA: 87e04d2f521dd5310f2939a14783d3df11a7a5a7
-      EIGHT_SHA: 1635094e791fd18348fdab265b1bf455fad7f26c
-      PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+      SEVEN: '50906309194'
+      EIGHT: '50906357397'
+      SEVEN_SHA: 93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58
+      EIGHT_SHA: 245e78f00e3e8f31ac9a398987c2d3a13074c282
+      PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,19 +29,34 @@ jobs:
           function read_candidate {
             local version="$1" run="$2" head="$3" workflow="$4" name="$5"
             local endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$run" id digest size
-            gh api "$endpoint" | jq -e --arg head "$head" --arg path "$workflow" '
+            gh api "$endpoint" | jq -e --arg ver "$version" --arg head "$head" --arg path "$workflow" '
               .head_sha==$head and .head_branch=="codex/direct-rpc" and .event=="push" and
               .head_repository.full_name==env.GITHUB_REPOSITORY and .path==$path and
-              .run_attempt==1 and .conclusion=="success"'
+              .run_attempt==(if $ver=="7" then 1 else 2 end) and .conclusion=="success"'
             gh api "$endpoint/jobs" | jq -e --arg ver "$version" '
               .jobs | map(select(.conclusion=="success") | .name) |
               if $ver=="7" then sort==["compile","verify"]
               else sort==["candidate / compile","candidate / quality","candidate / recipe","verify"] end'
+            # c8 attempt 2 repeated only verification. Pin the compiler from
+            # attempt 1 and its exact artifact before trusting the new result.
+            if [[ $version == 8 ]]; then
+              gh api "$endpoint/attempts/1/jobs" | jq -e '
+                any(.jobs[]; .id==157139463543 and .name=="candidate / compile" and
+                    .conclusion=="success" and .head_sha==env.EIGHT_SHA)'
+              gh api "$endpoint/attempts/2/jobs" | jq -e '
+                any(.jobs[]; .id==157174588712 and .name=="verify" and
+                    .conclusion=="success" and .head_sha==env.EIGHT_SHA)'
+            fi
             gh api "$endpoint/artifacts" | jq -er --arg head "$head" --arg name "$name" '
               [.artifacts[] | select(.name==$name and (.expired|not) and .workflow_run.head_sha==$head)] |
               if length==1 then .[0] | [.id,.digest,.size_in_bytes] | @tsv else error("Ambiguous artifact") end' > identity
             read -r id digest size < identity
             [[ $id =~ ^[0-9]+$ && $digest =~ ^sha256:[a-f0-9]{64}$ && $size =~ ^[0-9]+$ ]]
+            if [[ $version == 8 ]]; then
+              [[ $id == 17485446378 && $digest == sha256:12f42eb367c3d7f40cf332ad096584acedbb2e47bc358f7c62806fbe6ecd3497 ]]
+            else
+              [[ $id == 17487043015 && $digest == sha256:f356057f166bd38a26b95c84fdd97a1074ec3b2e00b9c3551fbed307f4a1a7e2 ]]
+            fi
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "c$version.zip"
             [[ $(stat -c%s "c$version.zip") == "$size" ]]
             echo "${digest#sha256:}  c$version.zip" | sha256sum --check

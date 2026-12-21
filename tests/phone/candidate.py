@@ -19,10 +19,11 @@ from releases import DIGEST, UPSTREAM, require
 import mwa_track
 
 package = runpy.run_path(str(BASE / "scripts/package-mwa.py"))["package"]
-PIN = "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1"
+PREVIOUS_PIN = "22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1"
+PIN = "7400656b72a9a9bd58364e3165eb5b5c24dd8bcb"
 PAIR = {
-    7: (50869394747, "87e04d2f521dd5310f2939a14783d3df11a7a5a7", "direct-build"),
-    8: (50869816356, "1635094e791fd18348fdab265b1bf455fad7f26c", "direct-step"),
+    7: (50906309194, "93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58", "direct-build"),
+    8: (50906357397, "245e78f00e3e8f31ac9a398987c2d3a13074c282", "direct-step"),
 }
 PHONE = {
     "build/android-json.jar": "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79",
@@ -51,9 +52,15 @@ def evidence(code):
     require(item["head_repository"]["full_name"] == mwa_track.REPO and
             item["head_branch"] == "codex/direct-rpc" and item["head_sha"] == commit and
             item["path"] == f".github/workflows/{workflow}.yml" and
-            item["event"] == "push" and item["run_attempt"] == 1 and
+            item["event"] == "push" and item["run_attempt"] == (1 if code == 7 else 2) and
             item["conclusion"] == "success", "Not a successful isolated upgrade")
     jobs = get(f"actions/runs/{run}/jobs")["jobs"]
+    first = get(f"actions/runs/{run}/attempts/1/jobs")["jobs"]
+    compile_id, verify_id = (157139300020, 157169068116) if code == 7 else (157139463543, 157174588712)
+    for records, job_id, name in ((first, compile_id, "compile" if code == 7 else "candidate / compile"),
+                                  (jobs, verify_id, "verify")):
+        require(any(j["id"] == job_id and j["name"] == name and j["head_sha"] == commit
+                    and j["conclusion"] == "success" for j in records), "Wrong compile or verify job")
     expected = {"compile", "verify"} if code == 7 else {
         "candidate / compile", "candidate / recipe", "candidate / quality", "verify"}
     require({job["name"] for job in jobs if job["conclusion"] == "success"} == expected,
@@ -68,14 +75,28 @@ def check_one(args, code, old, cp, target):
     run, recipe, _ = PAIR[code]
     folder = args.input / f"c{code}"
     digest = args.c7 if code == 7 else args.c8
-    require(DIGEST.fullmatch(digest) and digest == sha(folder / "unsigned.apk"),
+    pinned = {7: "be543439c2e2ff6337b8d059add3b7c6e421e039b41abb81ecdaa40558fcdb48",
+              8: "b8d367e1fe1d18c9118aeeaf54d427a0a2e753f04e2572f11296bc8b3d7b080a"}
+    require(DIGEST.fullmatch(digest) and pinned[code] == digest == sha(folder / "unsigned.apk"),
             "APK differs from the pair verified on Android")
+    previous = PREVIOUS_PIN if code == 7 else PIN
+    files = mwa_track.resolver.changed_files(previous, PIN)
+    sensitive = [f for f in files if not (f.startswith("docs/") and f.endswith(".md"))]
+    if code == 7:
+        # Pin the entire diff, including deletions. GitHub's compare page stops at 300 paths.
+        require(len(files) == 1048 and len(sensitive) == 1031 and
+                hashlib.sha256("\0".join(files).encode()).hexdigest() ==
+                "249f42e99a9561bb616aa046f0ef1b074dfe7e24557ce7fd3c35e3f71a8a8f62",
+                "Unexpected upstream review set")
+    else:
+        require(not files and not sensitive, "Same-pin upgrade changed upstream files")
+    print(f"c{code} checked {len(files)} upstream paths, {len(sensitive)} sensitive", flush=True)
     review = dict(repository=mwa_track.REPO, upstream=UPSTREAM, sha=PIN, recipe=recipe,
                   runId=run, ref="refs/heads/staging", versionCode=code, versionName="1.5.0",
-                  previousCode=code - 1, previousRecipe=old, previousSha=PIN, previousVersion="1.5.0",
-                  files=mwa_track.resolver.changed_files(PIN, PIN), sensitiveFiles=[],
+                  previousCode=code - 1, previousRecipe=old, previousSha=previous, previousVersion="1.5.0",
+                  files=files, sensitiveFiles=sensitive,
                   sourceOfPrevious="archived", reviewBeforeSigning=True, isolatedFormatTest=True,
-                  compareUrl=f"https://github.com/{UPSTREAM}/compare/{PIN}...{PIN}")
+                  compareUrl=f"https://github.com/{UPSTREAM}/compare/{previous}...{PIN}")
     # This is the *actual* branch run and SHA. No main-branch run, release
     # ledger, artifact id or trusted release ZIP digest is synthesized here.
     binding = dict(GITHUB_REPOSITORY=mwa_track.REPO, GITHUB_RUN_ID=str(run),
@@ -111,9 +132,17 @@ def main():
     os.umask(0o077)
     state = json.loads(base64.b64decode(get("contents/state.json?ref=mwa-history")["content"]))
     mwa_track.validate(state)
-    require(state["versionCode"] == 6 and state["sha"] == PIN and state["artifact"] == 17439033660
+    require(state["versionCode"] == 6 and state["sha"] == PREVIOUS_PIN and state["artifact"] == 17439033660
             and state["sha256"] == "e997f2ab31f2ab7bc2ca322a977b116401ec27509e4dc524de260cc06a6f5a3f",
             "The official predecessor changed; recheck the full pair")
+    # Freeze the inspected upstream pair. A readback must never follow a
+    # moving ref. The original scheduler decision is in rc8-plan.txt.
+    pinned_version = mwa_track.resolver.upstream_json(PIN, "app.json")["expo"]["version"]
+    require(mwa_track.archived(state) and pinned_version == "1.5.0"
+            and mwa_track.next_code(state["versionCode"], state["sha"] != PIN) == 7
+            and mwa_track.next_code(7, False) == 8,
+            "Recorded predecessor, pinned version or allocation policy changed")
+    print("PASS archived c6, fixed upstream version and adjacent scheduler codes", flush=True)
     for code in PAIR:
         evidence(code)
     with tempfile.TemporaryDirectory() as tmp:
