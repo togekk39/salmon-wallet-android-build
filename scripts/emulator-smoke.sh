@@ -34,9 +34,24 @@ tools="$sdk/build-tools/37.0.0"
 image='system-images;android-36;default;x86_64'
 device() { timeout 45 "$adb" -s emulator-5560 "$@"; }
 cleanup() {
-  if [[ -n ${catalog_pid:-} ]]; then kill "$catalog_pid" 2>/dev/null || true; fi
+  # The emulator writes AVD state during shutdown. Reap the child before
+  # deleting its private directory, even when an assertion has failed.
+  if [[ -n ${catalog_pid:-} ]]; then
+    kill "$catalog_pid" 2>/dev/null || true
+    wait "$catalog_pid" 2>/dev/null || true
+  fi
   if [[ -n ${emulator_pid:-} ]]; then
-    kill "$emulator_pid" 2>/dev/null || true
+    if kill -0 "$emulator_pid" 2>/dev/null; then
+      device emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+      if ! timeout 60 tail --pid="$emulator_pid" -f /dev/null; then
+        echo 'AVD shutdown timeout' >&2
+        kill -KILL "$emulator_pid" 2>/dev/null || true
+        wait "$emulator_pid" 2>/dev/null || true
+        rm -rf -- "$private"
+        exit 1
+      fi
+    fi
+    wait "$emulator_pid" 2>/dev/null || true
   fi
   rm -rf -- "$private"
 }

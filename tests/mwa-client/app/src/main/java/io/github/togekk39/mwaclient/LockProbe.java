@@ -10,7 +10,7 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.Set;
 
-/** Test-client instrumentation for a fresh, isolated emulator. No screen contents or text are read. */
+/** Fresh AVD only. Returns allowlisted controls and geometry, never field or label contents. */
 public final class LockProbe extends Instrumentation {
     private static final String WALLET = "io.github.togekk39.salmonwallet.mwatest";
     private static final Set<String> KNOWN = Set.of(
@@ -19,6 +19,8 @@ public final class LockProbe extends Instrumentation {
             "select-create-button", "wallet-init-error", "update-required", "home-screen",
             "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
             "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
+            "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on", "failover-off", "no-nodes",
+            "node-healthy", "node-failed", "node-saved", "node-edit", "node-delete", "node-promote", "rpc-test-1",
             "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
             "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
             "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
@@ -28,9 +30,32 @@ public final class LockProbe extends Instrumentation {
             "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
     private final Bundle result = new Bundle();
     private int visited;
+    private boolean settings;
+
+    // Match only known English controls in the RPC modal. Never read an input.
+    private String rpcControl(AccessibilityNodeInfo node) {
+        if (!settings || node.isEditable() || node.isPassword() || !node.isVisibleToUser()) return null;
+        if (node.isCheckable()) {
+            String label = String.valueOf(node.getContentDescription());
+            if (label.equals("Only my nodes · block optional services")) return node.isChecked() ? "only-on" : "only-off";
+            if (label.equals("Automatic failover")) return node.isChecked() ? "failover-on" : "failover-off";
+        }
+        String type = String.valueOf(node.getClassName());
+        if (!type.equals("android.widget.TextView") && !type.equals("android.widget.Button")) return null;
+        String caption = String.valueOf(node.getText() != null ? node.getText() : node.getContentDescription());
+        if (caption.equals("No allowed endpoints")) return "no-nodes";
+        if (caption.equals("Saved on this device")) return "node-saved";
+        if (caption.matches("Network verified · [0-9]+ ms")) return "node-healthy";
+        if (caption.equals("Connection or network check failed")) return "node-failed";
+        if (caption.equals("Delete")) return "node-delete";
+        if (caption.equals("Edit")) return "node-edit";
+        if (caption.equals("Use as primary")) return "node-promote";
+        return null;
+    }
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        settings = arguments != null && "rpc".equals(arguments.getString("screen"));
         start();
     }
 
@@ -39,6 +64,7 @@ public final class LockProbe extends Instrumentation {
         if (!WALLET.equals(node.getPackageName())) return;
         String id = node.getViewIdResourceName();
         if (id != null && id.startsWith(WALLET + ":id/")) id = id.substring(WALLET.length() + 4);
+        if (id == null || !KNOWN.contains(id)) id = rpcControl(node);
         if (id != null && KNOWN.contains(id) && node.isVisibleToUser() && node.isEnabled()) {
             Rect r = new Rect();
             node.getBoundsInScreen(r);

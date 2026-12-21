@@ -70,6 +70,10 @@ class VerifiedBundle(unittest.TestCase):
         self.assertIn("patches/mwa/03-r8.patch", info["patches"])
         seed = "patches/mwa/04-seed-length.patch"
         self.assertEqual(info["patches"][seed], bundle.digest(bundle.ROOT / seed))
+        for path in ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch"):
+            self.assertEqual(info["patches"][path], bundle.digest(bundle.ROOT / path))
+        for key in ("EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"):
+            self.assertNotIn(key, info["publicConfig"])
 
     def test_reject_wrong_run_or_source(self):
         for update in [

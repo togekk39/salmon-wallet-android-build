@@ -17,7 +17,9 @@ m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc
          "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
          "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
          "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
-         "create-backed-up-button")
+         "create-backed-up-button", "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on",
+         "failover-off", "no-nodes", "node-healthy", "node-failed", "node-saved", "node-edit",
+         "node-delete", "node-promote", "rpc-test-1")
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
 
@@ -143,12 +145,63 @@ def import_public_vector(password):
     qr()
 
 
+def rpc_modal():
+    tap("wallet-header-settings-button")
+    wait("settings-screen")
+    tap("rpc-endpoints")
+    wait("rpc-http")
+    os.environ["TEST_RPC_SCREEN"] = "1"
+
+
+def settings_flow(password):
+    rpc_modal()
+    wait("rpc-test-0")
+    tap("only-off")
+    wait("only-on")
+    wait("no-nodes")
+    tap("failover-on")
+    wait("failover-off")
+    print("PASS custom-only starts with no fallback when there are no custom nodes", flush=True)
+    host = b"api.mainnet-beta.solana.com"
+    m.enter("rpc-http", b"https://" + host, launcher=True)
+    m.enter("rpc-ws", b"wss://" + host, launcher=True)
+    tap("rpc-save")
+    wait("rpc-test-0")
+    wait("node-edit")
+    os.environ.pop("TEST_RPC_SCREEN")
+    cold_unlock(password)
+    rpc_modal()
+    wait("only-on")
+    wait("failover-off")
+    wait("rpc-test-0")
+    print("PASS Android accepted HTTPS and WSS inputs and retained custom entry and switch states after restart", flush=True)
+    try:
+        connect()
+        tap("rpc-test-0")
+        status = wait("node-healthy", "node-failed")
+        check("node-healthy" in status, "custom node health check")
+        print("PASS live Android RPC test returned verified network and measured latency", flush=True)
+    finally:
+        disconnect()
+        tally, denied = report()
+    check(tally["api.mainnet-beta.solana.com"] >= 1 and tally["api.devnet.solana.com"] == 0
+          and tally["api.testnet.solana.com"] == 0 and tally["salmon"] == 0
+          and tally["blocked"] == 0 and denied == 0, "custom-only targets")
+    tap("node-delete")
+    wait("no-nodes")
+    check("rpc-test-0" not in m.screen(launcher=True), "public fallback appeared after removal")
+    print("PASS deleting final custom endpoint did not reactivate any public node", flush=True)
+
+
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
     m.create(password)
     m.offline()
     wait("wallet-header-copy-address")
+    if os.getenv("DIRECT_POLICY") == "true":
+        settings_flow(password)
+        return
     qr()
     print("Testing cold unlock and native balance with only RPC reachable", flush=True)
     try:

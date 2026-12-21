@@ -67,7 +67,7 @@ def package(env):
     patches = PATCHES + ((SEED_PATCH,) if expected["versionCode"] >= 6 else ())
     public = CONFIG["public_config"]
     if expected["versionCode"] >= 7:
-        patches += ("patches/mwa/05-direct-rpc.patch",)
+        patches += ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch")
         public = {k: v for k, v in public.items() if k not in {
             "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,

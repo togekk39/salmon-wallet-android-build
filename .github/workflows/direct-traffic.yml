@@ -13,10 +13,14 @@ env:
   PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
   VERSION: '1.5.0'
   CODE: '7'
-  BUILD_ID: '50818370355'
-  BUILD_COMMIT: 1dcfdd91727b2ffcdb1637bd37007bf121281694
+  BUILD_ID: '50822015223'
+  BUILD_COMMIT: 7142825fa4454932172fbe18f8dec27052b0037f
 jobs:
   traffic:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [network, upgrade, settings]
     runs-on: ubuntu-24.04
     timeout-minutes: 48
     env:
@@ -82,6 +86,7 @@ jobs:
           scripts/sign-mwa-test.sh
           echo "digest=$(sha256sum work/input/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Preserve verified build metadata for offline readback
+        if: matrix.test == 'network'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-tools
@@ -90,8 +95,15 @@ jobs:
             work/input/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Upgrade the archived APK, check retained account and authorize Devnet offline
+        if: matrix.test == 'upgrade'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
       - name: Install direct Release as first version and isolate external traffic
+        if: matrix.test != 'upgrade'
         env:
           DIRECT_TRAFFIC: 'true'
+          DIRECT_POLICY: ${{ matrix.test == 'settings' }}
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/emulator-smoke.sh work/mwa-signed/second.apk
