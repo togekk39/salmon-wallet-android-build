@@ -138,13 +138,21 @@ def catalog():
     check(re.fullmatch(r"(10\.0\.2\.2|127\.0\.0\.1):[1-9]\d{0,4}", proxy), "expected isolated catalog proxy")
     try:
         adb("shell", "cmd connectivity airplane-mode disable")
+        # The AOSP test network may not auto-rejoin Wi-Fi after an offline
+        # interval. Allow the emulator's virtual mobile data link as well.
         adb("shell", "svc wifi enable")
-        for _ in range(30):
+        for attempt in range(60):
             if network_connected():
                 break
+            if attempt == 8:
+                print("Waiting for the AVD to reconnect, enabling virtual cellular data", flush=True)
+                adb("shell", "svc data enable")
+            if attempt == 22:
+                # AndroidWifi is the built-in emulator access point, no external SSID.
+                adb("shell", "cmd wifi connect-network AndroidWifi open >/dev/null 2>&1 || true")
             time.sleep(1)
-        check(network_connected() and adb("shell", "settings get global http_proxy") == proxy,
-              "catalog transport unavailable")
+        check(network_connected(), "AVD has no default network")
+        check(adb("shell", "settings get global http_proxy") == proxy, "catalog proxy changed")
         yield
         check(int(counter.read_text()) > initial, "no confirmed HTTPS relay to the catalog host")
     finally:
@@ -290,7 +298,7 @@ def approve(stage):
                      + " (known controls " + ", ".join(sorted(nodes)) + ")")
 
 
-def session(password=None, *, upgraded=False):
+def session(password=None, *, upgraded=False, cold=False):
     offline()
     adb("shell", "am force-stop " + CLIENT)
     adb("logcat", "-b", "crash", "-c")
@@ -311,10 +319,18 @@ def session(password=None, *, upgraded=False):
             return
         print("Waiting for MWA unlock or network selection", flush=True)
         nodes = wait(smoke.LOCK, "switch", "connect", timeout=50)
+        if cold:
+            check(smoke.LOCK in nodes and upgraded, "expected retained lock in cold MWA activity")
         if smoke.LOCK in nodes:
             check("mwa-lock" in nodes, "unexpected password prompt")
             enter(smoke.LOCK, password, "MwaActivity")
-            tap("lock-unlock-button")
+            if cold:
+                with catalog():
+                    tap("lock-unlock-button")
+                    wait("switch", "connect", timeout=90)
+                print("PASS original password unlocked retained wallet in MWA", flush=True)
+            else:
+                tap("lock-unlock-button")
         nodes = wait("switch", "connect", timeout=75)
         if "switch" in nodes:
             approve("switch")
@@ -342,7 +358,10 @@ def upgrade(path, password):
     new, new_uid = smoke.installed()
     check("Success" in result.splitlines() and uid == new_uid and new > old, "in-place upgrade")
     print(f"PASS in-place upgrade {old} to {new}, same package UID", flush=True)
-    # Use the launcher intent after installation. The fresh process has no cached catalog.
+    # First test what happens if the dApp is the first caller after an update.
+    session(password, upgraded=True, cold=True)
+    # Also open the wallet from the launcher and verify the normal lock flow.
+    adb("shell", "am force-stop " + WALLET)
     with catalog():
         response = adb("shell", f"am start -W -a android.intent.action.MAIN "
                        f"-c android.intent.category.LAUNCHER -n {WALLET}/.MainActivity")
@@ -356,7 +375,6 @@ def upgrade(path, password):
         tap("lock-unlock-button")
         wait(smoke.HOME, timeout=90)
     print("PASS retained lock unlocked and home visible", flush=True)
-    session(password, upgraded=True)
 
 
 def main():
