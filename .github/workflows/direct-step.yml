@@ -54,6 +54,14 @@ jobs:
           gh api "$api" | jq -e '.head_sha==env.PRIOR_RECIPE and .event=="push" and
             .head_branch=="codex/direct-rpc" and .head_repository.full_name==env.GITHUB_REPOSITORY and
             .path==".github/workflows/direct-build.yml"'
+          # The two isolated recipes may change the external tests. The Android
+          # inputs and builder must remain byte-identical for this same-pin pair.
+          gh api "repos/$GITHUB_REPOSITORY/compare/$PRIOR_RECIPE...$GITHUB_SHA" |
+            jq -e '.status=="ahead" and .merge_base_commit.sha==env.PRIOR_RECIPE and
+              (.files|length)>0 and (.files|length)<300 and
+              all(.files[]; .status=="modified" and
+                (.filename==".github/workflows/direct-step.yml" or (.filename|startswith("tests/chain/"))))'
+          echo "PASS identical Android recipe, lockfile patch, app code and builder between c7 and c8"
           for _ in {1..60}; do
             state=$(gh api "$api/jobs" | jq -er '[.jobs[]|select(.name=="compile")]|
               if length==1 then .[0].conclusion // "pending" else error("ambiguous c7 job") end')
