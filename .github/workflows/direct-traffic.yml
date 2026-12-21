@@ -38,10 +38,23 @@ jobs:
           verify-signature: true
           cache-jdk: false
       - run: scripts/sdk.sh
-      - name: Build out-of-process UI probe
+      - name: Build permissionless UI probe from the installed Android SDK
+        if: matrix.test != 'upgrade'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: tests/mwa-client/build.sh
+        run: bash tests/network/build.sh
+      - name: Compile full MWA client with bounded backoff on Maven rate limiting
+        if: matrix.test == 'upgrade'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          for delay in 0 60 180; do
+            sleep "$delay"
+            if tests/mwa-client/build.sh 2>&1 | tee "$RUNNER_TEMP/client-build.log"; then exit 0; fi
+            grep -Fq 'Received status code 429' "$RUNNER_TEMP/client-build.log" || exit 1
+          done
+          exit 1
       - name: Bind to one build on this branch
         id: candidate
         env:

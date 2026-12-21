@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.togekk39.mwaclient">
+    <!-- No permissions. Only the disposable AVD uses this instrumentation. -->
+    <instrumentation android:name=".LockProbe" android:targetPackage="io.github.togekk39.mwaclient" />
+    <application android:label="Direct network test" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".ImportVector" android:exported="true" />
+    </application>
+</manifest>
