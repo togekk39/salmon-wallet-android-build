@@ -197,6 +197,15 @@ def diagnose():
         "client-process": r"Process: io[.]github[.]togekk39[.]mwaclient,",
         "null-pointer": r"NullPointerException",
         "verifier": r"VerifyError",
+        "rejected-class": r"Verifier rejected class",
+        "bad-invoke": r"invoke-|invoking",
+        "expected-class": r"expected class|expected type",
+        "access-class": r"Failed to access|access denied",
+        "inconsistent-type": r"Conflict|mismatch",
+        "dex-format": r"Invalid dex|DexFile",
+        "bad-superclass": r"superclass|super-class",
+        "class-loading": r"ClassLoader|class loader",
+        "failed-verify": r"failed to verify",
         "incompatible-return": r"returning.*but expected",
         "access-type": r"cannot access|illegal access",
         "register": r"register [a-z0-9]+ has type",
@@ -211,7 +220,7 @@ def diagnose():
     traces = adb("shell", r"""logcat -d -b crash -v raw -s AndroidRuntime:E | sed -nE '
 s/.*Verifier rejected class ([A-Za-z_$.0-9]+):.*/\1/p
 s/.*[ ]([A-Za-z_$.0-9]+)[(].*failed to verify.*/\1/p
-s/.*'Reference: ([A-Za-z_$.0-9]+)'.*/\1/p
+s/.*Reference: ([A-Za-z_$.0-9]+).*/\1/p
 s/^(Caused by: )?(([a-zA-Z_$0-9]+[.])+[A-Za-z0-9_$]+(Exception|Error))(:.*)?$/\2/p
 s/^[[:space:]]+at ((com[.]solana|com[.]facebook|io[.]github|android[.]|java[.]|org[.]|kotlin|expo[.]|com[.]android|com[.]neovisionaries)[A-Za-z0-9_.$]+)[(].*$/\1/p' | head -40""")
     names = [s for s in traces.splitlines() if re.fullmatch(r"[a-zA-Z_$0-9.]{4,155}", s)]
