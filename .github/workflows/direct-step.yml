@@ -31,8 +31,8 @@ jobs:
     env:
       OLD_CODE: '7'
       OLD_VERSION: '1.5.0'
-      PRIOR_RUN: '50898037608'
-      PRIOR_RECIPE: aa86427202e6e55457fdb1a3349c23bf7a501ef6
+      PRIOR_RUN: '50905741480'
+      PRIOR_RECIPE: 511dbd08dfbb235f7e93437532fe95a793a4db09
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +104,7 @@ jobs:
       - name: Build independent MWA dApp
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: tests/mwa-client/build.sh
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
       - name: Verify Devnet authorization, update, retained wallet and launcher unlock
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
