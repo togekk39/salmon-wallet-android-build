@@ -167,8 +167,11 @@ check_screen() {
   device logcat -b events -d -s am_crash:I am_anr:I > "$private/events" || fail 'crash events unavailable'
   if grep -Fq "$pkg" "$private/events"; then fail 'crash or ANR'; fi
   device shell dumpsys activity activities > "$private/activity" || return 1
-  grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:]' "$private/activity" > "$private/resumed" || return 1
-  grep -Fq "$pkg/.MainActivity " "$private/resumed" || return 1
+  grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:=]' "$private/activity" > "$private/resumed" || true
+  if ! grep -Fq "$pkg/.MainActivity " "$private/resumed"; then
+    device shell dumpsys window windows > "$private/window" || return 1
+    grep -Eq "mCurrentFocus=.*${pkg//./\\.}/(${pkg//./\\.})?\\.MainActivity[[:space:]}]" "$private/window" || return 1
+  fi
   device shell rm -f /data/local/tmp/smoke.xml || return 1
   device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || return 1
   device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || return 1
@@ -190,6 +193,16 @@ for launch in first restart; do
   until check_screen; do
     if (( SECONDS >= deadline )); then
       echo "Offline launch diagnostics (before account creation)"
+      device shell dumpsys window windows > "$private/window"
+      device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
+      device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || true
+      if device shell pidof "$pkg" >/dev/null; then echo "Wallet process alive"; fi
+      for field in "$pkg" 'MainActivity' 'permissioncontroller' 'Launcher' 'SystemUI' 'Keyguard' 'Settings' 'ResolverActivity'; do
+        if grep -Fq "$field" < <(grep -E 'ResumedActivity|mCurrentFocus=|mFocusedApp=' "$private/activity" "$private/window"); then echo "Focus marker $field"; fi
+      done
+      for field in 'Permission Denial' 'UnsatisfiedLinkError' 'AppErrorDialog' 'Fatal signal' 'not responding' 'ReactNativeJS' 'FATAL EXCEPTION' 'NoClassDefFoundError'; do
+        if grep -Fq "$field" < <(device logcat -d -t 2500); then echo "Log marker $field"; fi
+      done
       for field in topResumedActivity mResumedActivity ResumedActivity 'mFocusedApp='; do
         if grep -Fq "$pkg/.MainActivity " < <(grep -F "$field" "$private/activity"); then echo "MainActivity at $field"; fi
       done

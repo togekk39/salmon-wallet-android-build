@@ -123,7 +123,8 @@ def tap(name, *, launcher=False):
 def foreground(activity):
     # Do not return intent URIs or activity details to the runner.
     target = re.escape(WALLET)
-    command = ("dumpsys activity activities | grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:]' | "
+    command = ("(dumpsys activity activities | grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:=]'; "
+               "dumpsys window windows | grep 'mCurrentFocus=') | "
                f"grep -Eq '{target}/({target})?\\.{activity}([[:space:]]|[}}])' && echo yes || echo no")
     check(adb("shell", command) == "yes", "wrong foreground activity")
 
