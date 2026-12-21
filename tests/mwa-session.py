@@ -55,6 +55,8 @@ def check(ok, reason):
 def launcher_controls():
     # Instrument the disposable dApp only after both MWA sessions have closed.
     extra = "-e screen rpc " if os.getenv("TEST_RPC_SCREEN") == "1" else ""
+    if os.getenv("TEST_ACCOUNT_SCREEN") == "1":
+        extra = "-e screen accounts "
     raw = adb("shell", f"am instrument -w -r {extra}{CLIENT}/.LockProbe")
     check("INSTRUMENTATION_CODE: -1" in raw.splitlines(), "launcher inspector unavailable")
     rows = []

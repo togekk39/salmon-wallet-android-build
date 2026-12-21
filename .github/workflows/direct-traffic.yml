@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [network, upgrade, settings]
+        test: [network, upgrade, settings, accounts]
     runs-on: ubuntu-24.04
     timeout-minutes: 48
     env:
@@ -117,6 +117,7 @@ jobs:
         if: matrix.test != 'upgrade'
         env:
           DIRECT_TRAFFIC: 'true'
+          DIRECT_ACCOUNTS: ${{ matrix.test == 'accounts' }}
           DIRECT_POLICY: ${{ matrix.test == 'settings' }}
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/emulator-smoke.sh work/mwa-signed/second.apk

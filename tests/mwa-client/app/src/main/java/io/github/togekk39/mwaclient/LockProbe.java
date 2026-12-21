@@ -14,6 +14,12 @@ import java.util.Set;
 public final class LockProbe extends Instrumentation {
     private static final String WALLET = "io.github.togekk39.salmonwallet.mwatest";
     private static final Set<String> KNOWN = Set.of(
+            "account-add-method-watch-only", "account-add-watch-only-input", "account-add-watch-only-continue-button",
+            "account-add-name-input", "account-add-confirm-button", "account-add-reauth-password",
+            "account-add-reauth-confirm-button", "account-name-input", "account-name-save-button",
+            "settings-item-accounts", "settings-panel-accounts", "account-add-button", "confirm-dialog-confirm",
+            "confirm-dialog-password", "confirm-dialog-hold", "confirm-dialog-error", "test-watch-rename",
+            "test-watch-card", "test-watch-remove", "test-watch-active", "test-watch-renamed", "test-other-card",
             "lock-screen", "lock-overlay", "lock-password-input", "lock-unlock-button",
             "lock-error", "lock-throttle-notice", "lock-biometric-button", "lock-notice",
             "select-create-button", "wallet-init-error", "update-required", "home-screen",
@@ -30,6 +36,11 @@ public final class LockProbe extends Instrumentation {
             "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
     private final Bundle result = new Bundle();
     private int visited;
+    private boolean accountTest;
+    private String controlledId;
+    private boolean watchBadge;
+    private boolean renamed;
+    private boolean accountActive;
     private boolean settings;
     private String rpcAction;
     private boolean testWrongNetwork;
@@ -58,23 +69,65 @@ public final class LockProbe extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        accountTest = arguments != null && "accounts".equals(arguments.getString("screen"));
         settings = arguments != null && "rpc".equals(arguments.getString("screen"));
-        rpcAction = settings ? arguments.getString("rpcAction") : null;
+        rpcAction = settings || accountTest ? arguments.getString("rpcAction") : null;
         testWrongNetwork = settings && "devnet".equals(arguments.getString("endpoint"));
         start();
     }
 
+    // This branch is used solely on a fresh CI emulator with one generated
+    // wallet and a public watch-only fixture. Dynamic account IDs never leave it.
+    private String viewId(AccessibilityNodeInfo node) {
+        String id = node.getViewIdResourceName();
+        if (id != null && id.startsWith(WALLET + ":id/")) id = id.substring(WALLET.length() + 4);
+        return id;
+    }
+    private void findFixture(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 80 || ++visited > 3000 || !WALLET.equals(node.getPackageName())) return;
+        String id = viewId(node);
+        if (id != null && !node.isPassword() && (id.startsWith("wallet-card-") ||
+                (id.startsWith("account-item-") && !id.startsWith("account-item-watch-only-")))) {
+            String caption = String.valueOf(node.getContentDescription());
+            if (caption.matches("Offline(One|Two)(, active)?")) {
+                controlledId = id.substring(id.startsWith("wallet-card-") ? "wallet-card-".length() : "account-item-".length());
+                renamed = caption.startsWith("OfflineTwo");
+                accountActive = caption.endsWith(", active");
+            }
+        }
+        for (int n=0; n<node.getChildCount(); ++n) findFixture(node.getChild(n), depth+1);
+    }
     private void inspect(AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > 80 || ++visited > 3000) return;
         if (!WALLET.equals(node.getPackageName())) return;
-        String id = node.getViewIdResourceName();
-        if (id != null && id.startsWith(WALLET + ":id/")) id = id.substring(WALLET.length() + 4);
+        String id = viewId(node);
+        if (accountTest && id != null && controlledId != null) {
+            if (id.equals("wallet-rename-" + controlledId)) id = "test-watch-rename";
+            if (id.equals("account-item-watch-only-" + controlledId)) watchBadge = true;
+            if (id.equals("account-remove-" + controlledId)) id = "test-watch-remove";
+            if (id.startsWith("wallet-card-")) {
+                if (id.equals("wallet-card-" + controlledId)) {
+                    id = "test-watch-card";
+                } else id = "test-other-card";
+            }
+        }
         if (id == null || !KNOWN.contains(id)) id = rpcControl(node);
         if (id != null && KNOWN.contains(id) && node.isVisibleToUser() && node.isEnabled()) {
             // Only the public Solana test targets and Save are actionable on this disposable AVD.
             if (id.equals(rpcAction) && !result.containsKey("performed")) {
                 boolean ok = false;
-                if (id.equals("rpc-save")) {
+                if (accountTest && node.isEditable() && !node.isPassword() &&
+                    (id.equals("account-add-watch-only-input") || id.equals("account-add-name-input")
+                    || id.equals("account-name-input"))) {
+                    Bundle value = new Bundle();
+                    value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        id.equals("account-add-watch-only-input") ? "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9" :
+                        id.equals("account-add-name-input") ? "OfflineOne" : "OfflineTwo");
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
+                } else if (accountTest && (id.equals("account-add-confirm-button") ||
+                    id.equals("account-name-save-button") || id.equals("account-add-watch-only-continue-button"))) {
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if (settings && id.equals("rpc-save")) {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 } else if ((id.equals("rpc-http") || id.equals("rpc-ws")) && node.isEditable() && node.isPassword()) {
                     Bundle value = new Bundle();
@@ -90,6 +143,10 @@ public final class LockProbe extends Instrumentation {
             if (!r.isEmpty()) {
                 result.putString(id, node.isFocused() + " " + node.isPassword() + " "
                         + r.left + " " + r.top + " " + r.right + " " + r.bottom);
+                if ("test-watch-card".equals(id)) {
+                    if (accountActive) result.putString("test-watch-active", result.getString(id));
+                    if (renamed) result.putString("test-watch-renamed", result.getString(id));
+                }
             }
         }
         for (int i = 0; i < node.getChildCount(); ++i) inspect(node.getChild(i), depth + 1);
@@ -105,7 +162,12 @@ public final class LockProbe extends Instrumentation {
         for (int attempt = 0; attempt < 8; ++attempt) {
             AccessibilityNodeInfo root = automation.getRootInActiveWindow();
             if (root != null && WALLET.equals(root.getPackageName())) {
+                if (accountTest) {
+                    findFixture(root, 0);
+                    visited = 0;
+                }
                 inspect(root, 0);
+                if (!watchBadge) result.remove("test-watch-remove");
                 break;
             }
             SystemClock.sleep(150);

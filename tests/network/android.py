@@ -19,7 +19,13 @@ m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc
          "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
          "create-backed-up-button", "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on",
          "failover-off", "no-nodes", "node-healthy", "node-failed", "node-invalid", "node-saved", "node-edit",
-         "node-delete", "node-promote", "rpc-test-1")
+         "node-delete", "node-promote", "rpc-test-1",
+         "account-add-method-watch-only", "account-add-watch-only-input", "account-add-watch-only-continue-button",
+            "account-add-name-input", "account-add-confirm-button", "account-add-reauth-password",
+            "account-add-reauth-confirm-button", "account-name-input", "account-name-save-button",
+            "settings-item-accounts", "settings-panel-accounts", "account-add-button", "confirm-dialog-confirm",
+            "confirm-dialog-password", "confirm-dialog-hold", "confirm-dialog-error", "test-watch-rename",
+            "test-watch-card", "test-watch-remove", "test-watch-active", "test-watch-renamed", "test-other-card")
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
 
@@ -42,7 +48,7 @@ def configure():
     adb("wait-for-device")
     check(adb("shell", "id -u") == "0", "need test AVD owner filtering")
     # Leave both fields and Save visible even with the software keyboard.
-    height = 3040 if os.getenv("DIRECT_POLICY") == "true" else 2400
+    height = 3040 if "true" in (os.getenv("DIRECT_POLICY"), os.getenv("DIRECT_ACCOUNTS")) else 2400
     adb("shell", f"wm size 1080x{height}")
     adb("shell", "wm density 320")
     adb("shell", "settings put system accelerometer_rotation 0")
@@ -280,12 +286,92 @@ def settings_flow(password):
     exercise_primary_and_backup()
 
 
+def account_flow(password):
+    m.require_test_avd()
+    os.environ["TEST_ACCOUNT_SCREEN"] = "1"
+
+    def action(name):
+        m.offline()
+        wait(name)
+        result = adb("shell", "am instrument -w -r -e screen accounts -e rpcAction "
+                     + name + " " + m.CLIENT + "/.LockProbe")
+        check("INSTRUMENTATION_RESULT: performed=yes" in result.splitlines(), "test input " + name)
+        time.sleep(1)
+
+    def wallets():
+        tap("wallet-header-account-switcher")
+        wait("wallets-screen")
+
+    wallets()
+    tap("wallets-add-wallet")
+    tap("account-add-method-watch-only")
+    action("account-add-watch-only-input")
+    action("account-add-watch-only-continue-button")
+    action("account-add-name-input")
+    action("account-add-confirm-button")
+    controls = wait("account-add-reauth-password", "test-watch-card", "wallet-header-copy-address", timeout=100)
+    if "account-add-reauth-password" in controls:
+        m.enter("account-add-reauth-password", password, launcher=True)
+        tap("account-add-reauth-confirm-button")
+        controls = wait("test-watch-card", "wallet-header-copy-address", timeout=100)
+    if "test-watch-card" not in controls:
+        wallets()
+    wait("test-watch-card")
+    wait("test-other-card")
+    print("PASS offline added watch-only public address beside generated wallet", flush=True)
+    tap("test-watch-rename")
+    action("account-name-input")
+    action("account-name-save-button")
+    wait("test-watch-renamed")
+    tap("test-watch-card")
+    wait("wallet-header-copy-address")
+    cold_unlock(password)
+    wallets()
+    wait("test-watch-active")
+    wait("test-watch-renamed")
+    print("PASS offline rename and active wallet persisted across force-stop and password unlock", flush=True)
+    tap("test-other-card")
+    wait("wallet-header-copy-address")
+    wallets()
+    check("test-watch-active" not in wait("test-watch-card"), "wallet did not switch")
+    adb("shell", "input keyevent BACK")
+    tap("wallet-header-settings-button")
+    tap("settings-item-accounts")
+    wait("settings-panel-accounts")
+    m.require_test_avd()
+    # The instrumentation exposes the remove control only for the named
+    # watch-only account, and only when its watch-only badge is in the tree.
+    tap("test-watch-remove")
+    options = wait("confirm-dialog-password", "confirm-dialog-confirm", "confirm-dialog-hold")
+    if "confirm-dialog-password" in options:
+        m.enter("confirm-dialog-password", password, launcher=True)
+        options = wait("confirm-dialog-confirm", "confirm-dialog-hold")
+    if "confirm-dialog-hold" in options:
+        x, y, *_ = options["confirm-dialog-hold"]
+        adb("shell", f"input swipe {x} {y} {x} {y} 2200")
+    else:
+        tap("confirm-dialog-confirm")
+    time.sleep(3)
+    check("confirm-dialog-error" not in m.screen(launcher=True), "fixture removal failed")
+    cold_unlock(password)
+    wallets()
+    controls = wait("wallets-add-wallet")
+    check("test-watch-card" not in controls, "watch-only account still present")
+    m.offline()
+    print("PASS offline switched back, removed only the watch-only fixture and unlocked original wallet", flush=True)
+    tally, denied = report()
+    check(sum(tally.values()) == 0 and denied == 0, "offline account traffic")
+
+
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
     m.create(password)
     m.offline()
     wait("wallet-header-copy-address")
+    if os.getenv("DIRECT_ACCOUNTS") == "true":
+        account_flow(password)
+        return
     if os.getenv("DIRECT_POLICY") == "true":
         settings_flow(password)
         return
