@@ -503,6 +503,14 @@ def local_network(password):
     print("Developer toggles confirmed on screen", flush=True)
     cold_unlock(password)
     print("PASS developer settings changed, verifying chain selection after restart", flush=True)
+    tab = reveal_tab(chain)
+    tap(tab)
+    print("Selected developer account", chain, flush=True)
+
+
+def reveal_tab(chain):
+    # Horizontal RN lists may reopen scrolled to the first enabled chain.
+    # Reveal the configured network without changing the selected account.
     tab = "balance-chain-selector-option-" + chain
     for _ in range(6):
         controls = m.screen(launcher=True)
@@ -519,8 +527,8 @@ def local_network(password):
             if right - left > 60:
                 adb("shell", f"input swipe {right} {y} {left} {y} 520")
         time.sleep(2)
-    tap(tab)
-    print("Selected developer account", chain, flush=True)
+    wait(tab, timeout=75)
+    return tab
 
 
 def payment_flow(password):
@@ -625,7 +633,7 @@ def payment_flow(password):
         check(not tally["blocked"] and not tally["salmon"] and not blocked, "unexpected destination during payment")
     if local:
         cold_unlock(password)
-        wait("balance-chain-selector-option-" + network, timeout=75)
+        reveal_tab(network)
         wait("balance-as-of", timeout=90)
         m.offline()
         print("PASS local network still available after offline cold unlock, cached balance timestamp present", flush=True)
