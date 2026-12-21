@@ -2,10 +2,14 @@
 # Run in the installed upstream checkout. The caller keeps output in its private test logs.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-git diff --quiet HEAD --
+[[ $PWD == "$root/work/upstream" ]]
+python3 -I "$root/scripts/direct_lock.py" verify
 patches=("$root/patches/mwa/04-seed-length.patch" "$root/tests/mwa/seed-length-tests.patch")
 git apply --whitespace=error "${patches[@]}"
-restore_patches() { git apply --reverse "${patches[@]}"; }
+restore_patches() {
+  git apply --reverse "${patches[@]}"
+  python3 -I "$root/scripts/direct_lock.py" verify
+}
 trap restore_patches EXIT
 (
   cd apps/mobile
@@ -18,4 +22,5 @@ trap restore_patches EXIT
 )
 restore_patches
 trap - EXIT
-git diff --quiet HEAD --
+[[ $PWD == "$root/work/upstream" ]]
+python3 -I "$root/scripts/direct_lock.py" verify

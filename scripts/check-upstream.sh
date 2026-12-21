@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Run on the unmodified, frozen workspace, before applying community patches.
+# Run before app patches. For Direct builds the only allowed source delta is the exact reviewed lock overlay.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 mkdir -p "$root/work"
 logs=$(mktemp -d "$root/work/checks.XXXXXXXX")
 cd "${1:?pass the unmodified upstream directory}"
-if [[ -e apps/mobile/android || -e apps/mobile/ios || ! -d node_modules ]] ||
-    ! git diff --quiet HEAD --; then
-  echo "Expected an installed, clean upstream checkout before prebuild." >&2
+if [[ -e apps/mobile/android || -e apps/mobile/ios || ! -d node_modules ||
+      $PWD != "$root/work/upstream" ]] || ! python3 -I "$root/scripts/direct_lock.py" verify; then
+  echo "Expected the exact audited dependency input before prebuild." >&2
   exit 1
 fi
 export CI=true NODE_USE_ENV_PROXY=1
@@ -41,8 +41,8 @@ for pkg in mobile shared ui; do
   done
   check "$pkg-coverage" pnpm --filter "@salmon/$pkg" --fail-if-no-match run test:coverage --maxWorkers=2
 done
-check tracked-files git diff --exit-code HEAD --
-# Keep the original coverage gates on the clean pinned tree. Test the
+check tracked-files python3 -I "$root/scripts/direct_lock.py" verify
+# Keep the original coverage gates on the pinned installation input. Test the
 # MWA-specific UI against that same revision in the isolated quality job.
 if [[ $failed == 0 && (${CHANNEL:-} == mwa-test || ${CHANNEL:-} == pr) ]]; then
   check mwa-phrase-length "$root/scripts/check-seed-length.sh"
