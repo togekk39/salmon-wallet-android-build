@@ -1,11 +1,12 @@
 diff --git a/package.json b/package.json
-index 56c03b2..1cf2f48 100644
+index 56c03b2..87eddfc 100644
 --- a/package.json
 +++ b/package.json
-@@ -107,6 +107,12 @@
+@@ -107,6 +107,13 @@
        }
      },
      "overrides": {
++      "parse5@>=7 <8.1.1": "8.1.1",
 +      "simple-plist@1.3.1>plist": "5.0.1",
 +      "plist@5.0.1>@xmldom/xmldom": "0.9.12",
 +      "css-what@<8.1.0": "8.1.0",
@@ -16,13 +17,14 @@ index 56c03b2..1cf2f48 100644
        "react-dom": "19.3.0",
        "react-test-renderer": "19.3.0",
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 0018dfc..6104560 100644
+index 0018dfc..3565a60 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -5,6 +5,12 @@ settings:
+@@ -5,6 +5,13 @@ settings:
    excludeLinksFromLockfile: false
  
  overrides:
++  parse5@>=7 <8.1.1: 8.1.1
 +  simple-plist@1.3.1>plist: 5.0.1
 +  plist@5.0.1>@xmldom/xmldom: 0.9.12
 +  css-what@<8.1.0: 8.1.0
@@ -32,7 +34,7 @@ index 0018dfc..6104560 100644
    react: 19.3.0
    react-dom: 19.3.0
    react-test-renderer: 19.3.0
-@@ -162,7 +168,7 @@ importers:
+@@ -162,7 +169,7 @@ importers:
          version: 19.3.0(react@19.3.0)
        react-i18next:
          specifier: ^16.6.6
@@ -41,7 +43,7 @@ index 0018dfc..6104560 100644
      devDependencies:
        '@axe-core/playwright':
          specifier: ^4.13.0
-@@ -217,19 +223,19 @@ importers:
+@@ -217,19 +224,19 @@ importers:
      dependencies:
        '@expo/dom-webview':
          specifier: 58.0.2
@@ -65,7 +67,7 @@ index 0018dfc..6104560 100644
        '@salmon/assets':
          specifier: workspace:*
          version: link:../../packages/assets
-@@ -238,10 +244,10 @@ importers:
+@@ -238,10 +245,10 @@ importers:
          version: link:../../packages/shared
        '@solana-mobile/mobile-wallet-adapter-walletlib':
          specifier: 1.4.5
@@ -78,7 +80,7 @@ index 0018dfc..6104560 100644
        '@solana/webcrypto-ed25519-polyfill':
          specifier: ^8.4.0
          version: 8.4.0(typescript@5.9.3)
-@@ -250,46 +256,46 @@ importers:
+@@ -250,46 +257,46 @@ importers:
          version: 6.0.3
        expo:
          specifier: ^58.0.23
@@ -136,7 +138,7 @@ index 0018dfc..6104560 100644
        expo-local-authentication:
          specifier: ~58.0.3
          version: 58.0.3(expo@58.0.23)
-@@ -298,7 +304,7 @@ importers:
+@@ -298,7 +305,7 @@ importers:
          version: 58.0.5(expo@58.0.23)(react@19.3.0)
        expo-router:
          specifier: ~58.0.31
@@ -145,7 +147,7 @@ index 0018dfc..6104560 100644
        expo-screen-capture:
          specifier: ~58.0.6
          version: 58.0.6(expo@58.0.23)(react@19.3.0)
-@@ -310,22 +316,22 @@ importers:
+@@ -310,22 +317,22 @@ importers:
          version: 58.0.14(expo@58.0.23)(typescript@5.9.3)
        expo-status-bar:
          specifier: ~58.0.5
@@ -173,7 +175,7 @@ index 0018dfc..6104560 100644
        react:
          specifier: 19.3.0
          version: 19.3.0
-@@ -334,40 +340,40 @@ importers:
+@@ -334,40 +341,40 @@ importers:
          version: 19.3.0(react@19.3.0)
        react-i18next:
          specifier: ^16.6.6
@@ -226,7 +228,7 @@ index 0018dfc..6104560 100644
        readable-stream:
          specifier: ^4.5.2
          version: 4.7.0
-@@ -383,7 +389,7 @@ importers:
+@@ -383,7 +390,7 @@ importers:
          version: 5.104.0(react@19.3.0)
        '@testing-library/react-native':
          specifier: ^13.3.3
@@ -235,7 +237,7 @@ index 0018dfc..6104560 100644
        '@types/jest':
          specifier: ^30.0.0
          version: 30.0.0
-@@ -401,7 +407,7 @@ importers:
+@@ -401,7 +408,7 @@ importers:
          version: 30.5.2(@types/node@24.19.1)(babel-plugin-macros@3.1.0)(node-notifier@10.0.1)
        jest-expo:
          specifier: ~58.0.14
@@ -244,7 +246,7 @@ index 0018dfc..6104560 100644
        typescript:
          specifier: ~5.9.2
          version: 5.9.3
-@@ -509,7 +515,7 @@ importers:
+@@ -509,7 +516,7 @@ importers:
          version: 7.1.2(react@19.3.0)
        react-native-fast-crypto:
          specifier: ^3.0.0
@@ -253,7 +255,7 @@ index 0018dfc..6104560 100644
        tweetnacl:
          specifier: ^1.0.3
          version: 1.0.3
-@@ -540,10 +546,10 @@ importers:
+@@ -540,10 +547,10 @@ importers:
          version: 30.1.1(@noble/hashes@1.8.0)
        react-i18next:
          specifier: ^16.6.6
@@ -266,7 +268,7 @@ index 0018dfc..6104560 100644
        typescript:
          specifier: ~5.9.2
          version: 5.9.3
-@@ -592,7 +598,7 @@ importers:
+@@ -592,7 +599,7 @@ importers:
          version: 26.7.2(typescript@5.9.3)
        react-i18next:
          specifier: ^16.6.6
@@ -275,7 +277,7 @@ index 0018dfc..6104560 100644
        typescript:
          specifier: ~5.9.2
          version: 5.9.3
-@@ -3757,6 +3763,10 @@ packages:
+@@ -3757,6 +3764,10 @@ packages:
      resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
      engines: {node: '>=10.0.0'}
  
@@ -286,7 +288,7 @@ index 0018dfc..6104560 100644
    '@zxcvbn-ts/core@4.2.0':
      resolution: {integrity: sha512-tuwzwOcYVca9MufHuUvzKGRyL04iP52OjCNoRDuGXjzzrtPiPcl8r5QtOotbx0AyTR/CMcDTU9qLkN16b9fXiw==}
  
-@@ -4380,12 +4390,8 @@ packages:
+@@ -4380,12 +4391,8 @@ packages:
      resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
      engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
  
@@ -301,7 +303,29 @@ index 0018dfc..6104560 100644
      engines: {node: '>=20.19.0'}
  
    css.escape@1.5.1:
-@@ -5315,9 +5321,6 @@ packages:
+@@ -4658,10 +4665,6 @@ packages:
+     resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
+     engines: {node: '>=0.12'}
+ 
+-  entities@6.0.1:
+-    resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
+-    engines: {node: '>=0.12'}
+-
+   entities@7.0.1:
+     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
+     engines: {node: '>=0.12'}
+@@ -4670,6 +4673,10 @@ packages:
+     resolution: {integrity: sha512-zwfzJecQ/Uej6tusMqwAqU/6KL2XaB2VZ2Jg54Je6ahNBGNH6Ek6g3jjNCF0fG9EWQKGZNddNjU5F1ZQn/sBnA==}
+     engines: {node: '>=20.19.0'}
+ 
++  entities@9.0.0:
++    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
++    engines: {node: '>=20.19.0'}
++
+   environment@1.1.0:
+     resolution: {integrity: sha512-xUtoPkMggbz0MPyPiIWr1Kp4aeWJjDZ6SMvURhimjdZgsRuDplF5/s9hcgGhyXMhs+6vpnuoiZ2kFiu3FMnS8Q==}
+     engines: {node: '>=18'}
+@@ -5315,9 +5322,6 @@ packages:
      resolution: {integrity: sha512-zJ2mQYM18rEFOudeV4GShTGIQ7RbzA7ozbU9I/XBpm7kqgMywgmylMwXHxZJmkVoYkna9d2pVXVXPdYTP9ej8Q==}
      engines: {node: '>= 0.6'}
  
@@ -311,7 +335,7 @@ index 0018dfc..6104560 100644
    fsevents@2.3.3:
      resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
      engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
-@@ -5387,10 +5390,6 @@ packages:
+@@ -5387,10 +5391,6 @@ packages:
      resolution: {integrity: sha512-OwXjVP2svY5EyLY75Vek96C8qK43gqrt4xsZ+qSILdnaEiJPXkd62mcfUSNx/TQErQRdu5uM5kF67sfONragKw==}
      engines: {node: 18 || 20 || >=22}
  
@@ -322,7 +346,7 @@ index 0018dfc..6104560 100644
    globals@14.0.0:
      resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
      engines: {node: '>=18'}
-@@ -5563,10 +5562,6 @@ packages:
+@@ -5563,10 +5563,6 @@ packages:
      resolution: {integrity: sha512-EdDDZu4A2OyIK7Lr/2zG+w5jmbuk1DVBnEwREQvBzspBJkCEbRa8GxU1lghYcaGJCnRWibjDXlq779X1/y5xwg==}
      engines: {node: '>=8'}
  
@@ -333,7 +357,7 @@ index 0018dfc..6104560 100644
    inherits@2.0.4:
      resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
  
-@@ -6604,9 +6599,6 @@ packages:
+@@ -6604,9 +6600,6 @@ packages:
      resolution: {integrity: sha512-737ZY3yNnXy37FHkQxPzt4UZ2UWPWiCZWLvFZ4fu5cueciegX0zGPnrlY6bwRg4FdQOe9YU8MkmJwGhoMybl8A==}
      engines: {node: '>= 0.8'}
  
@@ -343,7 +367,21 @@ index 0018dfc..6104560 100644
    onetime@2.0.1:
      resolution: {integrity: sha512-oyyPpiMaKARvvcgip+JV+7zci5L8D1W9RZIz2l1o08AM3pfspitVWnPt3mzHcBPp12oYMTy0pqrFs/C+m3EwsQ==}
      engines: {node: '>=4'}
-@@ -6699,10 +6691,6 @@ packages:
+@@ -6685,11 +6678,8 @@ packages:
+     resolution: {integrity: sha512-Nt/a5SfCLiTnQAjx3fHlqp8hRgTL3z7kTQZzvIMS9uCAepnCyjpdEc6M/sz69WqMBdaDBw9sF1F1UaHROYzGkQ==}
+     engines: {node: '>=10'}
+ 
+-  parse5@7.3.0:
+-    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
+-
+-  parse5@8.0.1:
+-    resolution: {integrity: sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==}
++  parse5@8.1.1:
++    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
+ 
+   parseurl@1.3.3:
+     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
+@@ -6699,10 +6689,6 @@ packages:
      resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
      engines: {node: '>=8'}
  
@@ -354,7 +392,7 @@ index 0018dfc..6104560 100644
    path-key@3.1.1:
      resolution: {integrity: sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==}
      engines: {node: '>=8'}
-@@ -6770,9 +6758,9 @@ packages:
+@@ -6770,9 +6756,9 @@ packages:
      engines: {node: '>=20'}
      hasBin: true
  
@@ -367,7 +405,7 @@ index 0018dfc..6104560 100644
  
    pluralize@8.0.0:
      resolution: {integrity: sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA==}
-@@ -7245,12 +7233,12 @@ packages:
+@@ -7245,12 +7231,12 @@ packages:
    scule@1.3.0:
      resolution: {integrity: sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==}
  
@@ -384,7 +422,7 @@ index 0018dfc..6104560 100644
      engines: {node: '>=10'}
      hasBin: true
  
-@@ -7587,10 +7575,6 @@ packages:
+@@ -7587,10 +7573,6 @@ packages:
      engines: {node: '>=10'}
      hasBin: true
  
@@ -395,7 +433,7 @@ index 0018dfc..6104560 100644
    test-exclude@7.0.2:
      resolution: {integrity: sha512-u9E6A+ZDYdp7a4WnarkXPZOx8Ilz46+kby6p1yZ8zsGTz9gYa6FIS7lj2oezzNKmtdyyJNNmmXDppga5GB7kSw==}
      engines: {node: '>=18'}
-@@ -8119,9 +8103,6 @@ packages:
+@@ -8119,9 +8101,6 @@ packages:
      resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}
      engines: {node: '>=10'}
  
@@ -405,7 +443,7 @@ index 0018dfc..6104560 100644
    write-file-atomic@4.0.2:
      resolution: {integrity: sha512-7KxauUdBmSdWnmpaGFg+ppNjKF8uNLry8LyzjauQDOVONfFLNKrKvQOxZ/VuTIcS/gge/YNahf5RIIQWTSarlg==}
      engines: {node: ^12.13.0 || ^14.15.0 || >=16.0.0}
-@@ -8329,7 +8310,7 @@ snapshots:
+@@ -8329,7 +8308,7 @@ snapshots:
        debug: 4.4.3
        gensync: 1.0.0-beta.2
        json5: 2.2.3
@@ -414,7 +452,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -8351,7 +8332,7 @@ snapshots:
+@@ -8351,7 +8330,7 @@ snapshots:
        '@babel/helper-validator-option': 7.29.7
        browserslist: 4.29.3
        lru-cache: 5.1.1
@@ -423,7 +461,7 @@ index 0018dfc..6104560 100644
  
    '@babel/helper-create-class-features-plugin@7.29.7(@babel/core@7.29.7)':
      dependencies:
-@@ -8362,7 +8343,7 @@ snapshots:
+@@ -8362,7 +8341,7 @@ snapshots:
        '@babel/helper-replace-supers': 7.29.7(@babel/core@7.29.7)
        '@babel/helper-skip-transparent-expression-wrappers': 7.29.7
        '@babel/traverse': 7.29.8
@@ -432,7 +470,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -8371,7 +8352,7 @@ snapshots:
+@@ -8371,7 +8350,7 @@ snapshots:
        '@babel/core': 7.29.7
        '@babel/helper-annotate-as-pure': 7.29.7
        regexpu-core: 6.5.2
@@ -441,7 +479,7 @@ index 0018dfc..6104560 100644
  
    '@babel/helper-define-polyfill-provider@0.6.8(@babel/core@7.29.7)':
      dependencies:
-@@ -8807,7 +8788,7 @@ snapshots:
+@@ -8807,7 +8786,7 @@ snapshots:
        babel-plugin-polyfill-corejs2: 0.4.17(@babel/core@7.29.7)
        babel-plugin-polyfill-corejs3: 0.13.0(@babel/core@7.29.7)
        babel-plugin-polyfill-regenerator: 0.6.8(@babel/core@7.29.7)
@@ -450,7 +488,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -9182,7 +9163,7 @@ snapshots:
+@@ -9182,7 +9161,7 @@ snapshots:
      optionalDependencies:
        '@noble/hashes': 2.4.0
  
@@ -459,7 +497,7 @@ index 0018dfc..6104560 100644
      dependencies:
        2g: 1.0.1(typescript@5.9.3)
        '@expo/code-signing-certificates': 0.0.7
-@@ -9193,7 +9174,7 @@ snapshots:
+@@ -9193,7 +9172,7 @@ snapshots:
        '@expo/image-utils': 0.12.7(typescript@5.9.3)
        '@expo/inline-modules': 0.2.10(typescript@5.9.3)
        '@expo/json-file': 11.2.1
@@ -468,7 +506,7 @@ index 0018dfc..6104560 100644
        '@expo/log-box-utils': 58.0.2
        '@expo/metro': 58.0.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
        '@expo/metro-config': 58.0.22(bufferutil@4.1.0)(expo@58.0.23)(typescript@5.9.3)(utf-8-validate@6.0.6)
-@@ -9204,7 +9185,7 @@ snapshots:
+@@ -9204,7 +9183,7 @@ snapshots:
        '@expo/plist': 0.10.2
        '@expo/prebuild-config': 58.0.20(typescript@5.9.3)
        '@expo/require-utils': 58.0.6(typescript@5.9.3)
@@ -477,7 +515,7 @@ index 0018dfc..6104560 100644
        '@expo/schema-utils': 58.0.3
        '@expo/spawn-async': 1.8.0
        '@expo/ws-tunnel': 2.0.1(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))
-@@ -9222,7 +9203,7 @@ snapshots:
+@@ -9222,7 +9201,7 @@ snapshots:
        compression: 1.8.2
        connect: 3.7.0
        dnssd-advertise: 1.1.6
@@ -486,7 +524,7 @@ index 0018dfc..6104560 100644
        expo-server: 58.1.0
        fetch-nodeshim: 0.4.10
        lan-network: 0.2.1
-@@ -9236,7 +9217,7 @@ snapshots:
+@@ -9236,7 +9215,7 @@ snapshots:
        prompts: 2.4.2
        resolve-from: 5.0.0
        sandbox-cli-detector: 0.2.0
@@ -495,7 +533,7 @@ index 0018dfc..6104560 100644
        send: 0.19.2
        slugify: 1.6.9
        stacktrace-parser: 0.1.11
-@@ -9247,8 +9228,8 @@ snapshots:
+@@ -9247,8 +9226,8 @@ snapshots:
        wrap-ansi: 7.0.0
        ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
      optionalDependencies:
@@ -506,7 +544,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - '@expo/dom-webview'
        - '@expo/metro-runtime'
-@@ -9275,7 +9256,7 @@ snapshots:
+@@ -9275,7 +9254,7 @@ snapshots:
        '@expo/sdk-runtime-versions': 1.0.1
        chalk: 4.1.2
        debug: 4.4.3
@@ -515,7 +553,7 @@ index 0018dfc..6104560 100644
        slugify: 1.6.9
        tinyglobby: 0.2.17
        xcode: 4.0.0
-@@ -9294,7 +9275,7 @@ snapshots:
+@@ -9294,7 +9273,7 @@ snapshots:
        '@expo/platforms': 58.0.1
        '@expo/require-utils': 58.0.6(typescript@5.9.3)
        resolve-workspace-root: 2.0.1
@@ -524,7 +562,7 @@ index 0018dfc..6104560 100644
        slugify: 1.6.9
      transitivePeerDependencies:
        - supports-color
-@@ -9307,19 +9288,19 @@ snapshots:
+@@ -9307,19 +9286,19 @@ snapshots:
      transitivePeerDependencies:
        - supports-color
  
@@ -550,7 +588,7 @@ index 0018dfc..6104560 100644
  
    '@expo/env@2.6.0':
      dependencies:
-@@ -9338,7 +9319,7 @@ snapshots:
+@@ -9338,7 +9317,7 @@ snapshots:
        ignore: 5.3.2
        minimatch: 11.0.10
        resolve-from: 5.0.0
@@ -559,7 +597,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -9349,7 +9330,7 @@ snapshots:
+@@ -9349,7 +9328,7 @@ snapshots:
        chalk: 4.1.2
        jimp-compact: 0.16.1
        parse-png: 2.1.0
@@ -568,7 +606,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
        - typescript
-@@ -9376,16 +9357,16 @@ snapshots:
+@@ -9376,16 +9355,16 @@ snapshots:
  
    '@expo/log-box-utils@58.0.2': {}
  
@@ -589,7 +627,7 @@ index 0018dfc..6104560 100644
  
    '@expo/metro-config@58.0.22(bufferutil@4.1.0)(expo@58.0.23)(typescript@5.9.3)(utf-8-validate@6.0.6)':
      dependencies:
-@@ -9417,7 +9398,7 @@ snapshots:
+@@ -9417,7 +9396,7 @@ snapshots:
        resolve-from: 5.0.0
        tinyglobby: 0.2.17
      optionalDependencies:
@@ -598,7 +636,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - bufferutil
        - supports-color
-@@ -9436,14 +9417,14 @@ snapshots:
+@@ -9436,14 +9415,14 @@ snapshots:
        - supports-color
        - typescript
  
@@ -617,7 +655,7 @@ index 0018dfc..6104560 100644
        stacktrace-parser: 0.1.11
        whatwg-fetch: 3.6.20
      optionalDependencies:
-@@ -9513,7 +9494,7 @@ snapshots:
+@@ -9513,7 +9492,7 @@ snapshots:
        debug: 4.4.3
        expo-modules-autolinking: 58.1.0(typescript@5.9.3)
        resolve-from: 5.0.0
@@ -626,7 +664,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
        - typescript
-@@ -9528,17 +9509,17 @@ snapshots:
+@@ -9528,17 +9507,17 @@ snapshots:
      transitivePeerDependencies:
        - supports-color
  
@@ -650,7 +688,7 @@ index 0018dfc..6104560 100644
        react-dom: 19.3.0(react@19.3.0)
      transitivePeerDependencies:
        - supports-color
-@@ -9553,11 +9534,11 @@ snapshots:
+@@ -9553,11 +9532,11 @@ snapshots:
  
    '@expo/sudo-prompt@9.3.2': {}
  
@@ -665,7 +703,7 @@ index 0018dfc..6104560 100644
  
    '@expo/ws-tunnel@2.0.1(ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))':
      dependencies:
-@@ -10270,15 +10251,15 @@ snapshots:
+@@ -10270,15 +10249,15 @@ snapshots:
      optionalDependencies:
        '@types/react': 19.3.0
  
@@ -685,7 +723,7 @@ index 0018dfc..6104560 100644
  
    '@react-native/asset-utils@0.88.1': {}
  
-@@ -10338,7 +10319,7 @@ snapshots:
+@@ -10338,7 +10317,7 @@ snapshots:
        tinyglobby: 0.2.17
        yargs: 17.7.3
  
@@ -694,7 +732,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@react-native/asset-utils': 0.88.1
        '@react-native/dev-middleware': 0.88.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-@@ -10346,9 +10327,9 @@ snapshots:
+@@ -10346,9 +10325,9 @@ snapshots:
        debug: 4.4.3
        invariant: 2.2.4
        metro: 0.87.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
@@ -706,7 +744,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - bufferutil
        - supports-color
-@@ -10406,7 +10387,7 @@ snapshots:
+@@ -10406,7 +10385,7 @@ snapshots:
      transitivePeerDependencies:
        - supports-color
  
@@ -715,7 +753,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@react-native/js-polyfills': 0.88.1
        '@react-native/metro-babel-transformer': 0.88.1(@babel/core@7.29.7)
-@@ -10414,30 +10395,28 @@ snapshots:
+@@ -10414,30 +10393,28 @@ snapshots:
        metro-runtime: 0.87.1
      transitivePeerDependencies:
        - '@babel/core'
@@ -750,7 +788,7 @@ index 0018dfc..6104560 100644
      optionalDependencies:
        '@types/react': 19.3.0
  
-@@ -10542,14 +10521,14 @@ snapshots:
+@@ -10542,14 +10519,14 @@ snapshots:
      dependencies:
        '@sinonjs/commons': 3.0.1
  
@@ -769,7 +807,7 @@ index 0018dfc..6104560 100644
  
    '@solana-name-service/sns-sdk-kit@1.0.1(@solana/kit@8.4.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@6.0.6))':
      dependencies:
-@@ -11197,13 +11176,13 @@ snapshots:
+@@ -11197,13 +11174,13 @@ snapshots:
      optionalDependencies:
        vitest: 4.1.12(@types/node@26.6.3)(@vitest/coverage-v8@4.1.11)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@7.3.8(@types/node@26.6.3)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1))
  
@@ -785,7 +823,16 @@ index 0018dfc..6104560 100644
        react-test-renderer: 19.3.0(react@19.3.0)
        redent: 3.0.0
      optionalDependencies:
-@@ -11475,7 +11454,7 @@ snapshots:
+@@ -11335,7 +11312,7 @@ snapshots:
+     dependencies:
+       '@types/node': 24.19.1
+       '@types/tough-cookie': 4.0.5
+-      parse5: 7.3.0
++      parse5: 8.1.1
+ 
+   '@types/json-schema@7.0.15': {}
+ 
+@@ -11475,7 +11452,7 @@ snapshots:
        '@typescript-eslint/visitor-keys': 8.71.0
        debug: 4.4.3
        minimatch: 11.0.10
@@ -794,7 +841,7 @@ index 0018dfc..6104560 100644
        tinyglobby: 0.2.17
        ts-api-utils: 2.5.0(typescript@5.9.3)
        typescript: 5.9.3
-@@ -11709,6 +11688,8 @@ snapshots:
+@@ -11709,6 +11686,8 @@ snapshots:
  
    '@xmldom/xmldom@0.8.15': {}
  
@@ -803,7 +850,7 @@ index 0018dfc..6104560 100644
    '@zxcvbn-ts/core@4.2.0':
      dependencies:
        fastest-levenshtein: 1.0.16
-@@ -11936,7 +11917,7 @@ snapshots:
+@@ -11936,7 +11915,7 @@ snapshots:
        '@istanbuljs/load-nyc-config': 1.1.0
        '@istanbuljs/schema': 0.1.3
        istanbul-lib-instrument: 5.2.1
@@ -812,7 +859,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -11972,7 +11953,7 @@ snapshots:
+@@ -11972,7 +11951,7 @@ snapshots:
        '@babel/compat-data': 7.29.7
        '@babel/core': 7.29.7
        '@babel/helper-define-polyfill-provider': 0.6.8(@babel/core@7.29.7)
@@ -821,7 +868,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -12073,7 +12054,7 @@ snapshots:
+@@ -12073,7 +12052,7 @@ snapshots:
        react-refresh: 0.14.2
      optionalDependencies:
        '@babel/runtime': 7.29.7
@@ -830,7 +877,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - '@babel/core'
        - supports-color
-@@ -12125,7 +12106,7 @@ snapshots:
+@@ -12125,7 +12104,7 @@ snapshots:
        react-refresh: 0.17.0
      optionalDependencies:
        '@babel/runtime': 7.29.7
@@ -839,7 +886,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - '@babel/core'
        - supports-color
-@@ -12505,7 +12486,7 @@ snapshots:
+@@ -12505,7 +12484,7 @@ snapshots:
    css-select@5.2.2:
      dependencies:
        boolbase: 1.0.0
@@ -848,7 +895,7 @@ index 0018dfc..6104560 100644
        domhandler: 5.0.3
        domutils: 3.2.2
        nth-check: 2.1.1
-@@ -12513,7 +12494,7 @@ snapshots:
+@@ -12513,7 +12492,7 @@ snapshots:
    css-select@7.0.0:
      dependencies:
        boolbase: 2.0.0
@@ -857,7 +904,7 @@ index 0018dfc..6104560 100644
        domhandler: 6.0.1
        domutils: 4.0.2
        nth-check: 3.0.1
-@@ -12528,9 +12509,7 @@ snapshots:
+@@ -12528,9 +12507,7 @@ snapshots:
        mdn-data: 2.27.1
        source-map-js: 1.2.2
  
@@ -868,7 +915,22 @@ index 0018dfc..6104560 100644
  
    css.escape@1.5.1: {}
  
-@@ -12992,7 +12971,7 @@ snapshots:
+@@ -12789,12 +12766,12 @@ snapshots:
+ 
+   entities@4.5.0: {}
+ 
+-  entities@6.0.1: {}
+-
+   entities@7.0.1: {}
+ 
+   entities@8.0.0: {}
+ 
++  entities@9.0.0: {}
++
+   environment@1.1.0: {}
+ 
+   error-ex@1.3.4:
+@@ -12992,7 +12969,7 @@ snapshots:
        object.values: 1.2.1
        prop-types: 15.8.1
        resolve: 2.0.0-next.6
@@ -877,7 +939,7 @@ index 0018dfc..6104560 100644
        string.prototype.matchall: 4.0.12
        string.prototype.repeat: 1.0.0
  
-@@ -13120,118 +13099,118 @@ snapshots:
+@@ -13120,118 +13097,118 @@ snapshots:
        jest-mock: 30.5.2
        jest-util: 30.5.1
  
@@ -1040,7 +1102,7 @@ index 0018dfc..6104560 100644
        sf-symbols-typescript: 2.2.0
      optionalDependencies:
        react-native-web: 0.21.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-@@ -13240,40 +13219,40 @@ snapshots:
+@@ -13240,40 +13217,40 @@ snapshots:
  
    expo-keep-awake@58.0.4(expo@58.0.23)(react@19.3.0):
      dependencies:
@@ -1092,7 +1154,7 @@ index 0018dfc..6104560 100644
        expo-json-utils: 58.0.1
  
    expo-modules-autolinking@58.0.17(typescript@5.9.3):
-@@ -13303,19 +13282,19 @@ snapshots:
+@@ -13303,19 +13280,19 @@ snapshots:
        '@babel/parser': 7.29.9
        arg: 5.0.2
  
@@ -1118,7 +1180,7 @@ index 0018dfc..6104560 100644
  
    expo-modules-macros@0.29.0:
      optionalDependencies:
-@@ -13324,52 +13303,52 @@ snapshots:
+@@ -13324,52 +13301,52 @@ snapshots:
        '@expo/modules-macros-win32-arm64': 0.29.0
        '@expo/modules-macros-win32-x64': 0.29.0
  
@@ -1190,7 +1252,7 @@ index 0018dfc..6104560 100644
  
    expo-server@58.1.0: {}
  
-@@ -13377,26 +13356,26 @@ snapshots:
+@@ -13377,26 +13354,26 @@ snapshots:
      dependencies:
        '@expo/config-plugins': 58.0.13(typescript@5.9.3)
        '@expo/image-utils': 0.12.7(typescript@5.9.3)
@@ -1224,7 +1286,7 @@ index 0018dfc..6104560 100644
      optionalDependencies:
        react-native-web: 0.21.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
      transitivePeerDependencies:
-@@ -13404,9 +13383,9 @@ snapshots:
+@@ -13404,9 +13381,9 @@ snapshots:
  
    expo-updates-interface@58.0.1(expo@58.0.23):
      dependencies:
@@ -1236,7 +1298,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@expo/code-signing-certificates': 0.0.7
        '@expo/env': 2.6.0
-@@ -13416,7 +13395,7 @@ snapshots:
+@@ -13416,7 +13393,7 @@ snapshots:
        arg: 4.1.3
        chalk: 4.1.2
        debug: 4.4.3
@@ -1245,7 +1307,7 @@ index 0018dfc..6104560 100644
        expo-eas-client: 58.0.2
        expo-manifests: 58.0.1(expo@58.0.23)
        expo-structured-headers: 58.0.1
-@@ -13424,49 +13403,49 @@ snapshots:
+@@ -13424,49 +13401,49 @@ snapshots:
        ignore: 5.3.2
        nullthrows: 1.1.1
        react: 19.3.0
@@ -1312,7 +1374,7 @@ index 0018dfc..6104560 100644
        react-dom: 19.3.0(react@19.3.0)
        react-native-web: 0.21.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
      transitivePeerDependencies:
-@@ -13628,8 +13607,6 @@ snapshots:
+@@ -13628,8 +13605,6 @@ snapshots:
  
    fresh@0.5.2: {}
  
@@ -1321,7 +1383,7 @@ index 0018dfc..6104560 100644
    fsevents@2.3.3:
      optional: true
  
-@@ -13703,15 +13680,6 @@ snapshots:
+@@ -13703,15 +13678,6 @@ snapshots:
        minipass: 7.1.3
        path-scurry: 3.0.0
  
@@ -1337,7 +1399,7 @@ index 0018dfc..6104560 100644
    globals@14.0.0: {}
  
    globalthis@1.0.4:
-@@ -13883,11 +13851,6 @@ snapshots:
+@@ -13883,11 +13849,6 @@ snapshots:
  
    indent-string@4.0.0: {}
  
@@ -1349,7 +1411,7 @@ index 0018dfc..6104560 100644
    inherits@2.0.4: {}
  
    ini@1.3.8: {}
-@@ -14067,7 +14030,7 @@ snapshots:
+@@ -14067,7 +14028,7 @@ snapshots:
        '@babel/parser': 7.29.13
        '@istanbuljs/schema': 0.1.3
        istanbul-lib-coverage: 3.2.2
@@ -1358,7 +1420,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -14077,7 +14040,7 @@ snapshots:
+@@ -14077,7 +14038,7 @@ snapshots:
        '@babel/parser': 7.29.13
        '@istanbuljs/schema': 0.1.3
        istanbul-lib-coverage: 3.2.2
@@ -1367,7 +1429,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - supports-color
  
-@@ -14268,7 +14231,7 @@ snapshots:
+@@ -14268,7 +14229,7 @@ snapshots:
        jest-util: 30.5.1
        jest-validate: 30.5.1
  
@@ -1376,7 +1438,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@jest/create-cache-key-function': 30.5.1
        '@jest/globals': 30.5.2
-@@ -14283,12 +14246,12 @@ snapshots:
+@@ -14283,12 +14244,12 @@ snapshots:
        jest-watch-typeahead: 3.0.1(jest@30.5.2(@types/node@24.19.1)(babel-plugin-macros@3.1.0)(node-notifier@10.0.1))
        json5: 2.2.3
        lodash: 4.18.1
@@ -1391,7 +1453,7 @@ index 0018dfc..6104560 100644
      transitivePeerDependencies:
        - '@babel/core'
        - '@types/react'
-@@ -14484,7 +14447,7 @@ snapshots:
+@@ -14484,7 +14445,7 @@ snapshots:
        jest-message-util: 30.5.1
        jest-util: 30.5.1
        pretty-format: 30.5.1
@@ -1400,7 +1462,34 @@ index 0018dfc..6104560 100644
        synckit: 0.11.13
      transitivePeerDependencies:
        - supports-color
-@@ -14900,7 +14863,7 @@ snapshots:
+@@ -14642,7 +14603,7 @@ snapshots:
+       https-proxy-agent: 7.0.6
+       is-potential-custom-element-name: 1.0.1
+       nwsapi: 2.2.23
+-      parse5: 7.3.0
++      parse5: 8.1.1
+       rrweb-cssom: 0.8.0
+       saxes: 6.0.0
+       symbol-tree: 3.2.4
+@@ -14672,7 +14633,7 @@ snapshots:
+       html-encoding-sniffer: 7.0.0(@noble/hashes@1.8.0)
+       is-potential-custom-element-name: 1.0.1
+       lru-cache: 11.5.3
+-      parse5: 8.0.1
++      parse5: 8.1.1
+       saxes: 6.0.0
+       tough-cookie: 6.0.2
+       undici: 8.12.4
+@@ -14697,7 +14658,7 @@ snapshots:
+       html-encoding-sniffer: 7.0.0(@noble/hashes@2.4.0)
+       is-potential-custom-element-name: 1.0.1
+       lru-cache: 11.5.3
+-      parse5: 8.0.1
++      parse5: 8.1.1
+       saxes: 6.0.0
+       tough-cookie: 6.0.2
+       undici: 8.12.4
+@@ -14900,7 +14861,7 @@ snapshots:
  
    make-dir@4.0.0:
      dependencies:
@@ -1409,7 +1498,7 @@ index 0018dfc..6104560 100644
  
    makeerror@1.0.12:
      dependencies:
-@@ -15190,7 +15153,7 @@ snapshots:
+@@ -15190,7 +15151,7 @@ snapshots:
        array.prototype.flatmap: 1.3.3
        es-errors: 1.3.0
        object.entries: 1.1.9
@@ -1418,7 +1507,7 @@ index 0018dfc..6104560 100644
  
    node-fetch@2.7.0:
      dependencies:
-@@ -15207,7 +15170,7 @@ snapshots:
+@@ -15207,7 +15168,7 @@ snapshots:
      dependencies:
        growly: 1.3.0
        is-wsl: 2.2.0
@@ -1427,7 +1516,7 @@ index 0018dfc..6104560 100644
        shellwords: 0.1.1
        uuid: 11.1.1
        which: 2.0.2
-@@ -15239,7 +15202,7 @@ snapshots:
+@@ -15239,7 +15200,7 @@ snapshots:
      dependencies:
        hosted-git-info: 7.0.2
        proc-log: 4.2.0
@@ -1436,7 +1525,7 @@ index 0018dfc..6104560 100644
        validate-npm-package-name: 5.0.1
  
    npm-run-path@4.0.1:
-@@ -15318,10 +15281,6 @@ snapshots:
+@@ -15318,10 +15279,6 @@ snapshots:
  
    on-headers@1.1.0: {}
  
@@ -1447,7 +1536,21 @@ index 0018dfc..6104560 100644
    onetime@2.0.1:
      dependencies:
        mimic-fn: 1.2.0
-@@ -15471,8 +15430,6 @@ snapshots:
+@@ -15459,20 +15416,14 @@ snapshots:
+     dependencies:
+       pngjs: 3.4.0
+ 
+-  parse5@7.3.0:
++  parse5@8.1.1:
+     dependencies:
+-      entities: 6.0.1
+-
+-  parse5@8.0.1:
+-    dependencies:
+-      entities: 8.0.0
++      entities: 9.0.0
+ 
+   parseurl@1.3.3: {}
  
    path-exists@4.0.0: {}
  
@@ -1456,7 +1559,7 @@ index 0018dfc..6104560 100644
    path-key@3.1.1: {}
  
    path-parse@1.0.7: {}
-@@ -15488,11 +15445,11 @@ snapshots:
+@@ -15488,11 +15439,11 @@ snapshots:
  
    perfect-debounce@2.1.0: {}
  
@@ -1471,7 +1574,7 @@ index 0018dfc..6104560 100644
  
    picocolors@1.1.1: {}
  
-@@ -15526,10 +15483,9 @@ snapshots:
+@@ -15526,10 +15477,9 @@ snapshots:
      dependencies:
        playwright-core: 1.63.0
  
@@ -1484,7 +1587,7 @@ index 0018dfc..6104560 100644
        xmlbuilder: 15.1.1
  
    pluralize@8.0.0: {}
-@@ -15700,7 +15656,7 @@ snapshots:
+@@ -15700,7 +15650,7 @@ snapshots:
      dependencies:
        react: 19.3.0
  
@@ -1493,7 +1596,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@babel/runtime': 7.29.7
        html-parse-stringify: 3.0.1
-@@ -15709,10 +15665,10 @@ snapshots:
+@@ -15709,10 +15659,10 @@ snapshots:
        use-sync-external-store: 1.6.0(react@19.3.0)
      optionalDependencies:
        react-dom: 19.3.0(react@19.3.0)
@@ -1506,7 +1609,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@babel/runtime': 7.29.7
        html-parse-stringify: 3.0.1
-@@ -15721,7 +15677,7 @@ snapshots:
+@@ -15721,7 +15671,7 @@ snapshots:
        use-sync-external-store: 1.6.0(react@19.3.0)
      optionalDependencies:
        react-dom: 19.3.0(react@19.3.0)
@@ -1515,7 +1618,7 @@ index 0018dfc..6104560 100644
        typescript: 5.9.3
  
    react-is@16.13.1: {}
-@@ -15732,86 +15688,86 @@ snapshots:
+@@ -15732,86 +15682,86 @@ snapshots:
  
    react-is@19.3.0: {}
  
@@ -1634,7 +1737,7 @@ index 0018dfc..6104560 100644
  
    react-native-web@0.21.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
      dependencies:
-@@ -15829,7 +15785,7 @@ snapshots:
+@@ -15829,7 +15779,7 @@ snapshots:
        - encoding
      optional: true
  
@@ -1643,7 +1746,7 @@ index 0018dfc..6104560 100644
      dependencies:
        '@babel/core': 7.29.7
        '@babel/generator': 7.29.8
-@@ -15845,23 +15801,23 @@ snapshots:
+@@ -15845,23 +15795,23 @@ snapshots:
        '@babel/traverse': 7.29.8
        '@babel/types': 7.29.8
        '@jridgewell/remapping': 2.3.5
@@ -1673,7 +1776,7 @@ index 0018dfc..6104560 100644
        anser: 1.4.10
        ansi-regex: 5.0.1
        base64-js: 1.5.1
-@@ -15880,7 +15836,7 @@ snapshots:
+@@ -15880,7 +15830,7 @@ snapshots:
        react-refresh: 0.14.2
        regenerator-runtime: 0.13.11
        scheduler: 0.28.0
@@ -1682,7 +1785,7 @@ index 0018dfc..6104560 100644
        stacktrace-parser: 0.1.11
        tinyglobby: 0.2.17
        whatwg-fetch: 3.6.20
-@@ -15896,14 +15852,14 @@ snapshots:
+@@ -15896,14 +15846,14 @@ snapshots:
        - supports-color
        - utf-8-validate
  
@@ -1700,7 +1803,7 @@ index 0018dfc..6104560 100644
        anser: 1.4.10
        ansi-regex: 5.0.1
        base64-js: 1.5.1
-@@ -15922,7 +15878,7 @@ snapshots:
+@@ -15922,7 +15872,7 @@ snapshots:
        react-refresh: 0.14.2
        regenerator-runtime: 0.13.11
        scheduler: 0.28.0
@@ -1709,7 +1812,7 @@ index 0018dfc..6104560 100644
        stacktrace-parser: 0.1.11
        tinyglobby: 0.2.17
        whatwg-fetch: 3.6.20
-@@ -16168,9 +16124,9 @@ snapshots:
+@@ -16168,9 +16118,9 @@ snapshots:
  
    scule@1.3.0: {}
  
@@ -1721,7 +1824,7 @@ index 0018dfc..6104560 100644
  
    send@0.19.2:
      dependencies:
-@@ -16283,7 +16239,7 @@ snapshots:
+@@ -16283,7 +16233,7 @@ snapshots:
      dependencies:
        bplist-creator: 0.1.0
        bplist-parser: 0.3.1
@@ -1730,7 +1833,7 @@ index 0018dfc..6104560 100644
  
    simple-swizzle@0.2.4:
      dependencies:
-@@ -16525,12 +16481,6 @@ snapshots:
+@@ -16525,12 +16475,6 @@ snapshots:
        commander: 2.20.3
        source-map-support: 0.5.21
  
@@ -1743,7 +1846,7 @@ index 0018dfc..6104560 100644
    test-exclude@7.0.2:
      dependencies:
        '@istanbuljs/schema': 0.1.3
-@@ -17077,8 +17027,6 @@ snapshots:
+@@ -17077,8 +17021,6 @@ snapshots:
        string-width: 4.2.3
        strip-ansi: 6.0.1
  

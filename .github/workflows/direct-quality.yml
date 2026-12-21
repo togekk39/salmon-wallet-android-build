@@ -34,4 +34,14 @@ jobs:
           assert.deepEqual(simple.parse(simple.stringify(data)), data);
           console.log('PASS Xcode simple-plist XML round trip');
           JS
+      - name: Verify the patched HTML parser and entity round trip
+        working-directory: work/upstream
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { parseFragment, serialize } from 'parse5';
+          const html = '<p>Salmon &amp; 錢包</p>';
+          assert.equal(serialize(parseFragment(html)), html);
+          console.log('PASS parse5 HTML and entity round trip');
+          JS
       - run: scripts/check-upstream.sh work/upstream
