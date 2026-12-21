@@ -12,6 +12,7 @@ import { jupiterQuotes } from '../../work/upstream/packages/shared/src/powerups/
 import { SOL_CONSTANTS } from '../../work/upstream/packages/shared/src/utils/balance';
 const dir = process.argv[2];
 const hosts = new Set<string>();
+let legs: number | null = null;
 await endpoints.init(
   {
     read: async (key) =>
@@ -34,7 +35,16 @@ await endpoints.init(
       );
     }
     hosts.add(host);
-    return fetch(input, init);
+    const response = await fetch(input, init);
+    if (
+      host === 'api.jup.ag' &&
+      new URL(String(input)).pathname === '/swap/v2/build' &&
+      response.ok
+    ) {
+      const data = await response.clone().json();
+      legs = Array.isArray(data.routePlan) ? data.routePlan.length : null;
+    }
+    return response;
   },
 );
 assert.equal(await getMarketChart('solana'), null);
@@ -85,7 +95,8 @@ console.log('PASS no calls for off, custom-only or unlisted assets');
 
 // Only public reads and unsigned assembly with a fresh, unfunded public key.
 // Never ask for a signature or sendTransaction on a public ledger.
-const { generateKeyPairSigner } = await import('@solana/kit');
+const { generateKeyPairSigner, getCompiledTransactionMessageDecoder, getTransactionDecoder } =
+  await import('@solana/kit');
 const { buildSwap } = await import('../../work/upstream/packages/shared/src/powerups/swap/api');
 const params = {
   inputMint: SOL_CONSTANTS.ADDRESS,
@@ -101,6 +112,11 @@ assert.equal(hosts.size, 0);
 console.log('PASS optional swap denied under custom-only, wrong network or excessive slippage');
 const { setTimeout: sleep } = await import('node:timers/promises');
 const jup = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
+const nameOf = (mint: string) =>
+  mint === jup ? 'JUP' : mint === params.inputMint ? 'SOL' : 'USDC';
+let accepted = 0;
+let extended = 0;
+let multiple = 0;
 for (const candidate of [
   params,
   { ...params, outputMint: jup },
@@ -111,34 +127,68 @@ for (const candidate of [
     outputMint: params.inputMint,
     uiAmount: '1',
   },
+  { ...params, inputMint: jup, outputMint: params.inputMint, uiAmount: '10' },
+  { ...params, inputMint: params.outputMint, outputMint: jup, uiAmount: '2' },
+  { ...params, inputMint: jup, uiAmount: '100' },
+  { ...params, outputMint: jup, uiAmount: '0.2' },
 ]) {
+  const label = nameOf(candidate.inputMint) + ' to ' + nameOf(candidate.outputMint);
+  legs = null;
   await sleep(3100);
+  let proposal;
   try {
-    const proposal = await buildSwap('solana-mainnet', candidate);
-    assert.equal(proposal.input.mint, candidate.inputMint);
-    assert.equal(proposal.output.mint, candidate.outputMint);
-    assert.equal(proposal.slippageBps, 50);
-    assert.equal(proposal.salmonFee, null);
-    console.log(
-      'PASS verified single Whirlpool, live quote and pool, exact locally assembled unsigned transaction',
-      candidate.inputMint === jup
-        ? 'JUP to USDC'
-        : candidate.outputMint === jup
-          ? 'SOL to JUP'
-          : candidate.inputMint === params.inputMint
-            ? 'SOL to USDC'
-            : 'USDC to SOL',
-      Buffer.from(proposal.transaction, 'base64').length,
-      'bytes',
-    );
+    proposal = await buildSwap('solana-mainnet', candidate);
   } catch (e) {
     if (e.name === 'AssertionError') throw e;
-    const label = e.stack
-      ?.split('\n')
-      .slice(1, 4)
-      .map((line) => line.match(/read.mjs:(\d+)/)?.[1])
-      .filter(Boolean)
-      .join('/');
-    console.log('UNAVAILABLE or refused Whirlpool proposal', e.name, label);
+    if (legs !== null && legs > 1 && e.message === 'Unverified swap route') {
+      multiple++;
+      console.log('PASS rejected live multi-leg route', label, legs);
+    } else {
+      console.log('UNAVAILABLE or rejected live proposal', label, e.category ?? e.name);
+    }
+    continue;
   }
+  assert.equal(legs, 1);
+  const tx = getTransactionDecoder().decode(Buffer.from(proposal.transaction, 'base64'));
+  assert.deepEqual(Object.keys(tx.signatures), [params.publicKey]);
+  assert.equal(tx.signatures[params.publicKey], null);
+  const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+  assert.equal(msg.staticAccounts[0], params.publicKey);
+  assert.equal(msg.addressTableLookups?.length ?? 0, 0);
+  const routes = msg.instructions.filter(
+    (ix) =>
+      msg.staticAccounts[ix.programAddressIndex] === 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+  );
+  assert.equal(routes.length, 1);
+  const data = Buffer.from(routes[0].data!);
+  assert.equal(data.readBigUInt64LE(8), BigInt(proposal.input.amount));
+  assert.equal(data.readBigUInt64LE(16), BigInt(proposal.output.amount));
+  assert.equal(data.readUInt16LE(24), 50);
+  assert.equal(data.readUInt32LE(26), 0);
+  assert.equal(data.readUInt32LE(30), 1);
+  assert.equal(
+    BigInt(proposal.output.minAmount),
+    (BigInt(proposal.output.amount) * 9950n + 9999n) / 10000n,
+  );
+  accepted++;
+  if (candidate.inputMint === jup || candidate.outputMint === jup) extended++;
+  assert.equal(proposal.input.mint, candidate.inputMint);
+  assert.equal(proposal.output.mint, candidate.outputMint);
+  assert.equal(proposal.slippageBps, 50);
+  assert.equal(proposal.salmonFee, null);
+  console.log(
+    'PASS verified single Whirlpool, live pool and independent unsigned wire checks',
+    label,
+    Buffer.from(proposal.transaction, 'base64').length,
+    'bytes',
+  );
 }
+console.log(
+  'Whirlpool verified',
+  accepted,
+  'including JUP',
+  extended,
+  'multi-leg refused',
+  multiple,
+);
+assert(accepted > 0, 'No verifiable live direct route');

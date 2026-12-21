@@ -2,7 +2,7 @@ name: Direct provider reachability
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [scripts/check-metadata-program.py, scripts/check-skr.py, scripts/check-jupiter-shape.py, scripts/check-public-mints.py, scripts/check-direct-public.py, .github/workflows/direct-check.yml]
+    paths: [patches/mwa/06-reviewed-lock.patch, patches/mwa/07-direct-recovery.patch, scripts/check-metadata-program.py, scripts/check-skr.py, scripts/check-jupiter-shape.py, scripts/check-public-mints.py, scripts/check-direct-public.py, .github/workflows/direct-check.yml]
   workflow_dispatch:
 permissions:
   contents: read

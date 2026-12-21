@@ -6,6 +6,8 @@ import { readFile, writeFile, rm } from 'node:fs/promises';
 import { address, getAddressDecoder } from '@solana/kit';
 import { endpoints } from '../../work/upstream/packages/shared/src/direct/endpoints';
 import { directSolana } from '../../work/upstream/packages/shared/src/direct/rpc';
+import { snapshots } from '../../work/upstream/packages/shared/src/direct/snapshots';
+import { recordStake } from '../../work/upstream/packages/shared/src/direct/skr-history';
 import { getSkrStake } from '../../work/upstream/packages/shared/src/api/services/staking';
 
 async function main() {
@@ -70,7 +72,7 @@ async function main() {
     const user = getAddressDecoder().decode(stake, 41);
     const result = await getSkrStake(user);
     const position = result.positions.find((p) => p.address === keys[index]);
-    if (!position) continue;
+    if (!position || BigInt(position.staked) === 0n) continue;
     assert.equal(result.mint, 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3');
     assert.equal(result.decimals, 6);
     assert.equal(position.guardian.pool, getAddressDecoder().decode(stake, 73));
@@ -91,6 +93,51 @@ async function main() {
       assert(records.length === 1 && records[0].at === result.historySince);
       assert(position.history.length === 0);
       console.log('PASS SKR real clock snapshot saved, no unobserved yield');
+      const next = await getSkrStake(user);
+      const saved = JSON.parse(await readFile(dir + '/' + stored[0], 'utf8'));
+      assert(next.historyAvailable && next.apy === null);
+      assert(saved.length === 2 && saved[1].slot > saved[0].slot && saved[1].at > saved[0].at);
+      const epoch = snapshots.generation();
+      await snapshots.clear();
+      await assert.rejects(readFile(dir + '/' + stored[0]), { code: 'ENOENT' });
+      await assert.rejects(recordStake(position, saved[0], epoch));
+      console.log('PASS two SKR bank snapshots, removal and stale-write protection');
+
+      // Arithmetic unit cases in a separate, cleared test store. These are
+      // input vectors, not historical prices or evidence of investment returns.
+      const day = 86400000;
+      const rate = (days: number, shares = 1000000000n, active = true) =>
+        recordStake(
+          position,
+          {
+            at: saved[1].at + days * day,
+            slot: saved[1].slot + days * 216000,
+            price: String(1000000000n + BigInt(days) * 100000n),
+            basis: '1000000000',
+            shares: String(shares),
+            active,
+          },
+          snapshots.generation(),
+        );
+      assert.equal((await rate(0)).apy, null);
+      assert.equal((await rate(6)).apy, null);
+      const week = await rate(7);
+      assert(week.apy !== null && Math.abs(week.apy - (1.0007 ** (365 / 7) - 1)) < 1e-12);
+      assert.equal(
+        week.history.reduce((a, e) => a + BigInt(e.earned), 0n),
+        700000n,
+      );
+      await assert.rejects(rate(6));
+      const deposit = await rate(8, 2000000000n);
+      assert.equal(deposit.apy, null);
+      assert.deepEqual(deposit.history, []);
+      const inactive = await rate(16, 2000000000n, false);
+      assert.equal(inactive.apy, null);
+      assert.deepEqual(inactive.history, []);
+      await snapshots.clear();
+      console.log(
+        'PASS SKR arithmetic unit vectors only, seven-day boundary, deposits and guardian changes',
+      );
     }
     assert(calls.has('getProgramAccounts') && calls.has('getTokenAccountsByOwner'));
     found = true;
