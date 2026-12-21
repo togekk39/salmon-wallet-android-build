@@ -4,15 +4,17 @@
 
 ## 安裝與更新
 
-- 向維護者取得已簽署的 `Salmon-MWA-1.5.0-c2.apk` 及核對資料。c2 表示 versionCode 2。新安裝直接用最高版號。c1 僅供從空白裝置驗證 c1 → c2。不要把舊版蓋回新版，也不要安裝 Actions 的未簽署輸入或一次性測試副本。
+**版號 1、2 已停用。** 在 [Android 36 測試](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50738391832/job/156567726282) 中，版號 1 能離線啟動、連網建立錢包並回到離線首頁，開啟 MWA 時發生 Java VerifyError，未再測第二版。新版從同一上游 SHA 重建，使用[測試通道的 R8 規則](../patches/mwa/03-r8.patch)保留 MWA 類別並停用最佳化重寫。保留 release 編譯、縮減和其餘類別混淆。沒有修改錢包邏輯、密碼學、網路安全或交易確認。
+
+- 向維護者取得已簽署的 `Salmon-MWA-1.5.0-c4.apk` 及核對資料。c4 表示 versionCode 4。新安裝直接用最高版號。c3 僅供從空白裝置驗證 c3 → c4。不要把舊版蓋回新版，也不要安裝 Actions 的未簽署輸入或一次性測試副本。
 - 核對[本次紀錄](../tests/mwa-proof/inputs.json)的 `signed` 欄及[固定憑證](../config/mwa-signer.json)。檢查 v2、v3 均通過，只有一位簽署者，包名 `io.github.togekk39.salmonwallet.mwatest`，名稱 `Salmon Wallet (Unofficial MWA Test)`。
 - 公開憑證 SHA-256 為 `72f93ce5b571730973014563db7023a821dd42132066a6d5a5e66788b97f7ddb`。APK 檔案的 SHA-256 每版會變。
 - 只在測試裝置暫時允許下載用的瀏覽器或檔案管理員安裝 APK，完成後關閉該項允許。已有這個測試通道時，確認畫面是「更新」，保留本機資料。若顯示簽章衝突或要求移除舊版，請停止並核對包名、來源及憑證。**不要先解除安裝或清除資料。** 原廠、Play 與社群正式版的安裝身分各自獨立。
 
 ```bash
-sha256sum Salmon-MWA-1.5.0-c2.apk
-apksigner verify --verbose --print-certs Salmon-MWA-1.5.0-c2.apk
-aapt dump badging Salmon-MWA-1.5.0-c2.apk
+sha256sum Salmon-MWA-1.5.0-c4.apk
+apksigner verify --verbose --print-certs Salmon-MWA-1.5.0-c4.apk
+aapt dump badging Salmon-MWA-1.5.0-c4.apk
 ```
 
 ## Samsung A55 與目標 App 手測
@@ -28,7 +30,7 @@ aapt dump badging Salmon-MWA-1.5.0-c2.apk
 
 1. 將加密 PKCS12 檔 `Salmon-MWA-Update.p12`、公開 DER 和同目錄最新版 `signed-versions.json` 備份到兩份分開保管的加密離線媒體。alias 固定為 `mwatest`。憑證到期日為 2059-10-29。密碼另存於密碼管理器。確認可以復原後清理臨時交付副本，避免與金鑰長期共存。遺失金鑰或密碼會失去既有安裝的更新能力。持有兩者就能以此身分簽發更新。
 2. 在隔離電腦從備份讀取公開憑證，核對指紋及最新紀錄。每次使用同一份主紀錄，避免同時在兩台電腦簽署。不可從舊備份重用已簽版號。
-3. 變更 [mwa-test.json](../config/mwa-test.json) 前先審核上游完整 SHA、依賴、權限和補丁。保留 applicationId、名稱及 signing key，versionName 依上游設定。將 versionCode 設為上次已簽版號加一，upgradeVersionCode 再加一。例如 c2 後依序是 3 和 4。兩個版本都要重新驗證。若新版本更動儲存或帳戶格式，還要用上一個已交付的 APK 實測跨版本移轉。
+3. 變更 [mwa-test.json](../config/mwa-test.json) 前先審核上游完整 SHA、依賴、權限和補丁。保留 applicationId、名稱及 signing key，versionName 依上游設定。將 versionCode 設為上次已簽版號加一，upgradeVersionCode 再加一。例如 c4 後依序是 5 和 6。兩個版本都要重新驗證。若新版本更動儲存或帳戶格式，還要用上一個已交付的 APK 實測跨版本移轉。
 4. [MWA 建置](../.github/workflows/mwa-test.yml) 在目前 PR 分支推送設定變更時執行。合併後從 main 手動執行。核對受信任建置的 run ID、提交 SHA、來源、動作和檢查紀錄。取得該次 `unsigned-mwa-test-…` 裡的 `unsigned.apk` 及 `upgrade-test-mwa-test-…` 裡的 `upgrade.apk`，保留期分別為 14 天及 1 天。分段副本只保留 2 天。依編譯紀錄獨立核對兩個 APK 雜湊。不可直接簽署來自陌生 PR 的產物。
 5. 僅在無上游程式的乾淨離線簽署目錄執行 [簽署程式](../scripts/sign-mwa-update.py)。使用 Python 3.11 以上、JDK 21、Android Build Tools 37.0.0 及 cmdline-tools/latest。金鑰與密碼檔須位於目錄外，限制為本人可讀。此例中的變數為檔案路徑及已核對的公開 SHA-256，切勿將密碼作為指令參數。
 
@@ -36,9 +38,9 @@ aapt dump badging Salmon-MWA-1.5.0-c2.apk
 umask 077
 keytool -exportcert -alias mwatest -keystore "$KEYSTORE" -storepass:file "$PASSWORD_FILE" | sha256sum
 python3 -I scripts/sign-mwa-update.py --keystore "$KEYSTORE" --password-file "$PASSWORD_FILE" \
-  --input unsigned.apk --sha256 "$FIRST_SHA256" --code 3 --output c3.apk
+  --input unsigned.apk --sha256 "$FIRST_SHA256" --code 5 --output c5.apk
 python3 -I scripts/sign-mwa-update.py --keystore "$KEYSTORE" --password-file "$PASSWORD_FILE" \
-  --input upgrade.apk --sha256 "$SECOND_SHA256" --code 4 --output c4.apk
+  --input upgrade.apk --sha256 "$SECOND_SHA256" --code 6 --output c6.apk
 ```
 
 每次簽署後立即備份最新的 `signed-versions.json`，更新 [mwa-signer.json](../config/mwa-signer.json) 的 `lastSignedCode`。程式檢查最新紀錄、指紋、連續版號、包名、Manifest、ABI、OTA、端點和簽章，並保留測試警告。簽署完畢後，僅將公開 APK 送往驗收環境。不可把金鑰、復原密碼或備份傳入 Git、Actions、發布附件或 dApp。此程序不會啟用社群正式版通道。錢包沒有內建自動更新器。
@@ -52,6 +54,6 @@ python3 -I scripts/sign-mwa-update.py --keystore "$KEYSTORE" --password-file "$P
 - 要記錄下一組輸入，在隔離驗收目錄保存舊紀錄後，準備空白的 `tests/mwa-proof` 路徑（目錄尚未建立）、對應的兩個未簽署輸入及工作流程指定、經雜湊核對的 apksigcopier wheel。執行下列指令，核對新紀錄並審查差異後再提交。若重現的檔案有任何位元差異，測試會停止。
 
 ```bash
-python3 -I tests/recheck-mwa.py --record c3.apk c4.apk --first unsigned.apk --second upgrade.apk \
+python3 -I tests/recheck-mwa.py --record c5.apk c6.apk --first unsigned.apk --second upgrade.apk \
   --recipe "$RECIPE_SHA" --run "$BUILD_RUN_ID" --ids "$FIRST_ARTIFACT_ID" "$SECOND_ARTIFACT_ID"
 ```
