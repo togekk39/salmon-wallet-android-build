@@ -1,4 +1,4 @@
-// GitHub-hosted disposable AVD only. One Devnet airdrop, no external keys.
+// GitHub-hosted disposable AVD only. One test airdrop, no external keys.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -26,8 +26,18 @@ import {
   getMintToInstruction,
   getSetAuthorityInstruction,
 } from '@solana-program/token-2022';
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
-const genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+const local = process.env.DIRECT_LOCAL === 'true';
+const rpc = createSolanaRpc(local ? 'http://127.0.0.1:18899' : 'https://api.devnet.solana.com');
+const devnet = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+const genesis = local ? address(process.env.LEDGER_GENESIS) : devnet;
+if (local)
+  assert(
+    ![
+      devnet,
+      '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+      '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
+    ].includes(genesis),
+  );
 async function execute() {
   assert(
     process.env.DIRECT_PAYMENT === 'true' &&
@@ -49,7 +59,7 @@ async function execute() {
       }
       await wait(750);
     }
-    throw Error('Devnet confirmation timed out');
+    throw Error('Test confirmation timed out');
   };
   assert.equal(await rpc.getGenesisHash().send(), genesis);
   if (process.argv[2] === 'verify') {
@@ -85,7 +95,7 @@ async function execute() {
     assert.equal(success.length, 1);
     await confirm(success[0]);
     console.log(
-      'PASS Devnet payer, recipient, 0.001 SOL, exact total debited including fees and one confirmed transaction',
+      'PASS checked test payer, recipient, 0.001 SOL, exact total debited including fees and one confirmed transaction',
     );
     return;
   }
@@ -99,7 +109,12 @@ async function execute() {
     await confirm(gift);
   } catch (error) {
     const code = Number(error?.context?.statusCode ?? error?.context?.__code);
-    console.error('Devnet faucet or confirmation unavailable', Number.isFinite(code) ? code : '');
+    console.error(
+      local
+        ? 'Local faucet or confirmation unavailable'
+        : 'Devnet faucet or confirmation unavailable',
+      Number.isFinite(code) ? code : '',
+    );
     process.exit(2);
   }
   const mint = await generateKeyPairSigner();
@@ -171,6 +186,11 @@ async function execute() {
   console.log(JSON.stringify({ returnAddress: payer.address, mint: mint.address }));
 }
 execute().catch((e) => {
-  console.error('Devnet validation failed', e.name);
+  console.error(
+    'Test validation failed',
+    e.name,
+    e.context?.__code ?? '',
+    String(e.stack).match(/fund\.mjs:[0-9]+/)?.[0] ?? '',
+  );
   process.exitCode = 1;
 });

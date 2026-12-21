@@ -25,7 +25,12 @@ for _ in {1..60}; do
   if [[ $(curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:18899/health 2>/dev/null) == ok ]]; then
     # Wait for a finalized blockhash before timing a real payment.
     sleep 18
-    bash "$root/tests/direct/run-local.sh"
+    if [[ ${DIRECT_LOCAL:-} == true ]]; then
+      cd "$root"
+      bash tests/ledger/run.sh
+    else
+      bash "$root/tests/direct/run-local.sh"
+    fi
     exit 0
   fi
   sleep 1
