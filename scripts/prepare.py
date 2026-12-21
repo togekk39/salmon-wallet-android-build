@@ -68,6 +68,8 @@ def prepare(sha, version, code):
             if code >= 7:
                 subprocess.run(["git", "apply", "--whitespace=error",
                                 ROOT / "patches/mwa/05-direct-rpc.patch"], check=True)
+                subprocess.run(["git", "apply", "--whitespace=error",
+                                ROOT / "patches/mwa/07-direct-recovery.patch"], check=True)
                 public = {k: v for k, v in public.items() if k not in {
                     "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
         else:

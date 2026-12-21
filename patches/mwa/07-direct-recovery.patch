@@ -31,6 +31,18 @@ index 8a164b8..fb63ca7 100644
                    : 'direct.simulation'
                )}
                style={styles.notice}
+diff --git a/apps/mobile/src/components/NftsTab/NftsTab.tsx b/apps/mobile/src/components/NftsTab/NftsTab.tsx
+index 0a1738b..82ccaa6 100644
+--- a/apps/mobile/src/components/NftsTab/NftsTab.tsx
++++ b/apps/mobile/src/components/NftsTab/NftsTab.tsx
+@@ -182,6 +182,7 @@ export function NftsTab({
+         }
+         ListHeaderComponent={
+           <>
++            <Text style={styles.loadingText}>{t('direct.collectibles')}</Text>
+             <NftsTabHeader
+               loadError={loadError}
+               partialLoad={partial}
 diff --git a/apps/mobile/src/components/PrivateImage.tsx b/apps/mobile/src/components/PrivateImage.tsx
 index 1d0da62..36affa6 100644
 --- a/apps/mobile/src/components/PrivateImage.tsx
@@ -2054,7 +2066,7 @@ index 0000000..d5248ed
 +  },
 +};
 diff --git a/packages/shared/src/direct/solana.ts b/packages/shared/src/direct/solana.ts
-index 9267168..9731e0b 100644
+index 9267168..6883159 100644
 --- a/packages/shared/src/direct/solana.ts
 +++ b/packages/shared/src/direct/solana.ts
 @@ -15,8 +15,18 @@ import { TransportFailure } from './endpoints';
@@ -2095,7 +2107,28 @@ index 9267168..9731e0b 100644
            mint,
            raw: BigInt(tokenAmount.amount),
            decimals,
-@@ -81,9 +93,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+@@ -62,6 +74,20 @@ async function positions(id: SolanaNetworkId, owner: string) {
+   check(new Set(all.map((p) => p.account)).size === all.length);
+   return all;
+ }
++// Preserve scaled UI decimals when a mint is split across accounts. Adding
++// Numbers here can introduce exponent notation or apparent extra units.
++function addDisplay(a: string, b: string): string {
++  const parts = [a, b].map((x) => {
++    check(x.length <= 320 && /^\d+(\.\d+)?$/.test(x));
++    const [whole, fraction = ''] = x.split('.');
++    return { whole, fraction };
++  });
++  const digits = Math.max(...parts.map((x) => x.fraction.length));
++  const total = parts.reduce((n, x) => n + BigInt(x.whole + x.fraction.padEnd(digits, '0')), 0n);
++  if (!digits) return String(total);
++  const str = String(total).padStart(digits + 1, '0');
++  return str.slice(0, -digits) + '.' + str.slice(-digits);
++}
+ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (id, owner) => {
+   const rpc = directSolana(id).rpc;
+   const [native, tokens] = await Promise.all([
+@@ -81,9 +107,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
    ];
    const holdings = new Map<string, Position>();
    for (const p of tokens) {
@@ -2107,7 +2140,17 @@ index 9267168..9731e0b 100644
      const held = holdings.get(p.mint);
      if (!held) {
        holdings.set(p.mint, { ...p });
-@@ -109,6 +120,7 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+@@ -91,7 +116,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+     }
+     check(held.decimals === p.decimals);
+     held.raw += p.raw;
+-    held.ui = String(Number(held.ui ?? 0) + Number(p.ui ?? 0));
++    check(held.ui !== undefined && p.ui !== undefined);
++    held.ui = addDisplay(held.ui, p.ui);
+   }
+   for (const { mint, raw, decimals, ui } of holdings.values()) {
+     // Amount is a display field in the upstream API. Transaction construction uses
+@@ -109,6 +135,7 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
  };
  
  type TokenDelta = {
@@ -2115,7 +2158,7 @@ index 9267168..9731e0b 100644
    owner?: string;
    mint: string;
    uiTokenAmount: { decimals: number | bigint; amount: string };
-@@ -190,7 +202,7 @@ function describe(
+@@ -190,7 +217,7 @@ function describe(
    if (outputs.length && !inputs.length) row.type = 'send';
    return row;
  }
@@ -2124,7 +2167,7 @@ index 9267168..9731e0b 100644
    const result: B[] = [];
    for (let i = 0; i < values.length; i += 3)
      result.push(...(await Promise.all(values.slice(i, i + 3).map(fn))));
-@@ -206,8 +218,11 @@ export async function solanaHistory(
+@@ -206,8 +233,14 @@ export async function solanaHistory(
    const limit = Math.min(25, Math.max(1, paging.limit ?? paging.pageSize ?? 10));
    const page = paging.pageToken ?? paging.before;
    const cursors: Record<string, string | null> = page?.startsWith('{') ? JSON.parse(page) : {};
@@ -2132,13 +2175,16 @@ index 9267168..9731e0b 100644
 -  const streams = await batches(keys, async (key) => {
 +  check(cursors && typeof cursors === 'object' && !Array.isArray(cursors));
 +  for (const [key, value] of Object.entries(cursors)) {
-+    check(isAddress(key) && (value === null || (typeof value === 'string' && !!signature(value))));
++    check(
++      isAddress(key) &&
++        (value === null || value === '' || (typeof value === 'string' && !!signature(value)))
++    );
 +  }
 +  const load = async (key: string) => {
      const cursor = cursors[key];
      if (cursor === null) return [];
      const before = cursor ?? (key === owner && page && !page.startsWith('{') ? page : undefined);
-@@ -218,7 +233,43 @@ export async function solanaHistory(
+@@ -218,7 +251,46 @@ export async function solanaHistory(
          commitment: 'confirmed',
        })
        .send();
@@ -2175,6 +2221,9 @@ index 9267168..9731e0b 100644
 +      const key = tx.transaction.message.accountKeys[safe(delta.accountIndex)]?.pubkey;
 +      check(typeof key === 'string' && isAddress(key));
 +      accounts.add(key);
++      // Remember a newly discovered closed account even when none of its
++      // signatures fit in this page of the merged stream.
++      if (!(key in cursors) && key !== owner) cursors[key] = '';
 +    }
 +  }
 +  accounts.delete(owner);
@@ -2183,7 +2232,7 @@ index 9267168..9731e0b 100644
    const rows = Array.from(new Map(streams.flat().map((row) => [row.signature, row])).values());
    rows.sort((a, b) => Number(b.slot - a.slot));
    const selected = rows.slice(0, limit);
-@@ -233,13 +284,7 @@ export async function solanaHistory(
+@@ -233,13 +305,7 @@ export async function solanaHistory(
      if (count === list.length && count < limit) cursors[keys[i]] = null;
    });
    const transactions = await batches(selected, async (row) => {
@@ -2598,7 +2647,7 @@ index d932fe7..36259e2 100644
      [
        accountId,
 diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
-index d9c2d52..a490649 100644
+index d9c2d52..8c0d0c7 100644
 --- a/packages/shared/src/hooks/useBalance.ts
 +++ b/packages/shared/src/hooks/useBalance.ts
 @@ -1,3 +1,4 @@
@@ -2626,6 +2675,33 @@ index d9c2d52..a490649 100644
        // Native SOL is the coin page `solana`, never the wrapped mint's
        // `wrapped-solana` a token-list entry may carry.
        coingeckoId: !item.mint ? 'solana' : item.coingeckoId || undefined,
+@@ -163,7 +164,7 @@ async function fetchSolanaBalance(
+   } catch (error) {
+     // Rethrow so react-query records the failure and `error`/`hasErrors`
+     // surface in the UI instead of rendering an empty wallet.
+-    console.warn('[useBalance] Failed to fetch Solana balance:', error);
++    console.warn('[useBalance] Failed to fetch Solana balance');
+     throw error;
+   }
+ }
+@@ -207,7 +208,7 @@ async function fetchBitcoinBalance(bitcoinAccount: BitcoinAccount): Promise<Wall
+       last24HoursChangePercent,
+     };
+   } catch (error) {
+-    console.warn('[useBalance] Failed to fetch Bitcoin balance:', error);
++    console.warn('[useBalance] Failed to fetch Bitcoin balance');
+     throw error;
+   }
+ }
+@@ -252,7 +253,7 @@ async function fetchEthereumBalance(ethereumAccount: EthereumAccount): Promise<W
+       last24HoursChangePercent,
+     };
+   } catch (error) {
+-    console.warn('[useBalance] Failed to fetch Ethereum balance:', error);
++    console.warn('[useBalance] Failed to fetch Ethereum balance');
+     throw error;
+   }
+ }
 @@ -320,9 +321,26 @@ export function useBalance({
    const accountId = account?.getReceiveAddress() ?? '';
    const enabled = !skip && !!account && !!networkId && !!accountId;
@@ -2822,7 +2898,7 @@ index d377629..4657198 100644
        if (!held) return { ok: false, reason: 'tokenNotHeld' };
  
 diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
-index 93715b1..3a97a6a 100644
+index 93715b1..25fa7dc 100644
 --- a/packages/shared/src/hooks/useSendTransaction.ts
 +++ b/packages/shared/src/hooks/useSendTransaction.ts
 @@ -198,8 +198,11 @@ export function useSendTransaction({
@@ -2839,7 +2915,15 @@ index 93715b1..3a97a6a 100644
              : 'direct.simulation'
          );
          setFeeEstimateFailed(true);
-@@ -313,7 +316,7 @@ export function useSendTransaction({
+@@ -306,14 +309,14 @@ export function useSendTransaction({
+           kinds: ['balance', 'transactions'],
+         })
+           .catch((err) => {
+-            console.warn('[useSendTransaction] settleUntilChanged failed:', err);
++            console.warn('[useSendTransaction] settleUntilChanged failed');
+           })
+           .finally(() => {
+             setSettling(false);
            });
          return result;
        } catch (err) {
@@ -2860,19 +2944,20 @@ index a6d2c86..be45b88 100644
 +export { snapshots as balanceSnapshots } from './direct/snapshots';
 +export { remoteImage } from './direct/images';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 27f9669..8cb52c5 100644
+index 27f9669..3b662a8 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,9 @@
  {
    "direct": {
 +    "swaps": "Jupiter swaps. Share your public address, SOL/USDC pair and amount with Jupiter when you request a review.",
++    "collectibles": "Direct RPC shows uncompressed assets with readable on-chain metadata. Compressed items and off-chain images may be missing. Only verified classic master editions can be sent or burned here.",
 +    "sourceLimit": "A single payment can use up to six token accounts. Try a smaller amount.",
 +    "sourceBalance": "The available token accounts do not cover this amount.",
      "networkName": "Network",
      "mint": "Mint address",
      "units": "Amount in base units",
-@@ -45,6 +48,13 @@
+@@ -45,6 +49,13 @@
      "timeout": "Timed out",
      "rejected": "Rejected",
      "snapshot": "Cached balance · {{time}}",
@@ -2887,19 +2972,20 @@ index 27f9669..8cb52c5 100644
      "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
      "retry": "Retry verification"
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 9214237..476d60c 100644
+index 9214237..618d996 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,9 @@
  {
    "direct": {
 +    "swaps": "Intercambios de Jupiter. Al revisar, se envían a Jupiter tu dirección pública, el par SOL/USDC y el importe.",
++    "collectibles": "RPC directo muestra activos sin comprimir con metadatos en cadena. Pueden faltar artículos comprimidos e imágenes externas. Solo se pueden enviar o quemar ediciones clásicas verificadas.",
 +    "sourceLimit": "Un pago puede usar hasta seis cuentas de tokens. Prueba con una cantidad menor.",
 +    "sourceBalance": "El saldo disponible en las cuentas de tokens no cubre esta cantidad.",
      "networkName": "Red",
      "mint": "Dirección del token",
      "units": "Cantidad en unidades mínimas",
-@@ -45,6 +48,13 @@
+@@ -45,6 +49,13 @@
      "timeout": "Tiempo agotado",
      "rejected": "Rechazado",
      "snapshot": "Saldo guardado · {{time}}",
