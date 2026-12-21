@@ -41,7 +41,9 @@ def configure():
     adb("root")
     adb("wait-for-device")
     check(adb("shell", "id -u") == "0", "need test AVD owner filtering")
-    adb("shell", "wm size 1080x2400")
+    # Leave both fields and Save visible even with the software keyboard.
+    height = 3040 if os.getenv("DIRECT_POLICY") == "true" else 2400
+    adb("shell", f"wm size 1080x{height}")
     adb("shell", "wm density 320")
     adb("shell", "settings put system accelerometer_rotation 0")
     adb("shell", f"settings put global http_proxy 10.0.2.2:{port}")
@@ -153,6 +155,23 @@ def rpc_modal():
     os.environ["TEST_RPC_SCREEN"] = "1"
 
 
+def enter_public_endpoint(field, value):
+    # BACK may dismiss the entire RN Modal on an AVD with a hardware keyboard.
+    # Keep the modal open and move directly between the two masked inputs.
+    tap(field)
+    for _ in range(12):
+        visible = m.screen(launcher=True)
+        if field in visible and visible[field][3]:
+            break
+        time.sleep(0.4)
+    else:
+        raise SystemExit("Missing focused, secure RPC field " + field)
+    m.foreground("MainActivity")
+    adb("shell", "-T", 'read -r value && input text "$value"', data=value + b"\n")
+    time.sleep(0.7)
+    print("Entered public address in masked field", field, flush=True)
+
+
 def settings_flow(password):
     rpc_modal()
     wait("rpc-test-0")
@@ -163,8 +182,8 @@ def settings_flow(password):
     wait("failover-off")
     print("PASS custom-only starts with no fallback when there are no custom nodes", flush=True)
     host = b"api.mainnet-beta.solana.com"
-    m.enter("rpc-http", b"https://" + host, launcher=True)
-    m.enter("rpc-ws", b"wss://" + host, launcher=True)
+    enter_public_endpoint("rpc-http", b"https://" + host)
+    enter_public_endpoint("rpc-ws", b"wss://" + host)
     tap("rpc-save")
     wait("rpc-test-0")
     wait("node-edit")
