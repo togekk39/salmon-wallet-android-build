@@ -2,12 +2,12 @@ name: Direct RPC Android acceptance
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [patches/mwa/05-direct-rpc.patch, .github/workflows/direct-build.yml, scripts/assemble.sh, scripts/prepare.py]
+    paths: [patches/mwa/06-reviewed-lock.patch, patches/mwa/05-direct-rpc.patch, .github/workflows/direct-build.yml, scripts/assemble.sh, scripts/prepare.py]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: direct-rpc-acceptance
+  group: direct-rpc-reviewed-acceptance
   cancel-in-progress: true
 env:
   CI: 'true'

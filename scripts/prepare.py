@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from direct_lock import verify as verify_source
 from releases import VERSION, MAX_CODE, require, checked_sha
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,7 @@ def prepare(sha, version, code):
     require(VERSION.fullmatch(version) and 1 <= code <= MAX_CODE, "Invalid release version")
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == checked_sha(sha),
             "Wrong source commit")
-    subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD"], check=True)
+    verify_source(Path.cwd())
     mobile = Path("apps/mobile")
     eas = json.loads((mobile / "eas.json").read_text())["build"]
     require(eas["production-apk"] == {"extends": "production", "android": {"buildType": "apk"}}

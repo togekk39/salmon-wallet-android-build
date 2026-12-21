@@ -2,11 +2,13 @@ name: Direct chain tests
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: ['tests/direct/*', patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
+    paths: [patches/mwa/06-reviewed-lock.patch, 'tests/direct/*', patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
 permissions:
   contents: read
 env:
   CHANNEL: mwa-test
+  CODE: '7'
+  MWA_AUTOMATIC: 'true'
   CI: 'true'
   PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
 jobs:
