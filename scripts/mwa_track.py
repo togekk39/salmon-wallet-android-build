@@ -1,0 +1,189 @@
+"""Resolve the MWA update and advance its separate, durable, compare-and-swap ledger."""
+import argparse
+import base64
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from releases import MAX_CODE, DIGEST, UPSTREAM, VERSION, checked_sha, github, require
+
+spec = importlib.util.spec_from_file_location("resolver", ROOT / "scripts/resolve-upstream.py")
+resolver = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(resolver)
+REPO = "togekk39/salmon-wallet-android-build"
+BRANCH = "mwa-history"
+PATH = "contents/state.json"
+POLICY = json.loads((ROOT / "config/mwa-signer.json").read_text())
+PROOF = json.loads((ROOT / "tests/mwa-proof/inputs.json").read_text())
+WORKFLOW = ".github/workflows/track-upstream.yml"
+RUN_URL = f"https://github.com/{REPO}/actions/runs/"
+IDENTITY = dict(schema=1, channel="mwa-test", packageId=POLICY["applicationId"],
+                certificateSha256=POLICY["certificateSha256"])
+
+
+def validate(row):
+    require(all(type(row[k]) is type(v) and row[k] == v for k, v in IDENTITY.items()),
+            "Unexpected MWA update family")
+    checked_sha(row["sha"])
+    checked_sha(row["recipe"])
+    require(type(row["versionCode"]) is int and POLICY["lastSignedCode"] <= row["versionCode"] <= MAX_CODE
+            and all(type(row[k]) is int and row[k] > 0 for k in ("runId", "artifact"))
+            and all(DIGEST.fullmatch(row[k]) for k in ("sha256", "zipSha256"))
+            and VERSION.fullmatch(row["versionName"]), "Invalid MWA history")
+    if row["versionCode"] == 4:
+        require(row["sha"] == PROOF["upstream"] and row["runId"] == PROOF["buildRun"]
+                and row["artifact"] == PROOF["second"]["artifact"] and row["recipe"] == PROOF["recipe"]
+                and row["sha256"] == PROOF["second"]["unsigned"] and row["versionName"] == "1.5.0",
+                "Wrong signed baseline")
+
+
+def history():
+    # Never reset the counter if the branch is absent or unreadable.
+    response = github(REPO, f"{PATH}?ref={BRANCH}")
+    require(response["type"] == "file" and response["encoding"] == "base64", "Invalid history file")
+    row = json.loads(base64.b64decode(response["content"]))
+    validate(row)
+    return checked_sha(response["sha"]), row
+
+
+def check_run(env):
+    require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/main"
+            and env["GITHUB_EVENT_NAME"] in ("schedule", "workflow_dispatch")
+            and re.fullmatch("[1-9][0-9]*", env["GITHUB_RUN_ID"])
+            and github(REPO, "")["default_branch"] == "main", "Expected a main-branch tracking run")
+    require(github(REPO, "git/ref/heads/main")["object"]["sha"] == checked_sha(env["GITHUB_SHA"]),
+            "This run is obsolete. Start a fresh check on main.")
+
+
+def check_artifact(item, row):
+    wf = item["workflow_run"]
+    expected = (f"upgrade-test-mwa-test-{row['sha']}-{row['runId']}-1" if row["versionCode"] == 4
+                else f"MWA-verified-c{row['versionCode']}-{row['sha'][:12]}-")
+    require(item["id"] == row["artifact"] and wf["id"] == row["runId"]
+            and wf["head_repository_id"] == wf["repository_id"] == 1504871383
+            and wf["head_sha"] == row["recipe"]
+            and wf["head_branch"] == ("codex/android-community-release" if row["versionCode"] == 4 else "main")
+            and item["digest"] == "sha256:" + row["zipSha256"]
+            and (item["name"] == expected if row["versionCode"] == 4 else
+                 re.fullmatch(re.escape(expected) + r"[1-9][0-9]*", item["name"])),
+            "Artifact provenance mismatch")
+
+
+def archived(row):
+    try:
+        item = github(REPO, f"actions/artifacts/{row['artifact']}")
+    except RuntimeError as e:
+        if str(e).endswith(" returned 404"):
+            return False
+        raise
+    if item["expired"]:
+        return False
+    check_artifact(item, row)
+    return True
+
+
+def plan(row, recipe, run, rebuild=False):
+    validate(row)
+    config = json.loads((ROOT / "config/upstream.json").read_text())
+    src = github(UPSTREAM, "")
+    require(config["repository"] == src["full_name"] == UPSTREAM and src["id"] == resolver.UPSTREAM_ID
+            and config["development"]["ref"] == resolver.DEVELOPMENT_REF and src["default_branch"] == "staging",
+            "Official upstream or development ref changed")
+    sha = resolver.branch_sha("staging")
+    if row["versionCode"] > 4 and row["sha"] == sha and not rebuild:
+        return None
+    files = resolver.changed_files(row["sha"], sha)
+    version = resolver.upstream_json(sha, "app.json")["expo"]["version"]
+    require(VERSION.fullmatch(version) and row["versionCode"] < MAX_CODE, "Check app version or code limit")
+    return dict(repository=REPO, upstream=UPSTREAM, sha=sha, recipe=checked_sha(recipe), runId=run,
+                ref=resolver.DEVELOPMENT_REF, previousCode=row["versionCode"], previousSha=row["sha"],
+                previousVersion=row["versionName"], previousRecipe=row["recipe"],
+                versionCode=row["versionCode"] + 1, versionName=version, files=files,
+                sourceOfPrevious="archived" if archived(row) else "rebuilt",
+                compareUrl=f"https://github.com/{UPSTREAM}/compare/{row['sha']}...{sha}",
+                sensitiveFiles=[p for p in files if not (p.startswith("docs/") and p.endswith(".md"))],
+                reviewBeforeSigning=True)
+
+
+def summary(line):
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+        print(line, file=f)
+
+
+def link(row):
+    return f"{RUN_URL}{row['runId']}/artifacts/{row['artifact']}"
+
+
+def resolve(env):
+    token, old = history()
+    pending = plan(old, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), env.get("REBUILD") == "true")
+    outputs = {"build": "true" if pending else "false"}
+    if pending:
+        Path("work").mkdir(exist_ok=True)
+        Path("work/review.json").write_text(json.dumps(pending, indent=2, sort_keys=True) + "\n")
+        cached = pending["sourceOfPrevious"] == "archived"
+        # c4 predates the automated single-APK recipe. If necessary, build it with
+        # the current MWA rules. Later expired APKs use their recorded build recipe.
+        outputs.update(sha=pending["sha"], code=pending["versionCode"], version=pending["versionName"],
+                       old_sha=old["sha"], old_code=old["versionCode"], old_version=old["versionName"],
+                       old_run=old["runId"], old_artifact=old["artifact"], old_digest=old["sha256"] if cached else "",
+                       old_recipe=old["recipe"] if old["versionCode"] > 4 else pending["recipe"],
+                       previous=pending["sourceOfPrevious"], state=token)
+        summary(f"### MWA c{old['versionCode']} → c{pending['versionCode']}\n\n"
+                f"[Review upstream changes]({pending['compareUrl']}) · {len(pending['files'])} files · "
+                f"{len(pending['sensitiveFiles'])} sensitive. Previous APK: {pending['sourceOfPrevious']}.\n\n"
+                "Inspect review.json before local signing. Only use the MWA-verified artifact from a successful run.")
+    else:
+        summary(f"### No upstream change · MWA c{old['versionCode']}\n\n"
+                f"[Last verified ZIP]({link(old)}) · [Build]({RUN_URL}{old['runId']})\n\n"
+                "If the 90-day archive has expired, manually select rebuild to verify a new version.")
+        print("No upstream change. Keeping versionCode", old["versionCode"])
+    with open(env["GITHUB_OUTPUT"], "a") as f:
+        for name, value in outputs.items():
+            require(re.fullmatch(r"[a-z0-9.]*", str(value)), "Invalid workflow output")
+            print(f"{name}={value}", file=f)
+
+
+def record(env):
+    token, old = history()
+    code = int(env["CODE"])
+    require(token == env["PRIOR_STATE"] and old["versionCode"] + 1 == code,
+            "History advanced. Do not sign this run. Start a fresh check.")
+    row = dict(IDENTITY, versionCode=code, versionName=env["VERSION"], sha=env["PIN"],
+               recipe=env["GITHUB_SHA"], runId=int(env["GITHUB_RUN_ID"]), artifact=int(env["ARTIFACT_ID"]),
+               sha256=env["EXPECTED_DIGEST"], zipSha256=env["ZIP_DIGEST"].removeprefix("sha256:"))
+    validate(row)
+    item = github(REPO, f"actions/artifacts/{row['artifact']}")
+    check_artifact(item, row)
+    require(not item["expired"] and item["name"].endswith("-" + env["GITHUB_RUN_ATTEMPT"]),
+            "Stale upload")
+    run = github(REPO, f"actions/runs/{row['runId']}")
+    require(run["head_sha"] == row["recipe"] and run["head_branch"] == "main" and run["path"] == WORKFLOW
+            and run["event"] == env["GITHUB_EVENT_NAME"] and run["head_repository"]["full_name"] == REPO,
+            "Wrong workflow")
+    # GitHub rejects a stale blob SHA atomically. No upstream programs, APKs or
+    # archives are present in this small, write-authorized job.
+    data = (json.dumps(row, sort_keys=True, indent=2) + "\n").encode()
+    payload = dict(branch=BRANCH, sha=token, message=f"Verified MWA c{code} from {row['sha']}",
+                   content=base64.b64encode(data).decode())
+    subprocess.run(["gh", "api", "--silent", "--method", "PUT", f"repos/{REPO}/{PATH}", "--input", "-"],
+                   input=json.dumps(payload), text=True, check=True, timeout=60)
+    summary(f"### [Download verified unsigned MWA c{code}]({link(row)})\n\n"
+            f"Version {row['versionName']} · Android 36 · Devnet · c{code-1} → c{code} · same account\n\n"
+            f"APK SHA-256: `{row['sha256']}`\n\nZIP SHA-256: `{row['zipSha256']}`\n\n"
+            "Unofficial test build. Review changes and warnings before signing locally. No mainnet funds.")
+    print(f"Recorded MWA c{code} · APK SHA-256 {row['sha256']} · ZIP SHA-256 {row['zipSha256']}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("resolve", "record"))
+    action = parser.parse_args().action
+    check_run(os.environ)
+    (resolve if action == "resolve" else record)(os.environ)

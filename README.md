@@ -6,7 +6,11 @@
 
 ## 取得與更新
 
-需要從其他 Android App 呼叫錢包時，請參閱[已簽署的 MWA 測試版](docs/MWA-TEST.md)。此通道使用獨立包名、固定的更新金鑰與連續版號，供無真實資產的測試錢包驗證跨 App 連線及覆蓋更新。
+**MWA 使用者**　[下載通過驗證的未簽署 ZIP](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/track-upstream.yml) · [最新紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json) · [本機簽署和覆蓋更新](docs/MWA-AUTO.md)
+
+預設每 6 小時追蹤上游 `staging`。只選成功工作中的 `MWA-verified-c…`。此通道採用獨立的 `io.github.togekk39.salmonwallet.mwatest` 包名、固定的更新憑證及遞增版號，僅供無資產測試。GitHub 用一次性金鑰驗證 MWA 和跨版升級，實際更新由你在本機簽署。[初始開發版驗收](docs/MWA-TEST.md)
+
+### 一般社群版與正式通道
 
 | 目的 | 到哪裡找 | 使用限制 |
 | --- | --- | --- |
@@ -30,9 +34,9 @@ gh attestation verify salmon-wallet-community-android-*.apk --repo togekk39/salm
 ## 啟用自動建置
 
 1. 在 Settings → Actions → General 允許本專案使用 GitHub-hosted Linux runner 和已固定版本的 GitHub Actions。預設權杖可維持唯讀。設定主分支保護、必要審查、標籤保護和憑證管理，詳見 [SECURITY.md](SECURITY.md)。
-2. 先審查 [差異檔](patches)、[公開參數](config/upstream.json) 及 [工具版本](config/toolchain.json)。PR 只建置指定基準，無法觸發正式簽署。合併工作流程到預設分支 `main` 後，從 Actions → Track Salmon mobile → Run workflow 選 `main` 執行初次追蹤。預設每六小時於 UTC 第 17 分鐘檢查。可勾選 `rebuild` 重建相同開發版。
-3. 追蹤器只認官方倉庫與已知分支，持續觀察 `mobile/v*` 標籤。開發版只產生測試附件。新增已核准的正式版須用 PR 提交發行證據與 SHA，詳見 [通道與去重](docs/TRACKING.md)。公開倉庫若連續 60 天無活動，GitHub 可能停用排程，可在流程頁按 Enable workflow 重新開啟。
-4. 依 [簽署手冊](docs/SIGNING.md) 在本機產生、離線備份固定金鑰，只將四個簽署 Secrets 放進受保護的 `android-signing` Environment。核准正式來源、相容性和金鑰後才啟用 `COMMUNITY_SIGNING_ENABLED`。每次簽署仍需人工審核。未啟用時只有 unsigned 測試附件。建置、驗證、簽署或發布失敗，先看失敗 job 和 [復原方式](docs/PUBLISH.md)，不要手動公開草稿。
+2. 先審查 [差異檔](patches)、[公開參數](config/upstream.json) 及 [工具版本](config/toolchain.json)。PR 只建置指定基準，無法觸發正式簽署。合併工作流程到預設分支 `main` 後，從 Actions → Salmon MWA unsigned updates → Run workflow 選 `main` 和 `mwa` 立即檢查。預設每六小時於 UTC 第 17 分鐘檢查。手動勾選 `rebuild` 將重建並在通過後遞增版號。選 `community` 可另外檢查一般候選與正式通道。
+3. 一般社群版追蹤器只認官方倉庫與已知分支，持續觀察 `mobile/v*` 標籤。開發版只產生測試附件。新增已核准的正式版須用 PR 提交發行證據與 SHA，詳見 [通道與去重](docs/TRACKING.md)。公開倉庫若連續 60 天無活動，GitHub 可能停用排程，可在流程頁按 Enable workflow 重新開啟。
+4. 以下只適用於獨立的正式發布通道，勿將 MWA 私鑰上傳 GitHub。依 [簽署手冊](docs/SIGNING.md) 在本機產生、離線備份固定金鑰，只將四個簽署 Secrets 放進受保護的 `android-signing` Environment。核准正式來源、相容性和金鑰後才啟用 `COMMUNITY_SIGNING_ENABLED`。每次簽署仍需人工審核。未啟用時只有 unsigned 測試附件。建置、驗證、簽署或發布失敗，先看失敗 job 和 [復原方式](docs/PUBLISH.md)，不要手動公開草稿。
 
 ## 維護手冊
 

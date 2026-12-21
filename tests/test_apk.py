@@ -63,6 +63,68 @@ const fixture = ["https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod",
 """
 
 
+def bundle_fixture(path, apk, cert, *, changes=None, extra=None, symlink=False, tamper=None):
+    info = dict(schema=1, channel="mwa-test", repository="togekk39/salmon-wallet-android-build",
+                upstream="Salmon-HQ/salmon-wallet-frontend", sha="b" * 40, recipe="c" * 40,
+                packageId=TEST_PACKAGE, certificateSha256=cert, versionName="1.6.0", versionCode=7,
+                previousCode=6, sha256=hashlib.sha256(apk).hexdigest(), runId=106,
+                mwaVerified=True, upgradeVerified=True, signed=False, tools={})
+    info.update(changes or {})
+    review = {k: info[k] for k in ("repository", "upstream", "sha", "recipe", "runId", "versionName",
+                                   "versionCode", "previousCode")}
+    if changes and changes.get("wrongReview"):
+        review["runId"] = 808
+    files = {"build-info.json": json.dumps(info).encode(), "unsigned.apk": apk, "review.json": json.dumps(review).encode(),
+             "LICENSE": b"license", "NOTICE": b"notice", "tools.json": b"{}"}
+    files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                                     for name, data in files.items()).encode()
+    if extra:
+        files.update(extra)
+    if tamper:
+        files[tamper] += b" "
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            if symlink and name == "unsigned.apk":
+                name = zipfile.ZipInfo(name)
+                name.external_attr = 0o120777 << 16
+            z.writestr(name, data)
+    return info
+
+
+class OfflineBundles(unittest.TestCase):
+    def test_reject_unverified_bundle_without_extracting_paths(self):
+        mod = runpy.run_path(str(ROOT / "scripts/sign-mwa-update.py"))
+        cert = mod["POLICY"]["certificateSha256"]
+        raw = b"fixture data"
+        digest = hashlib.sha256(raw).hexdigest()
+        cases = [{"changes": {k: v}} for k, v in [
+            ("schema", True), ("channel", "stable"), ("repository", "untrusted/fork"),
+            ("upstream", "untrusted/source"), ("recipe", "latest"), ("sha", "staging"),
+            ("packageId", PACKAGE), ("certificateSha256", "0" * 64), ("versionName", "tag"),
+            ("sha256", "0" * 64), ("versionCode", 6), ("previousCode", 3), ("versionCode", 2_100_000_001),
+            ("runId", False), ("mwaVerified", 1), ("upgradeVerified", False),
+            ("signed", True), ("tools", {"sdk": 36}), ("wrongReview", True),
+        ]]
+        cases += [{"extra": {"../escape": b"x"}}, {"symlink": True}, {"tamper": "review.json"},
+                  {"extra": {"SHA256SUMS.txt": b"bad data"}}]
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            bundle, apk = folder / "verified.zip", folder / "unsigned.apk"
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    bundle_fixture(bundle, raw, cert, **fields)
+                    with self.assertRaises(SystemExit):
+                        mod["read_bundle"](bundle, apk, digest)
+                    self.assertFalse(apk.exists())
+            bundle_fixture(bundle, raw, cert)
+            with self.assertRaisesRegex(SystemExit, "Bundle SHA-256"):
+                mod["read_bundle"](bundle, apk, digest, "5" * 64)
+            with self.assertRaisesRegex(SystemExit, "APK digest differs"):
+                mod["read_bundle"](bundle, apk, "0" * 64)
+            mod["read_bundle"](bundle, apk, digest)
+            self.assertEqual(apk.read_bytes(), raw)
+
+
 class ManifestPolicy(unittest.TestCase):
     def test_mwa_identity_and_discovery(self):
         check = runpy.run_path(str(VERIFY))["check_manifest"]
@@ -158,10 +220,11 @@ class AndroidTools(unittest.TestCase):
         subprocess.run([TOOLS / "zipalign", "-f", "-P", "16", "4", raw, app], check=True)
         return app
 
-    def build_mwa_base(self, code):
+    def build_mwa_base(self, code, version="1.5.0"):
         (self.work / "res/values/strings.xml").write_text(
             f'<resources><string name="app_name">{TEST_LABEL}</string></resources>')
         manifest = MANIFEST.replace(PACKAGE, TEST_PACKAGE).replace('versionCode="77"', f'versionCode="{code}"')
+        manifest = manifest.replace('versionName="1.5.0"', f'versionName="{version}"')
         (self.work / "AndroidManifest.xml").write_text(manifest)
         subprocess.run([TOOLS / "aapt2", "compile", "--dir", "res", "-o", "mwa.zip"],
                        cwd=self.work, check=True)
@@ -227,13 +290,15 @@ class AndroidTools(unittest.TestCase):
         history = self.work / "signed-versions.json"
         output = self.work / "update.apk"
 
-        def sign(code, digest, minimum, error=None, cert=pin):
+        def sign(code, digest, minimum, error=None, cert=pin, bundle=None):
             policy = dict(applicationId=TEST_PACKAGE, certificateSha256=cert, lastSignedCode=minimum)
             (recipe / "config/mwa-signer.json").write_text(json.dumps(policy))
             previous = history.read_bytes() if history.exists() else None
+            source = (["--bundle", bundle, "--bundle-sha256", hashlib.sha256(bundle.read_bytes()).hexdigest()]
+                      if bundle else ["--input", apk, "--code", str(code)])
             proc = subprocess.run([sys.executable, "-I", recipe / "scripts/sign-mwa-update.py",
-                                   "--keystore", key, "--password-file", password, "--code", str(code),
-                                   "--input", apk, "--sha256", digest, "--output", output],
+                                   "--keystore", key, "--password-file", password, *source,
+                                   "--sha256", digest, "--output", output],
                                   cwd=recipe, env=env, capture_output=True, text=True)
             if password.read_text().strip() in proc.stdout + proc.stderr:
                 self.fail("offline signing command leaked a test secret")
@@ -250,7 +315,7 @@ class AndroidTools(unittest.TestCase):
             self.assertEqual(row["certificateSha256"], pin)
             self.assertEqual(row["unsigned_sha256"], digest)
             self.assertEqual(row["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
-            self.assertEqual(row["upstream_sha"], build["sha"])
+            self.assertEqual(row["upstream_sha"], "b" * 40 if bundle else build["sha"])
             output.unlink()
             return row
 
@@ -271,6 +336,28 @@ class AndroidTools(unittest.TestCase):
         apk.write_bytes(original)
         second = sign(2, second_digest, 1)
         self.assertEqual(json.loads(history.read_text())["versions"], [first, second])
+
+        # Restore a synthetic c1..c4 history, then skip c5/c6. The static recipe remains pinned at c1.
+        self.build_mwa_base(7, "1.6.0")
+        apk = self.fixture(base="mwa.apk")
+        bundle = self.work / "verified.zip"
+        info = bundle_fixture(bundle, apk.read_bytes(), pin)
+        sign(7, info["sha256"], 4, "stale history", bundle=bundle)
+        ledger = json.loads(history.read_text())
+        ledger["versions"].extend([dict(second, versionCode=code) for code in (3, 4)])
+        history.write_text(json.dumps(ledger))
+        bundle_fixture(bundle, apk.read_bytes(), pin, changes={"versionCode": 8})
+        sign(8, info["sha256"], 4, "Failed", bundle=bundle)  # Actual Android manifest must agree.
+        bundle_fixture(bundle, apk.read_bytes(), pin, tamper="unsigned.apk")
+        sign(7, info["sha256"], 4, "APK digest differs", bundle=bundle)
+        bundle_fixture(bundle, apk.read_bytes(), pin)
+        row = sign(7, info["sha256"], 4, bundle=bundle)
+        self.assertEqual((row["versionName"], row["run_id"], row["recipe_sha"], row["tested_from"]),
+                         ("1.6.0", 106, info["recipe"], 6))
+        self.assertEqual([x["versionCode"] for x in json.loads(history.read_text())["versions"]], [1, 2, 3, 4, 7])
+        sign(7, info["sha256"], 4, "Duplicate or downgraded", bundle=bundle)
+        bundle_fixture(bundle, apk.read_bytes(), pin, changes={"versionCode": 6, "previousCode": 5})
+        sign(6, info["sha256"], 4, "Duplicate or downgraded", bundle=bundle)
 
     def test_quarantine(self):
         apk = self.fixture(JS + 'const unsafe = "http://127.0.0.1:8081/staging";')

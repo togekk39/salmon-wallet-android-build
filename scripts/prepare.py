@@ -52,10 +52,18 @@ def prepare(sha, version, code):
     package = POLICY["applicationId"]
     if os.environ.get("CHANNEL") == "mwa-test":
         preview = json.loads((ROOT / "config/mwa-test.json").read_text())
-        require(preview["repository"] == POLICY["repository"] and preview["sha"] == sha
-                and preview["version"] == version and preview["versionCode"] == code
-                and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE
-                and preview["applicationId"] == package + ".mwatest", "Wrong MWA test source or identity")
+        require(preview["repository"] == POLICY["repository"]
+                and preview["applicationId"] == package + ".mwatest", "Wrong MWA test identity")
+        if os.environ.get("MWA_AUTOMATIC") == "true":
+            policy = json.loads((ROOT / "config/mwa-signer.json").read_text())
+            require(policy["applicationId"] == preview["applicationId"]
+                    and code >= policy["lastSignedCode"]
+                    and (sha, version, str(code)) == tuple(os.environ[key] for key in ("PIN", "VERSION", "CODE")),
+                    "Wrong MWA tracking inputs")
+        else:
+            require(preview["sha"] == sha and preview["version"] == version
+                    and preview["versionCode"] == code and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE,
+                    "Wrong manual MWA test pin")
         override = (ROOT / "tests/mwa/identity.patch").read_text().replace(
             '       "versionCode": 1,', f'       "versionCode": {code},')
         subprocess.run(["git", "apply", "--whitespace=error", "-"], input=override, text=True, check=True)

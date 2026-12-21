@@ -1,5 +1,7 @@
 # 追蹤上游與審查候選版本
 
+預設排程只自動執行 [MWA 專用版](MWA-AUTO.md)。下文描述獨立的 `community` 通道。可於手動執行時選 `community`，或在審查後將儲存庫變數 `COMMUNITY_TRACKING_ENABLED` 設為 `true` 一併排程。正式版簽署另有獨立的開關及審查要求。
+
 [上游查核](UPSTREAM.md) 說明為何初始設定只建置開發候選。排程與手動檢查都使用 [config/upstream.json](../config/upstream.json)。識別單位由通道、上游完整 SHA、本專案建置提交的完整 SHA 組成。即使只改本專案的文件，提交改變也會產生新候選，穩定通道仍需逐次核准。
 
 ## 排程與手動重試

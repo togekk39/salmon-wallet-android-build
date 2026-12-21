@@ -1,20 +1,38 @@
-name: Track Salmon mobile
+name: Salmon MWA unsigned updates
 on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
+      channel:
+        type: choice
+        description: Track MWA or the separate generic community candidates
+        options: [mwa, community]
+        default: mwa
       rebuild:
         type: boolean
-        description: Rebuild the development candidate even if unchanged
+        description: Build again even without an update (allocates a new MWA code on success)
         default: false
 permissions: {}
 concurrency:
   group: salmon-track-and-release
   cancel-in-progress: false
 jobs:
+  mwa:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.channel == 'mwa')
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/mwa-auto.yml
+    with:
+      rebuild: ${{ inputs.rebuild || false }}
   resolve:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.repository == 'togekk39/salmon-wallet-android-build'
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
+      (inputs.channel == 'community' ||
+       (github.event_name == 'schedule' && vars.COMMUNITY_TRACKING_ENABLED == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
