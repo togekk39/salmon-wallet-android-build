@@ -1,0 +1,36 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50852381734/job/156952567350
+PASS SKR executable, Anchor IDL owner, network and program. IDL SHA-256 6b5086f57a412d07ee5d9c839a7fc8723f592cc2bbc7771573133e68b411c843
+GuardianDelegationPool discriminator 85eeffd6d70bbd17
+StakeConfig discriminator ee972b030b973fb0
+UserStake discriminator 6635a36b098a5799
+FIELD GuardianDelegationPool stake_config pubkey Reference to the stake config
+FIELD GuardianDelegationPool guardian pubkey Guardian public key (used as PDA seed, immutable)
+FIELD GuardianDelegationPool authority pubkey Authority that can update guardian settings (can be changed)
+FIELD GuardianDelegationPool total_shares u128 Total shares delegated to this guardian
+FIELD GuardianDelegationPool cumulative_commission_per_share u128 Per-guardian cumulative commission per share, tracked based on this guardians commission rate. This is updated when rewards arrive, ensuring commission is calculated ba
+FIELD GuardianDelegationPool last_share_price u128 Last share price when this guardians commission was last updated. Used to calculate share price increases for commission tracking.
+FIELD GuardianDelegationPool accrued_commission u128 Commission tokens accrued by this guardian.
+FIELD GuardianDelegationPool commission_bps u16 Commission rate in basis points (0-10,000)
+FIELD GuardianDelegationPool bump u8 PDA bump
+FIELD GuardianDelegationPool active bool Whether this guardian pool is active
+FIELD GuardianDelegationPool deregistered_share_price u128 Share price at the time of deregistration (if inactive) Used to calculate unstake amounts for inactive guardians Set to 0 when active, and to the share price when inactive
+FIELD StakeConfig bump u8 PDA bump
+FIELD StakeConfig authority pubkey Authority that can update configuration
+FIELD StakeConfig mint pubkey SKR token mint
+FIELD StakeConfig stake_vault pubkey Vault holding user principal deposits
+FIELD StakeConfig min_stake_amount u64 Minimum stake amount
+FIELD StakeConfig cooldown_seconds u64 Cooldown period in seconds before unstaking
+FIELD StakeConfig total_shares u128 Total shares outstanding
+FIELD StakeConfig share_price u128 Global share price (scaled, e.g., 1e9)
+FIELD StakeConfig commission_weight_sum u128 Sum of guardian_shares  guardian_bps across all guardians. This can be thought of the total number of shares used for accruing Guardian rewards.
+FIELD StakeConfig cumulative_commission_per_share u128 cumulative tracking of the amount of rewards per share Guardians should receive.
+FIELD StakeConfig last_vault_amount u64 Last recorded vault amount for tracking rewards
+FIELD UserStake bump u8 PDA bump
+FIELD UserStake stake_config pubkey Reference to the stake config
+FIELD UserStake user pubkey Users public key
+FIELD UserStake guardian_pool pubkey Guardian pool this stake is delegated to
+FIELD UserStake shares u128 Total shares owned by this user
+FIELD UserStake cost_basis u128 Average cost basis (share price) at which user staked This is a weighted average cost_basis  (old_cost_basis * old_shares + new_share_price * new_shares) / total_shares
+FIELD UserStake cumulative_commission_before_staking u128 Amount of commission earned by the Guardian given the amount of shares staked. Used as a reference point to calculate the amount of commission earned by the Guardian while the 
+FIELD UserStake unstaking_amount u64 Token amount that is currently unstaking (calculated at unstake time using share price)
+FIELD UserStake unstake_timestamp i64 Unix timestamp when unstake was initiated (for cooldown calculation)

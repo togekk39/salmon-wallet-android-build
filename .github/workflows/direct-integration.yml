@@ -49,6 +49,14 @@ jobs:
           trap 'rm -rf -- "$temp"' EXIT
           node_modules/.bin/esbuild ../../tests/chain/market.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/read.mjs" --log-level=error
           node "$temp/read.mjs" "$temp"
+      - name: Verify SKR against public Anchor program data without a signing key
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          temp=$(mktemp -d "$PWD/.stake.XXXXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          node_modules/.bin/esbuild ../../tests/chain/skr.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/stake.mjs" --log-level=error
+          node "$temp/stake.mjs" "$temp"
       - name: Mobile and shared types
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |

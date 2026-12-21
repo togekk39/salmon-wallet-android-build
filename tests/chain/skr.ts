@@ -1,0 +1,94 @@
+// Check the production read path against current public program activity.
+// No wallet inputs, third-party index, signing, addresses or txids in logs.
+import { strict as assert } from 'node:assert';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { address, getAddressDecoder } from '@solana/kit';
+import { endpoints } from '../../work/upstream/packages/shared/src/direct/endpoints';
+import { directSolana } from '../../work/upstream/packages/shared/src/direct/rpc';
+import { getSkrStake } from '../../work/upstream/packages/shared/src/api/services/staking';
+
+async function main() {
+  const dir = process.argv[2];
+  const calls = new Set<string>();
+  await endpoints.init(
+    {
+      read: async (key) =>
+        readFile(dir + '/' + key, 'utf8').catch((e) => {
+          if (e.code === 'ENOENT') return null;
+          throw e;
+        }),
+      write: async (k, v) => writeFile(dir + '/' + k, v),
+      remove: async (k) => rm(dir + '/' + k, { force: true }),
+    },
+    async (input, init) => {
+      assert.equal(new URL(String(input)).origin, 'https://api.mainnet-beta.solana.com');
+      const method = JSON.parse(init.body).method;
+      assert(
+        [
+          'getSignaturesForAddress',
+          'getTransaction',
+          'getMultipleAccounts',
+          'getGenesisHash',
+          'getTokenAccountsByOwner',
+          'getProgramAccounts',
+        ].includes(method),
+      );
+      calls.add(method);
+      return fetch(input, init);
+    },
+  );
+  const program = address('SKRskrmtL83pcL4YqLWt6iPefDqwXQWHSw9S9vz94BZ');
+  const rpc = directSolana('solana-mainnet').rpc;
+  const signatures = await rpc
+    .getSignaturesForAddress(program, { limit: 20, commitment: 'confirmed' })
+    .send();
+  let found = false;
+  for (const { signature, err } of signatures.filter((r) => r.err === null).slice(0, 6)) {
+    assert.equal(err, null);
+    const tx = await rpc
+      .getTransaction(signature, {
+        commitment: 'confirmed',
+        encoding: 'jsonParsed',
+        maxSupportedTransactionVersion: 0,
+      })
+      .send();
+    if (!tx || tx.meta?.err !== null) continue;
+    const keys = tx.transaction.message.accountKeys.filter((k) => k.writable).map((k) => k.pubkey);
+    const { value } = await rpc
+      .getMultipleAccounts(keys, { encoding: 'base64', commitment: 'confirmed' })
+      .send();
+    const index = value.findIndex(
+      (v) => v?.owner === program && Buffer.from(v.data[0], 'base64').length === 169,
+    );
+    if (index < 0) continue;
+    const stake = Buffer.from(value[index].data[0], 'base64');
+    const user = getAddressDecoder().decode(stake, 41);
+    const result = await getSkrStake(user);
+    const position = result.positions.find((p) => p.address === keys[index]);
+    if (!position) continue;
+    assert.equal(result.mint, 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3');
+    assert.equal(result.decimals, 6);
+    assert.equal(position.guardian.pool, getAddressDecoder().decode(stake, 73));
+    assert(
+      BigInt(result.liquid) >= 0n &&
+        BigInt(result.sharePrice) > 0n &&
+        BigInt(result.totalStaked) > 0n,
+    );
+    assert(BigInt(position.staked) > 0n || BigInt(position.unstaking?.amount ?? '0') > 0n);
+    assert(result.historyAvailable === false && result.apy === null);
+    assert(calls.has('getProgramAccounts') && calls.has('getTokenAccountsByOwner'));
+    found = true;
+    console.log(
+      'PASS SKR public position, guardian, program-derived addresses, liquid and staked units, no estimated APY or fake history',
+    );
+    break;
+  }
+  assert(found, 'No verifiable public SKR position in recent sample');
+}
+main().catch((e) => {
+  const line = String(e.stack)
+    .match(/stake\.mjs:\d+/g)
+    ?.slice(0, 3);
+  console.error('SKR read unavailable', e.name, e.category ?? '', e.context?.__code ?? '', line);
+  process.exitCode = 1;
+});
