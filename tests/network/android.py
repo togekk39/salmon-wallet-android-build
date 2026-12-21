@@ -172,15 +172,55 @@ def enter_public_endpoint(field, value):
     print("Entered public address in masked field", field, flush=True)
 
 
-def rpc_action(name):
+def rpc_action(name, *, wrong=False):
     check(name in ("rpc-http", "rpc-ws", "rpc-save"), "test control")
     check(os.getenv("TEST_RPC_SCREEN") == "1", "outside test settings")
     wait(name)
     m.foreground("MainActivity")
-    reply = adb("shell", "am instrument -w -r -e screen rpc -e rpcAction " + name + " " + m.CLIENT + "/.LockProbe")
+    target = "-e endpoint devnet " if wrong else ""
+    reply = adb("shell", "am instrument -w -r -e screen rpc " + target + "-e rpcAction " + name + " " + m.CLIENT + "/.LockProbe")
     check("INSTRUMENTATION_CODE: -1" in reply.splitlines(), "test inspector unavailable")
     time.sleep(1)
     return "INSTRUMENTATION_RESULT: performed=yes" in reply.splitlines()
+
+
+def exercise_primary_and_backup():
+    # Back on the empty settings screen. All entries point to documented public
+    # nodes. Devnet is intentionally the wrong chain for this Mainnet policy.
+    def apply_endpoint(wrong):
+        m.offline()
+        for field in ("rpc-http", "rpc-ws"):
+            check(rpc_action(field, wrong=wrong), "public URL input")
+        check(rpc_action("rpc-save"), "endpoint save")
+        wait("node-saved", "node-invalid")
+        check("node-invalid" not in m.screen(launcher=True), "invalid endpoint edit")
+        wait("rpc-test-0")
+
+    def probe(expected):
+        try:
+            connect()
+            tap("rpc-test-0")
+            check(expected in wait("node-healthy", "node-failed"), "unexpected network identity")
+        finally:
+            disconnect()
+
+    apply_endpoint(False)
+    tap("node-edit")
+    apply_endpoint(True)
+    probe("node-failed")
+    print("PASS edited primary correctly rejected Devnet as a Mainnet node", flush=True)
+    tap("failover-off")
+    wait("failover-on")
+    apply_endpoint(False)
+    wait("rpc-test-1")
+    tap("node-promote")
+    wait("node-saved")
+    probe("node-healthy")
+    tally, denied = report()
+    check(tally["api.devnet.solana.com"] >= 1 and tally["api.mainnet-beta.solana.com"] >= 1
+          and tally["api.testnet.solana.com"] == 0 and tally["salmon"] == 0
+          and tally["blocked"] == 0 and denied == 0, "authorized primary and backup destinations")
+    print("PASS added fallback, promoted verified Mainnet to primary and tested its identity", flush=True)
 
 
 def settings_flow(password):
@@ -237,6 +277,7 @@ def settings_flow(password):
     wait("no-nodes")
     check("rpc-test-0" not in m.screen(launcher=True), "public fallback appeared after removal")
     print("PASS deleting final custom endpoint did not reactivate any public node", flush=True)
+    exercise_primary_and_backup()
 
 
 def main():

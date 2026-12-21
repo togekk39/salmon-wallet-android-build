@@ -32,6 +32,7 @@ public final class LockProbe extends Instrumentation {
     private int visited;
     private boolean settings;
     private String rpcAction;
+    private boolean testWrongNetwork;
 
     // Match only known English controls in the RPC modal. Never read an input.
     private String rpcControl(AccessibilityNodeInfo node) {
@@ -59,6 +60,7 @@ public final class LockProbe extends Instrumentation {
         super.onCreate(arguments);
         settings = arguments != null && "rpc".equals(arguments.getString("screen"));
         rpcAction = settings ? arguments.getString("rpcAction") : null;
+        testWrongNetwork = settings && "devnet".equals(arguments.getString("endpoint"));
         start();
     }
 
@@ -69,7 +71,7 @@ public final class LockProbe extends Instrumentation {
         if (id != null && id.startsWith(WALLET + ":id/")) id = id.substring(WALLET.length() + 4);
         if (id == null || !KNOWN.contains(id)) id = rpcControl(node);
         if (id != null && KNOWN.contains(id) && node.isVisibleToUser() && node.isEnabled()) {
-            // Only two public test URLs and the Save control are actionable on this disposable AVD.
+            // Only the public Solana test targets and Save are actionable on this disposable AVD.
             if (id.equals(rpcAction) && !result.containsKey("performed")) {
                 boolean ok = false;
                 if (id.equals("rpc-save")) {
@@ -77,7 +79,8 @@ public final class LockProbe extends Instrumentation {
                 } else if ((id.equals("rpc-http") || id.equals("rpc-ws")) && node.isEditable() && node.isPassword()) {
                     Bundle value = new Bundle();
                     value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                            (id.equals("rpc-http") ? "https://" : "wss://") + "api.mainnet-beta.solana.com");
+                            (id.equals("rpc-http") ? "https://" : "wss://") +
+                            (testWrongNetwork ? "api.devnet.solana.com" : "api.mainnet-beta.solana.com"));
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
                 }
                 result.putString("performed", ok ? "yes" : "no");
