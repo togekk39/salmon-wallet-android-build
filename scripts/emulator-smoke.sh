@@ -117,6 +117,8 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
 done
 if [[ ${DIRECT_LOCAL:-} == true ]]; then
   bash tests/ledger/prepare.sh avd
+  device unroot
+  device wait-for-device
   device shell wm size 1080x2400
   device shell wm density 320
   device shell input keyevent KEYCODE_WAKEUP
@@ -167,11 +169,11 @@ check_screen() {
   device logcat -b events -d -s am_crash:I am_anr:I > "$private/events" || fail 'crash events unavailable'
   if grep -Fq "$pkg" "$private/events"; then fail 'crash or ANR'; fi
   device shell dumpsys activity activities > "$private/activity" || return 1
-  grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:=]' "$private/activity" > "$private/resumed" || true
-  if ! grep -Fq "$pkg/.MainActivity " "$private/resumed"; then
-    device shell dumpsys window windows > "$private/window" || return 1
-    grep -Eq "mCurrentFocus=.*${pkg//./\\.}/(${pkg//./\\.})?\\.MainActivity[[:space:]}]" "$private/window" || return 1
-  fi
+  device shell dumpsys window > "$private/window" || return 1
+  # Android 13 uses mFocusedApp in the display section. Later releases
+  # report topResumedActivity. Match complete components, never substrings.
+  grep -Eh '(^|[[:space:]])(topResumedActivity|m?ResumedActivity|mCurrentFocus|mFocusedApp)[[:space:]:=]' "$private/activity" "$private/window" > "$private/resumed" || return 1
+  grep -Eq "[[:space:]]${pkg//./\\.}/(${pkg//./\\.})?\\.MainActivity[[:space:]}]" "$private/resumed" || return 1
   device shell rm -f /data/local/tmp/smoke.xml || return 1
   device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || return 1
   device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || return 1
@@ -193,7 +195,13 @@ for launch in first restart; do
   until check_screen; do
     if (( SECONDS >= deadline )); then
       echo "Offline launch diagnostics (before account creation)"
-      device shell dumpsys window windows > "$private/window"
+      device shell dumpsys window > "$private/window"
+      for source in activity window resumed ui; do
+        if [[ -s "$private/$source" ]]; then echo "Collected $source"; fi
+      done
+      if [[ -s $private/resumed ]]; then
+        grep -Eo '(topResumedActivity|m?ResumedActivity|mFocusedApp|mCurrentFocus|io\.github\.togekk39\.salmonwallet\.mwatest|[.]MainActivity|[.]MwaActivity|[/])' "$private/resumed" | sort | uniq -c || true
+      fi
       device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
       device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || true
       if device shell pidof "$pkg" >/dev/null; then echo "Wallet process alive"; fi
