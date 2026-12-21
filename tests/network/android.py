@@ -33,7 +33,7 @@ m.IDS+=("home-send-button","balance-chain-selector-option-solana-devnet","send-r
         "send-review-network","send-confirm-button","send-review-fee","send-review-insufficient","send-failure",
         "tx-success-continue-button","send-recipient-screen","send-review-screen","send-amount-screen",
         "token-row-SOL","test-spl","settings-developer-networks-toggle")
-m.IDS += ("balance-chain-selector", "balance-chain-selector-option-solana-mainnet",
+m.IDS += ("screen-header-back-button", "balance-chain-selector", "balance-chain-selector-option-solana-mainnet",
           "balance-chain-selector-option-bitcoin-mainnet", "balance-chain-selector-option-solana-testnet",
           "balance-chain-selector-option-bitcoin-testnet")
 m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis", "rpc-done",
@@ -498,13 +498,14 @@ def local_network(password):
         if enabled not in wait(toggle):
             tap(toggle)
             wait(enabled)
-    # Android Back can leave the task when a restored wallet entered settings
-    # as its first route. Check actual persistence with an offline cold restart.
+    # Prefer the wallet's own back affordance. Check persistence by force
+    # stopping and unlocking after the single transfer, before declaring success.
     m.offline()
-    print("Developer toggles confirmed on screen", flush=True)
-    time.sleep(6)
-    cold_unlock(password)
-    print("PASS developer settings changed, verifying chain selection after restart", flush=True)
+    time.sleep(4)
+    print("Developer settings confirmed, returning through wallet header", flush=True)
+    tap("screen-header-back-button")
+    wait("wallet-header-copy-address")
+    print("PASS returned to the unlocked wallet using the Settings back button", flush=True)
     tab = "balance-chain-selector-option-" + chain
     for _ in range(6):
         controls = m.screen(launcher=True)
@@ -613,6 +614,12 @@ def payment_flow(password):
         disconnect()
         tally, blocked = report()
         check(not tally["blocked"] and not tally["salmon"] and not blocked, "unexpected destination during payment")
+    if local:
+        cold_unlock(password)
+        wait("balance-chain-selector-option-" + network, timeout=75)
+        wait("balance-as-of", timeout=90)
+        m.offline()
+        print("PASS local network still available after offline cold unlock, cached balance timestamp present", flush=True)
 
 
 def audit_log(password):

@@ -30,7 +30,7 @@ public final class LockProbe extends Instrumentation {
             "rpc-http", "rpc-ws", "rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-done",
             "rpc-genesis", "settings-developer-networks-toggle", "settings-unverified-tokens-toggle",
             "developer-on", "unverified-on", "balance-chain-selector-option-solana-localnet",
-            "analytics-consent-decline", "balance-chain-selector", "balance-chain-selector-option-solana-devnet",
+            "screen-header-back-button", "analytics-consent-decline", "balance-chain-selector", "balance-chain-selector-option-solana-devnet",
             "balance-chain-selector-option-solana-mainnet", "balance-chain-selector-option-bitcoin-mainnet",
             "balance-chain-selector-option-solana-testnet", "balance-chain-selector-option-bitcoin-testnet",
             "balance-chain-selector-option-bitcoin-regtest", "only-on", "only-off", "failover-on", "failover-off", "no-nodes",
