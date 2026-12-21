@@ -38,7 +38,7 @@ jobs:
           cd work/upstream
           (cd packages/shared && pnpm exec tsc --noEmit)
           (cd apps/mobile && pnpm exec tsc --noEmit)
-      - name: Run original unit suites with updated transport contracts
+      - name: Regression suites with updated transport contracts
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |
           cd work/upstream
@@ -46,3 +46,12 @@ jobs:
           cd packages/shared
           pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
             src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
+          pnpm exec vitest run src/blockchain/solana/{transfer-request,transaction-request-checks,transaction-request,transfer-request-settlement}.test.ts \
+            src/utils/{mwa,mwa-sign}.test.ts src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
+            src/hooks/{useAvailableNetworks.security,useAvailableNetworks,useDerivedFindRows}.test.ts \
+            src/crypto/{biometric-seal,password,public-key,encryption,private-key,mnemonic.property,encrypt-mnemonics}.test.ts
+          cd ../../apps/mobile
+          node --no-warnings ../../node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath \
+            src/mwa/{MwaRoot.test.tsx,MwaRequest.test.tsx,MwaRequestDetails.test.tsx,sessionOpen.test.ts,useMwaSession.test.ts} \
+            src/components/{QRCode/QRCode,QRScanner/QRScanner,SolanaPayRequestSheet/SolanaPayRequestSheet}.test.tsx \
+            src/security/biometricStore.test.ts __tests__/app/{password,send-solana-pay}.test.tsx
