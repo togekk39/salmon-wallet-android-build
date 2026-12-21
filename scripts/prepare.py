@@ -70,6 +70,14 @@ def prepare(sha, version, code):
                                 ROOT / "patches/mwa/05-direct-rpc.patch"], check=True)
                 subprocess.run(["git", "apply", "--whitespace=error",
                                 ROOT / "patches/mwa/07-direct-recovery.patch"], check=True)
+                # Expo bundles shared barrel exports even if the app never calls the hook.
+                # Reject a reintroduced store client before prebuild. The APK scan below
+                # independently rejects its endpoint in the compiled application.
+                services = Path("packages/shared/src/api/services")
+                require(not (services / "store-release.ts").exists()
+                        and "store-release" not in (services / "index.ts").read_text()
+                        and "useStoreUpdateGate" not in (mobile / "app/_layout.tsx").read_text(),
+                        "The direct wallet must not load the store update service")
                 public = {k: v for k, v in public.items() if k not in {
                     "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
         else:

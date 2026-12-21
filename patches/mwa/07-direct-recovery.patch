@@ -318,6 +318,32 @@ index 98af123..5a53333 100644
              <Text style={text}>{tr('prices')}</Text>
              <View style={styles.wrap}>
                {(['off', 'jupiter', 'coingecko'] as const)
+diff --git a/packages/shared/src/api/services/store-release.ts b/apps/mobile/src/updates/store-release.ts
+similarity index 100%
+rename from packages/shared/src/api/services/store-release.ts
+rename to apps/mobile/src/updates/store-release.ts
+diff --git a/apps/mobile/src/updates/useStoreUpdateGate.ts b/apps/mobile/src/updates/useStoreUpdateGate.ts
+index b684c99..0f6442c 100644
+--- a/apps/mobile/src/updates/useStoreUpdateGate.ts
++++ b/apps/mobile/src/updates/useStoreUpdateGate.ts
+@@ -25,11 +25,15 @@
+ import Constants from 'expo-constants';
+ import { Platform } from 'react-native';
+ import { useEffect, useState } from 'react';
+-import { isUpdateRequired, readPublishedStoreRelease, type StorePlatform } from '@salmon/shared';
++import { isUpdateRequired, type StorePlatform } from '@salmon/shared';
+ 
+ import { UPDATE_GATE_TIMEOUT_MS, withTimeout } from './useMandatoryUpdate';
+ 
+-export { STORE_RELEASE_URL } from '@salmon/shared';
++// The upstream store gate is unmounted in the independent Android app.
++// Keep its client private to this legacy module, outside the shared entrypoint.
++import { readPublishedStoreRelease, STORE_RELEASE_URL } from './store-release';
++
++export { STORE_RELEASE_URL };
+ 
+ /** Where the update button sends the user; fixed in the binary on purpose. */
+ export const STORE_URLS: Record<StorePlatform, string> = {
 diff --git a/packages/shared/src/api/services/dapp.ts b/packages/shared/src/api/services/dapp.ts
 index 4cdb9ba..8198a41 100644
 --- a/packages/shared/src/api/services/dapp.ts
@@ -467,6 +493,23 @@ index 70f738e..85830aa 100644
      return FALLBACK_RATES;
    }
  }
+diff --git a/packages/shared/src/api/services/index.ts b/packages/shared/src/api/services/index.ts
+index a6f8964..0294653 100644
+--- a/packages/shared/src/api/services/index.ts
++++ b/packages/shared/src/api/services/index.ts
+@@ -151,12 +151,6 @@ export {
+ export { getPowerupAvailability } from './powerups';
+ export type { PowerupAvailabilityEntry } from './powerups';
+ 
+-// ============================================================================
+-// Store release (the mobile store update gate)
+-// ============================================================================
+-
+-export { STORE_RELEASE_URL, readPublishedStoreRelease } from './store-release';
+-
+ // ============================================================================
+ // Staking Service (read-only)
+ // ============================================================================
 diff --git a/packages/shared/src/api/services/network.ts b/packages/shared/src/api/services/network.ts
 index 4cbe56f..bff931d 100644
 --- a/packages/shared/src/api/services/network.ts
