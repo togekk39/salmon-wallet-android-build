@@ -1,0 +1,506 @@
+diff --git a/apps/mobile/app/(app)/send/review.tsx b/apps/mobile/app/(app)/send/review.tsx
+index 8a164b8..e50650e 100644
+--- a/apps/mobile/app/(app)/send/review.tsx
++++ b/apps/mobile/app/(app)/send/review.tsx
+@@ -203,7 +203,7 @@ export default function SendReviewScreen() {
+                 layout="stacked"
+                 valueFont="mono"
+                 label={t('direct.mint')}
+-                value={token.address}
++                value={token.address.replace(/^spl:/, '')}
+               />
+               <KeyValueRow layout="stacked" label={t('direct.units')} value={tokenCosts.rawUnits} />
+               {tokenCosts.withheldUnits !== '0' && (
+diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
+index c629098..c8ea6a5 100644
+--- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
++++ b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
+@@ -15,7 +15,6 @@ import {
+   validateDestinationAccount as validateDestination,
+   type ValidationResult,
+ } from './validation';
+-import { SOL_CONSTANTS } from '../../utils/balance';
+ import { summarizeBalance } from '../portfolioTotals';
+ import type { SolanaNetwork } from '../../types/blockchain';
+ import type { SolanaWalletBalance } from '../../types/balance';
+@@ -164,8 +163,8 @@ export class SolanaReadAccount {
+ 
+     // Sort: SOL first, then by usdBalance descending
+     items.sort((a, b) => {
+-      const aIsSol = !a.mint || a.mint === SOL_CONSTANTS.ADDRESS;
+-      const bIsSol = !b.mint || b.mint === SOL_CONSTANTS.ADDRESS;
++      const aIsSol = !a.mint;
++      const bIsSol = !b.mint;
+       if (aIsSol) return -1;
+       if (bIsSol) return 1;
+       return (b.usdBalance || 0) - (a.usdBalance || 0);
+diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
+index d45551e..9503517 100644
+--- a/packages/shared/src/blockchain/solana/transfer.ts
++++ b/packages/shared/src/blockchain/solana/transfer.ts
+@@ -58,6 +58,7 @@ import { getSetComputeUnitPriceInstruction } from '@solana-program/compute-budge
+ import {
+   TOKEN_2022_PROGRAM_ADDRESS,
+   fetchMaybeToken,
++  fetchAllMaybeToken,
+   fetchMint,
+   findAssociatedTokenPda,
+   getCreateAssociatedTokenIdempotentInstruction,
+@@ -70,7 +71,7 @@ import type { Extension, TransferFee } from '@solana-program/token-2022';
+ 
+ import { parseDecimal, shiftDecimal, toBaseUnits, withinDecimals } from '../../utils/decimals';
+ import { isNativeSol } from '../../utils/tokens';
+-import { SOL_CONSTANTS } from '../../utils/balance';
++import { SOL_CONSTANTS, splMint } from '../../utils/balance';
+ import type { SolanaRpc } from './networks';
+ import { resolvePriorityFeeMicroLamports, toPriorityFeeLamports } from './priority-fee';
+ 
+@@ -389,7 +390,11 @@ async function rawTransferAmount(
+   extensions: Extension[],
+   amount: number,
+   decimals: number,
+-  { amountText, maxSource }: { amountText?: string; maxSource?: Address } = {}
++  {
++    amountText,
++    maxSource,
++    maxUnits,
++  }: { amountText?: string; maxSource?: Address; maxUnits?: bigint } = {}
+ ): Promise<bigint> {
+   const display = await readDisplayMultiplier(rpc, extensions);
+   const target = typedBaseUnits(amountText ?? amount, decimals);
+@@ -397,13 +402,16 @@ async function rawTransferAmount(
+ 
+   const multiplier = parseDecimal(display.multiplier);
+   const shown = displayToRawAmount(target, multiplier);
+-  if (!maxSource) return shown;
+-
+-  const source = await fetchMaybeToken(rpc, maxSource);
+-  if (!source.exists) return shown;
+-  const gap = shownBaseUnits(source.data.amount, multiplier) - target;
++  if (!maxSource && maxUnits === undefined) return shown;
++  let available = maxUnits;
++  if (available === undefined && maxSource) {
++    const source = await fetchMaybeToken(rpc, maxSource);
++    if (source.exists) available = source.data.amount;
++  }
++  if (available === undefined) return shown;
++  const gap = shownBaseUnits(available, multiplier) - target;
+   const tolerance = display.kind === 'interest' ? 1n : 0n;
+-  return gap >= -tolerance && gap <= tolerance ? source.data.amount : shown;
++  return gap >= -tolerance && gap <= tolerance ? available : shown;
+ }
+ 
+ /**
+@@ -647,7 +655,7 @@ export async function createSplTransaction(
+ ): Promise<TransferTransactionMessage> {
+   const { memo, references } = opts;
+ 
+-  const mintAddress = address(tokenAddress);
++  const mintAddress = address(splMint(tokenAddress));
+ 
+   // The mint's owner is its token program (classic Token or Token-2022).
+   const tokenProgram = await getAccountOwner(rpc, mintAddress);
+@@ -691,6 +699,7 @@ export async function createSplTransaction(
+   ]);
+   if (extensions.some((e) => !safeMint.has(e.__kind))) throw new Error('direct.unsupported');
+   let newAccount = false;
++  const sources: { account: Address; units: bigint }[] = [];
+   if (opts.review) {
+     if (
+       mint.programAddress !== tokenProgram ||
+@@ -698,18 +707,26 @@ export async function createSplTransaction(
+       (opts.decimals !== undefined && decimals !== opts.decimals)
+     )
+       throw new Error('direct.unsupported');
+-    const [source, destination] = await Promise.all([
+-      fetchMaybeToken(rpc, fromTokenAddress),
++    const [owned, destination] = await Promise.all([
++      rpc
++        .getTokenAccountsByOwner(
++          signer.address,
++          { mint: mintAddress },
++          { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 0 } }
++        )
++        .send(),
+       fetchMaybeToken(rpc, toTokenAddress),
+     ]);
+-    if (!source.exists) throw new Error('direct.unsupported');
++    const keys = owned.value.map((row) => row.pubkey);
++    if (new Set(keys).size !== keys.length) throw new Error('direct.unsupported');
+     newAccount = !destination.exists;
+-    for (const [account, owner] of [
+-      [source, signer.address],
+-      [destination, to],
+-    ] as const) {
+-      if (!account.exists) continue;
++    function validate(
++      account: Awaited<ReturnType<typeof fetchMaybeToken>>,
++      owner: Address,
++      incoming: boolean
++    ) {
+       if (
++        !account.exists ||
+         account.programAddress !== tokenProgram ||
+         account.data.owner !== owner ||
+         account.data.mint !== mintAddress ||
+@@ -719,16 +736,50 @@ export async function createSplTransaction(
+       for (const x of getExtensions(unwrapOption(account.data.extensions))) {
+         if (!['ImmutableOwner', 'MemoTransfer', 'TransferFeeAmount', 'CpiGuard'].includes(x.__kind))
+           throw new Error('direct.unsupported');
+-        if (owner === to && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
++        if (incoming && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
++          throw new Error('direct.unsupported');
++      }
++    }
++    if (destination.exists) validate(destination, to, true);
++    for (let i = 0; i < keys.length; i += 80) {
++      const batch = keys.slice(i, i + 80);
++      const rows = await fetchAllMaybeToken(rpc, batch);
++      if (rows.length !== batch.length) throw new Error('direct.unsupported');
++      for (const [j, account] of rows.entries()) {
++        if (!account.exists || !account.data.amount) continue;
++        validate(account, signer.address, false);
++        if (account.address !== batch[j] || account.address === toTokenAddress)
+           throw new Error('direct.unsupported');
++        sources.push({ account: account.address, units: account.data.amount });
+       }
+     }
++    // Use a single source when possible. With fees, splitting a transfer
++    // can change rounding and caps, so quote and bind each leg separately.
++    sources.sort((a, b) =>
++      a.units === b.units ? a.account.localeCompare(b.account) : a.units > b.units ? -1 : 1
++    );
+   }
+   const transferAmount = await rawTransferAmount(rpc, extensions, amount, decimals, {
+     amountText: opts.amountText,
+-    maxSource: opts.max ? fromTokenAddress : undefined,
++    maxSource: opts.max && !opts.review ? fromTokenAddress : undefined,
++    maxUnits: opts.max && opts.review ? sources.reduce((sum, s) => sum + s.units, 0n) : undefined,
+   });
+   assertMovesSomething(transferAmount);
++  if (!opts.review) sources.push({ account: fromTokenAddress, units: transferAmount });
++  const legs: { account: Address; units: bigint; fee: bigint }[] = [];
++  const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
++  let remaining = transferAmount;
++  for (const source of sources) {
++    if (!remaining) break;
++    if (legs.length >= 6) throw new Error('direct.sourceLimit');
++    const units = remaining < source.units ? remaining : source.units;
++    const fee = transferFeeConfig ? await transferFeeFor(rpc, transferFeeConfig, units) : 0n;
++    if (opts.review && fee >= units) throw new Error('direct.unsupported');
++    legs.push({ account: source.account, units, fee });
++    remaining -= units;
++  }
++  if (remaining !== 0n) throw new Error('direct.sourceBalance');
++  const fee = legs.reduce((sum, leg) => sum + leg.fee, 0n);
+ 
+   const instructions: Instruction[] = [
+     // Idempotent ATA creation: adds the instruction to the same transaction.
+@@ -745,17 +796,6 @@ export async function createSplTransaction(
+     }),
+   ];
+ 
+-  if (memo) {
+-    // `signers` is required: without it the instruction carries no accounts at
+-    // all, and the memo is not attributable to the payer.
+-    instructions.push(
+-      getAddMemoInstruction({ memo, signers: [signer] }, { programAddress: MEMO_PROGRAM_ADDRESS })
+-    );
+-  }
+-
+-  const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
+-
+-  const fee = transferFeeConfig ? await transferFeeFor(rpc, transferFeeConfig, transferAmount) : 0n;
+   if (opts.review && opts.onCosts) {
+     let rent = 0n;
+     if (newAccount) {
+@@ -778,53 +818,26 @@ export async function createSplTransaction(
+       rawUnits: transferAmount.toString(),
+     });
+   }
+-  if (transferFeeConfig) {
+-    instructions.push(
+-      withReferences(
+-        getTransferCheckedWithFeeInstruction({
+-          source: fromTokenAddress,
+-          mint: mintAddress,
+-          destination: toTokenAddress,
+-          // Must be the signer, not its address: a bare Address yields a
+-          // READONLY account meta and the authority silently loses isSigner.
+-          authority: signer,
+-          amount: transferAmount,
+-          decimals,
+-          fee,
+-        }),
+-        references
+-      )
+-    );
+-  } else {
+-    instructions.push(
+-      withReferences(
+-        opts.review
+-          ? getTransferCheckedInstruction(
+-              {
+-                source: fromTokenAddress,
+-                mint: mintAddress,
+-                destination: toTokenAddress,
+-                authority: signer,
+-                amount: transferAmount,
+-                decimals,
+-              },
+-              { programAddress: tokenProgram }
+-            )
+-          : getTransferInstruction(
+-              {
+-                source: fromTokenAddress,
+-                destination: toTokenAddress,
+-                // Same signer-vs-address constraint as above.
+-                authority: signer,
+-                amount: transferAmount,
+-              },
+-              { programAddress: tokenProgram }
+-            ),
+-        references
+-      )
+-    );
++  for (const leg of legs) {
++    if (memo)
++      instructions.push(
++        getAddMemoInstruction({ memo, signers: [signer] }, { programAddress: MEMO_PROGRAM_ADDRESS })
++      );
++    const input = {
++      source: leg.account,
++      mint: mintAddress,
++      destination: toTokenAddress,
++      authority: signer,
++      amount: leg.units,
++      decimals,
++    };
++    const ix = transferFeeConfig
++      ? getTransferCheckedWithFeeInstruction({ ...input, fee: leg.fee })
++      : opts.review
++        ? getTransferCheckedInstruction(input, { programAddress: tokenProgram })
++        : getTransferInstruction(input, { programAddress: tokenProgram });
++    instructions.push(withReferences(ix, references));
+   }
+-
+   return buildTransactionMessage(rpc, signer, instructions, opts.version);
+ }
+ 
+@@ -943,7 +956,7 @@ export async function calculateTransferFee(
+     return null;
+   }
+ 
+-  const mintAddress = address(mint);
++  const mintAddress = address(splMint(mint));
+   const owner = await getAccountOwner(rpc, mintAddress);
+ 
+   if (owner !== TOKEN_2022_PROGRAM_ADDRESS) {
+@@ -986,7 +999,7 @@ export async function requiresMemo(
+     return false;
+   }
+ 
+-  const mintAddress = address(tokenAddress!);
++  const mintAddress = address(splMint(tokenAddress!));
+   const tokenProgram = await getAccountOwner(rpc, mintAddress);
+ 
+   if (tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS) {
+diff --git a/packages/shared/src/direct/solana.ts b/packages/shared/src/direct/solana.ts
+index 9267168..4ca9bb1 100644
+--- a/packages/shared/src/direct/solana.ts
++++ b/packages/shared/src/direct/solana.ts
+@@ -17,6 +17,8 @@ export const SPL = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+ const programs = [SPL, TOKEN_2022_PROGRAM_ADDRESS];
+ type Position = { account: string; mint: string; raw: bigint; decimals: number; ui?: string };
+ export function metadata(id: SolanaNetworkId, mint: string, decimals: number) {
++  if (mint === SOL_CONSTANTS.ADDRESS && decimals === 9)
++    return { symbol: 'wSOL', name: 'Wrapped SOL', tags: ['verified'], coingeckoId: 'solana' };
+   if (USDC_MINT_BY_NETWORK[id] === mint && decimals === 6)
+     return { symbol: 'USDC', name: 'USD Coin', tags: ['verified'], coingeckoId: 'usd-coin' };
+   // Untrusted on-chain names may impersonate real assets. Identify unknowns by mint.
+@@ -81,9 +83,8 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+   ];
+   const holdings = new Map<string, Position>();
+   for (const p of tokens) {
+-    // The upstream UI reserves the wrapped SOL mint for native SOL.
+-    // Do not expose a second row that would send lamports instead.
+-    if (p.raw === 0n || p.mint === SOL_CONSTANTS.ADDRESS) continue;
++    if (p.raw === 0n) continue;
++    if (p.mint === SOL_CONSTANTS.ADDRESS) check(p.decimals === 9);
+     const held = holdings.get(p.mint);
+     if (!held) {
+       holdings.set(p.mint, { ...p });
+@@ -109,6 +110,7 @@ export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (
+ };
+ 
+ type TokenDelta = {
++  accountIndex: number | bigint;
+   owner?: string;
+   mint: string;
+   uiTokenAmount: { decimals: number | bigint; amount: string };
+@@ -190,7 +192,7 @@ function describe(
+   if (outputs.length && !inputs.length) row.type = 'send';
+   return row;
+ }
+-async function batches<A, B>(values: A[], fn: (a: A) => Promise<B>) {
++async function batches<A, B>(values: readonly A[], fn: (a: A) => Promise<B>) {
+   const result: B[] = [];
+   for (let i = 0; i < values.length; i += 3)
+     result.push(...(await Promise.all(values.slice(i, i + 3).map(fn))));
+@@ -206,8 +208,11 @@ export async function solanaHistory(
+   const limit = Math.min(25, Math.max(1, paging.limit ?? paging.pageSize ?? 10));
+   const page = paging.pageToken ?? paging.before;
+   const cursors: Record<string, string | null> = page?.startsWith('{') ? JSON.parse(page) : {};
+-  const keys = [owner, ...(await positions(id, owner)).map((t) => t.account)];
+-  const streams = await batches(keys, async (key) => {
++  check(cursors && typeof cursors === 'object' && !Array.isArray(cursors));
++  for (const [key, value] of Object.entries(cursors)) {
++    check(isAddress(key) && (value === null || (typeof value === 'string' && !!signature(value))));
++  }
++  const load = async (key: string) => {
+     const cursor = cursors[key];
+     if (cursor === null) return [];
+     const before = cursor ?? (key === owner && page && !page.startsWith('{') ? page : undefined);
+@@ -218,7 +223,43 @@ export async function solanaHistory(
+         commitment: 'confirmed',
+       })
+       .send();
+-  });
++  };
++  // A closed account disappears from getTokenAccountsByOwner. The owner
++  // stream still has transactions that created or closed it. Resolve the
++  // indexed account keys before merging the independent paged streams.
++  const [ownerRows, open] = await Promise.all([load(owner), positions(id, owner)]);
++  const txBySignature = new Map<string, Promise<ParsedTx | null>>();
++  function detail(sig: string) {
++    let promise = txBySignature.get(sig);
++    if (!promise) {
++      promise = rpc
++        .getTransaction(signature(sig), {
++          encoding: 'jsonParsed',
++          commitment: 'confirmed',
++          maxSupportedTransactionVersion: 1,
++        })
++        .send() as unknown as Promise<ParsedTx | null>;
++      txBySignature.set(sig, promise);
++    }
++    return promise;
++  }
++  const accounts = new Set<string>([...open.map((p) => p.account), ...Object.keys(cursors)]);
++  const seenTx = await batches(ownerRows, (row) => detail(row.signature));
++  for (const tx of seenTx) {
++    if (!tx?.meta) continue;
++    for (const delta of [
++      ...(tx.meta.preTokenBalances ?? []),
++      ...(tx.meta.postTokenBalances ?? []),
++    ]) {
++      if (delta.owner !== owner) continue;
++      const key = tx.transaction.message.accountKeys[safe(delta.accountIndex)]?.pubkey;
++      check(typeof key === 'string' && isAddress(key));
++      accounts.add(key);
++    }
++  }
++  accounts.delete(owner);
++  const keys = [owner, ...accounts];
++  const streams = [ownerRows, ...(await batches([...accounts], load))];
+   const rows = Array.from(new Map(streams.flat().map((row) => [row.signature, row])).values());
+   rows.sort((a, b) => Number(b.slot - a.slot));
+   const selected = rows.slice(0, limit);
+@@ -233,13 +274,7 @@ export async function solanaHistory(
+     if (count === list.length && count < limit) cursors[keys[i]] = null;
+   });
+   const transactions = await batches(selected, async (row) => {
+-    const tx = await rpc
+-      .getTransaction(row.signature, {
+-        encoding: 'jsonParsed',
+-        commitment: 'confirmed',
+-        maxSupportedTransactionVersion: 1,
+-      })
+-      .send();
++    const tx = await detail(row.signature);
+     return describe(
+       id,
+       owner,
+diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
+index d9c2d52..6a63564 100644
+--- a/packages/shared/src/hooks/useBalance.ts
++++ b/packages/shared/src/hooks/useBalance.ts
+@@ -1,3 +1,4 @@
++import { splRoute } from '../utils/balance';
+ /**
+  * useBalance Hook
+  *
+@@ -132,7 +133,7 @@ async function fetchSolanaBalance(
+       // Native SOL has no mint; routers identify it by the wrapped-SOL
+       // pubkey. The previous literal 'solana' propagated to build requests as
+       // outputMint=solana and the router rejected it → 404 No route found.
+-      address: item.mint || SOL_CONSTANTS.ADDRESS,
++      address: item.mint ? splRoute(item.mint) : SOL_CONSTANTS.ADDRESS,
+       // Native SOL is the coin page `solana`, never the wrapped mint's
+       // `wrapped-solana` a token-list entry may carry.
+       coingeckoId: !item.mint ? 'solana' : item.coingeckoId || undefined,
+diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
+index d377629..4657198 100644
+--- a/packages/shared/src/hooks/useSendFlowState.ts
++++ b/packages/shared/src/hooks/useSendFlowState.ts
+@@ -18,7 +18,7 @@ import type { FeeEstimateResult } from '../types/send';
+ import type { TransferRequest } from '../blockchain/solana/transfer-request';
+ import type { BlockchainAccount, BlockchainType } from '../types/blockchain';
+ import type { SendRecipient, SendRequest, SendToken } from '../types/ui/send-sheet';
+-import { SOL_CONSTANTS } from '../utils/balance';
++import { SOL_CONSTANTS, splRoute } from '../utils/balance';
+ import { withinDecimals } from '../utils/decimals';
+ import type { AmountShortcutKey } from './useAmountShortcuts';
+ import { useRecipientWarning } from './useRecipientWarning';
+@@ -182,7 +182,7 @@ export function useSendFlowState({
+    */
+   const startFromRequest = useCallback(
+     (transferRequest: TransferRequest, holdings: readonly SendToken[]): StartFromRequestResult => {
+-      const mint = transferRequest.splToken ?? SOL_CONSTANTS.ADDRESS;
++      const mint = transferRequest.splToken ? splRoute(transferRequest.splToken) : SOL_CONSTANTS.ADDRESS;
+       const held = holdings.find((tok) => tok.address === mint);
+       if (!held) return { ok: false, reason: 'tokenNotHeld' };
+ 
+diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
+index 27f9669..1c87ee7 100644
+--- a/packages/shared/src/locales/en/translation.json
++++ b/packages/shared/src/locales/en/translation.json
+@@ -1,5 +1,7 @@
+ {
+   "direct": {
++    "sourceLimit": "A single payment can use up to six token accounts. Try a smaller amount.",
++    "sourceBalance": "The available token accounts do not cover this amount.",
+     "networkName": "Network",
+     "mint": "Mint address",
+     "units": "Amount in base units",
+diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
+index 9214237..27253f9 100644
+--- a/packages/shared/src/locales/es/translation.json
++++ b/packages/shared/src/locales/es/translation.json
+@@ -1,5 +1,7 @@
+ {
+   "direct": {
++    "sourceLimit": "Un pago puede usar hasta seis cuentas de tokens. Prueba con una cantidad menor.",
++    "sourceBalance": "El saldo disponible en las cuentas de tokens no cubre esta cantidad.",
+     "networkName": "Red",
+     "mint": "Dirección del token",
+     "units": "Cantidad en unidades mínimas",
+diff --git a/packages/shared/src/utils/balance.ts b/packages/shared/src/utils/balance.ts
+index 8ae9f92..5ba5b72 100644
+--- a/packages/shared/src/utils/balance.ts
++++ b/packages/shared/src/utils/balance.ts
+@@ -104,3 +104,14 @@ export function compareBalances(a: bigint, b: bigint): number {
+   if (a > b) return 1;
+   return 0;
+ }
++
++// The original app routes native SOL with the wrapped mint. Use a distinct
++// UI identifier for an explicitly held SPL native-mint balance. Never pass
++// this discriminator to an RPC, a payment URI or a token instruction.
++export const WRAPPED_SOL_ROUTE = 'spl:' + SOL_CONSTANTS.ADDRESS;
++export function splRoute(mint: string): string {
++  return mint === SOL_CONSTANTS.ADDRESS ? WRAPPED_SOL_ROUTE : mint;
++}
++export function splMint(route: string): string {
++  return route === WRAPPED_SOL_ROUTE ? SOL_CONSTANTS.ADDRESS : route;
++}

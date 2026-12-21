@@ -191,7 +191,9 @@ for (const name of ['one', 'two']) {
   assert.deepEqual(upgrades, ['/ws-' + name]);
 }
 await endpoints.save(policy(root));
-console.log('PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement');
+console.log(
+  'PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement',
+);
 async function settled(sig: string) {
   for (let i = 0; i < 45; i++) {
     const state = (await r.getSignatureStatuses([sig], { searchTransactionHistory: true }).send())
@@ -266,12 +268,17 @@ import {
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
 } from '@solana/kit';
-import { getCreateAccountInstruction } from '@solana-program/system';
+import { WRAPPED_SOL_ROUTE } from '../../work/upstream/packages/shared/src/utils/balance';
+import { getCreateAccountInstruction, getTransferSolInstruction } from '@solana-program/system';
 import {
   TOKEN_2022_PROGRAM_ADDRESS,
   getInitializeTransferFeeConfigInstruction,
   getInitializeScaledUiAmountMintInstruction,
   getInitializeNonTransferableMintInstruction,
+  getInitializeAccount3Instruction,
+  getCloseAccountInstruction,
+  getSyncNativeInstruction,
+  getTokenSize,
   getMintSize,
   getInitializeMint2Instruction,
   findAssociatedTokenPda,
@@ -505,6 +512,89 @@ for (const [program, mode] of [
   });
   assert.equal(next.transactions[0].signature, transfer.txId);
   console.log('PASS token-only history missing from main address, exact delta and pagination');
+  if (mode === 'plain' || charged) {
+    // Auxiliary accounts belong to the receiver but are not their ATA.
+    const aux = await generateKeyPairSigner();
+    const size = BigInt(
+      getTokenSize(charged ? [{ __kind: 'TransferFeeAmount', withheldAmount: 0n }] : undefined),
+    );
+    await submit([
+      getCreateAccountInstruction({
+        payer: sender,
+        newAccount: aux,
+        lamports: await r.getMinimumBalanceForRentExemption(size).send(),
+        space: size,
+        programAddress: program,
+      }),
+      getInitializeAccount3Instruction(
+        { account: aux.address, mint: mint.address, owner: receiver.address },
+        { programAddress: program },
+      ),
+    ]);
+    const hidden = await submit([
+      getMintToInstruction(
+        { mint: mint.address, token: aux.address, mintAuthority: sender, amount: 1_000_001n },
+        { programAddress: program },
+      ),
+    ]);
+    const sum = net + 11 + 1000001;
+    const all = (sum / 1e6).toFixed(6);
+    assert.equal(
+      (await solanaBalances(chain, receiver.address)).find((i) => i.mint === mint.address).amount,
+      sum,
+    );
+    const fromBoth = { ...transferOptions, amountText: all };
+    const readRaw = async (a) =>
+      BigInt((await r.getTokenAccountBalance(a, { commitment: 'confirmed' }).send()).value.amount);
+    const beforeRaw = await readRaw(ata);
+    assert(
+      (await estimateFee(r, receiver, sender.address, mint.address, Number(all), fromBoth)) > 0,
+    );
+    const totalFee = charged ? Math.ceil((net + 11) / 100) + Math.ceil(1000001 / 100) : 0;
+    assert.equal(costs.withheldUnits, String(totalFee));
+    await confirmed(
+      await createTransfer(r, receiver, sender.address, mint.address, Number(all), fromBoth),
+    );
+    assert.equal(await readRaw(dest), 0n);
+    assert.equal(await readRaw(aux.address), 0n);
+    assert.equal((await readRaw(ata)) - beforeRaw, BigInt(sum - totalFee));
+    await submit([
+      getCloseAccountInstruction(
+        { account: aux.address, destination: receiver.address, owner: receiver },
+        { programAddress: program },
+      ),
+    ]);
+    assert.equal(
+      (await r.getAccountInfo(aux.address, { encoding: 'base64', commitment: 'confirmed' }).send())
+        .value,
+      null,
+    );
+    assert(
+      !(await r.getSignaturesForAddress(receiver.address, { commitment: 'confirmed' }).send()).some(
+        (i) => i.signature === hidden,
+      ),
+    );
+    let cursor;
+    const visited = new Set<string>();
+    for (let n = 0; n < 8; n++) {
+      const slice = await solanaHistory(chain, receiver.address, { limit: 1, before: cursor });
+      const row = slice.transactions[0];
+      assert(row && !visited.has(row.signature));
+      visited.add(row.signature);
+      if (row.signature === hidden) {
+        assert(row.inputs.some((i) => i.contract === mint.address && i.amount === '1000001'));
+        break;
+      }
+      assert(slice.hasMore && slice.oldestSignature);
+      cursor = slice.oldestSignature;
+    }
+    assert(visited.has(hidden));
+    console.log(
+      'PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination',
+      program === SPL ? 'SPL' : 'Token-2022',
+      mode,
+    );
+  }
   console.log(
     'PASS ' +
       (program === SPL ? 'SPL' : 'Token-2022') +
@@ -513,6 +603,37 @@ for (const [program, mode] of [
       ' ATA creation and exact rent, transfer checked, exact balance and history',
   );
 }
+
+const [wrapped] = await findAssociatedTokenPda({
+  owner: sender.address,
+  mint: SOL_ADDRESS,
+  tokenProgram: SPL,
+});
+await submit([
+  getCreateAssociatedTokenIdempotentInstruction({
+    payer: sender,
+    ata: wrapped,
+    owner: sender.address,
+    mint: SOL_ADDRESS,
+    tokenProgram: SPL,
+  }),
+  getTransferSolInstruction({ source: sender, destination: wrapped, amount: 5_000_000n }),
+  getSyncNativeInstruction({ account: wrapped }, { programAddress: SPL }),
+]);
+const nativeBefore = await checkBalance(receiver.address);
+const wrappedOpts = { ...opts, amountText: '0.002', decimals: 9 };
+assert((await estimateFee(r, sender, receiver.address, WRAPPED_SOL_ROUTE, 0.002, wrappedOpts)) > 0);
+await confirmed(
+  await createTransfer(r, sender, receiver.address, WRAPPED_SOL_ROUTE, 0.002, wrappedOpts),
+);
+const mixed = await solanaBalances(chain, receiver.address);
+assert.equal(mixed[0].amount, nativeBefore);
+assert.equal(mixed.find((i) => i.mint === SOL_ADDRESS).amount, 2000000);
+assert.equal(
+  (await r.getTokenAccountBalance(wrapped, { commitment: 'confirmed' }).send()).value.amount,
+  '3000000',
+);
+console.log('PASS independent wrapped SOL balance, checked SPL transfer, native balance unchanged');
 console.log('PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe');
 // Refusal is exercised through the actual REST interceptors. The loopback server
 // would see a URL if a legacy request escaped.
@@ -541,7 +662,7 @@ await endpoints.init(store, async (url, init) => {
 for (const prices of ['jupiter', 'coingecko']) {
   await endpoints.save({ ...originalPolicy, customOnly: false, prices });
   assert.deepEqual(await optionalPrices('solana-mainnet', originalItems), originalItems);
-  assert.equal(await checkBalance(receiver.address), 10000000);
+  assert.equal(await checkBalance(receiver.address), nativeBefore);
 }
 assert.equal(deniedPrices.size, 2);
 console.log(

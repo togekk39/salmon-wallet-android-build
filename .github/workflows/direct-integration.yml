@@ -2,7 +2,7 @@ name: Direct chain tests
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [patches/mwa/06-reviewed-lock.patch, 'tests/direct/*', patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
+    paths: [patches/mwa/06-reviewed-lock.patch, 'tests/direct/*', 'tests/chain/*', patches/mwa/07-direct-recovery.patch, patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
 permissions:
   contents: read
 env:
@@ -28,9 +28,13 @@ jobs:
           cd work/upstream
           git apply --whitespace=error ../../patches/mwa/04-seed-length.patch
           git apply --whitespace=error ../../patches/mwa/05-direct-rpc.patch
+          git apply --whitespace=error ../../patches/mwa/07-direct-recovery.patch
           echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
       - name: Bitcoin regtest and public Esplora testnet reads
         run: bash tests/direct/bitcoin.sh
+      - name: Real Esplora regtest, PSBT, broadcast, mempool and confirmation
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/chain/esplora.sh
       - name: Test Solana on isolated Agave with real blocks
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: bash tests/direct/validator.sh
