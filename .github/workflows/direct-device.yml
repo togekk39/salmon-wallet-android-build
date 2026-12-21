@@ -12,4 +12,4 @@ jobs:
     with:
       build: '50853177847'
       commit: 31613d8a9e6d10d9591aebec3c085a4582b6197e
-      cases: '["bitcoin","migration","payment"]'
+      cases: '["migration"]'

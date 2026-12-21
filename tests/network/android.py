@@ -33,6 +33,9 @@ m.IDS+=("home-send-button","balance-chain-selector-option-solana-devnet","send-r
         "send-review-network","send-confirm-button","send-review-fee","send-review-insufficient","send-failure",
         "tx-success-continue-button","send-recipient-screen","send-review-screen","send-amount-screen",
         "token-row-SOL","test-spl","settings-developer-networks-toggle")
+m.IDS += ("balance-chain-selector", "balance-chain-selector-option-solana-mainnet",
+          "balance-chain-selector-option-bitcoin-mainnet", "balance-chain-selector-option-solana-testnet",
+          "balance-chain-selector-option-bitcoin-testnet")
 m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis", "rpc-done",
           "settings-unverified-tokens-toggle", "developer-on", "unverified-on",
           "balance-chain-selector-option-solana-localnet", "balance-chain-selector-option-bitcoin-regtest")
@@ -176,6 +179,11 @@ def import_public_vector(password):
         tap(skip)
     if m.smoke.HOME not in controls:
         tap(done)
+    if migration:
+        decline = "analytics-consent-decline"
+        if decline in wait(decline, "wallet-header-copy-address", timeout=100):
+            tap(decline)
+            print("PASS declined analytics in the archived c6", flush=True)
     wait("wallet-header-copy-address", timeout=100)
     m.offline()
     print("PASS c6 BIP39 public vector restored with legacy catalog" if migration else
@@ -496,18 +504,20 @@ def local_network(password):
     time.sleep(3)
     print("PASS developer settings changed, verifying chain selection", flush=True)
     tab = "balance-chain-selector-option-" + chain
-    for _ in range(3):
+    for _ in range(6):
         controls = m.screen(launcher=True)
         if tab in controls:
             break
-        if not bitcoin:
-            time.sleep(2)
-            continue
-        # Scroll the actual chain selector into view when it exceeds the width.
-        devnet = controls.get("balance-chain-selector-option-solana-devnet")
-        if devnet:
-            y = devnet[1]
-            adb("shell", f"input swipe 1350 {y} 120 {y} 600")
+        tabs = sorted(key for key in controls if key.startswith("balance-chain-selector-option-"))
+        print("Chain selector in view", tabs, flush=True)
+        if tabs:
+            # Use the actual UI bounds. On an Android 13 emulator the display
+            # may be smaller than the requested override, especially after IME use.
+            left = min(controls[k][0] for k in tabs)
+            right = max(controls[k][0] for k in tabs)
+            y = controls[tabs[0]][1]
+            if right - left > 60:
+                adb("shell", f"input swipe {right} {y} {left} {y} 520")
         time.sleep(2)
     tap(tab)
     print("Selected developer account", chain, flush=True)
