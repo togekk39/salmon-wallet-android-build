@@ -550,6 +550,24 @@ def payment_flow(password):
         check(not tally["blocked"] and not tally["salmon"] and not blocked, "unexpected destination during payment")
 
 
+def audit_log(password):
+    # The only credentials generated here are this AVD's disposable password
+    # and an imported public test vector. No raw log bytes leave the device.
+    m.require_test_avd()
+    _, uid = m.smoke.installed()
+    check(uid.isdecimal() and int(uid)>=10000, "log audit UID")
+    command = r"""read -r fixture || exit 1
+logcat --help | grep -q -- '--uid' || exit 1
+set -o pipefail
+logcat -b main -b system -b crash -d -v brief --uid=APP_UID |
+  grep -Eic "$fixture|abandon abandon abandon|[?&](api[_-]?key|access[_-]?token)=[a-zA-Z0-9_-]{8,}|(private[_-]?key|mnemonic|seed[_-]?phrase|secret[_-]?key)[^[:alnum:]]{1,8}[a-z0-9+/ ]{28,}|https?://([a-z0-9.-]+\.)?salmonwallet\.io/"
+code=$?
+[ "$code" = 0 ] || [ "$code" = 1 ]""".replace("APP_UID", uid)
+    count = adb("shell", "-T", command, data=password+b"\n")
+    check(count == "0", "log marker present or UID inspection unavailable")
+    print("PASS on-device wallet UID log marker scan of retained main, system and crash buffers", flush=True)
+
+
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
@@ -561,18 +579,22 @@ def main():
     m.offline()
     wait("wallet-header-copy-address")
     if os.getenv("DIRECT_BIOMETRIC") == "true":
+        audit_log(password)
         qr()
         tally, denied = report()
         check(not any(tally.values()) and not denied, "biometric offline traffic")
         return
     if os.getenv("DIRECT_PAYMENT") == "true":
         payment_flow(password)
+        audit_log(password)
         return
     if os.getenv("DIRECT_ACCOUNTS") == "true":
         account_flow(password)
+        audit_log(password)
         return
     if os.getenv("DIRECT_POLICY") == "true":
         settings_flow(password)
+        audit_log(password)
         return
     qr()
     print("Testing cold unlock and native balance with only RPC reachable", flush=True)
@@ -606,6 +628,7 @@ def main():
     check(tally["api.mainnet-beta.solana.com"] >= 1 and tally["salmon"] == 0
           and tally["blocked"] == 0 and denied == 0, "network policy or traffic expectation failed")
     print("PASS no blocked or Salmon destinations during observed Release flow", flush=True)
+    audit_log(password)
 
 
 if __name__ == "__main__":
