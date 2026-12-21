@@ -28,7 +28,7 @@ device root
 device wait-for-device
 [[ $(device shell id -u) == 0 ]]
 # This CI AOSP image has an ephemeral writable system. Restore stock labels.
-device remount > "$LEDGER_DIR/mount.log"
+device remount 2>&1 | tee "$LEDGER_DIR/mount.log"
 if grep -qi 'reboot' "$LEDGER_DIR/mount.log"; then
   echo "Initializing temporary AOSP system overlay"
   device reboot
