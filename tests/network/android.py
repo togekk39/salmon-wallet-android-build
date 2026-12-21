@@ -102,9 +102,11 @@ def cold_unlock(password):
     adb("shell", "am force-stop " + m.WALLET)
     check("Status: ok" in adb("shell", "am start -W -n " + m.WALLET + "/.MainActivity"), "cold launch")
     wait(m.smoke.LOCK, timeout=100)
+    print("Cold wallet lock present", flush=True)
     m.enter(m.smoke.LOCK, password, launcher=True)
     tap("lock-unlock-button")
     wait("wallet-header-copy-address", timeout=100)
+    print("PASS password unlocked retained test wallet", flush=True)
 
 
 def qr():
@@ -499,9 +501,8 @@ def local_network(password):
     # Android Back can leave the task when a restored wallet entered settings
     # as its first route. Check actual persistence with an offline cold restart.
     m.offline()
-    time.sleep(2)
-    adb("shell", "am force-stop " + m.WALLET)
-    adb("shell", "wm size 1500x3600")
+    print("Developer toggles confirmed on screen", flush=True)
+    time.sleep(6)
     cold_unlock(password)
     print("PASS developer settings changed, verifying chain selection after restart", flush=True)
     tab = "balance-chain-selector-option-" + chain

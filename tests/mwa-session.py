@@ -80,9 +80,11 @@ def screen(*, launcher=False):
             x1, y1, x2, y2 = map(int, parts[3:])
             if x2 > x1 and y2 > y1:
                 controls[parts[0]] = ((x1+x2)//2, (y1+y2)//2, y2-y1, parts[1:3] == ["true", "true"])
-    check(not controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
-                                 "lock-error", "lock-throttle-notice", "wallet-init-error", "update-required"},
-          "unexpected signing request, refusal or wallet error")
+    blocked = controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
+                                 "lock-error", "lock-throttle-notice", "wallet-init-error", "update-required"}
+    if blocked:
+        diagnose()
+        raise SystemExit("MWA check failed: unexpected signing, refusal or wallet error " + ", ".join(sorted(blocked)))
     return controls
 
 
