@@ -112,6 +112,23 @@ async function waitFor<T>(
   }
   throw Error("Index did not catch up");
 }
+// Non-sensitive measurements for the integrated sendBitcoin tests.
+export let evidence: {
+  submissions: number;
+  dropped: number;
+  spent: string[];
+  parents: string[];
+  amounts: number[];
+  submitted: string;
+  confirmed: string;
+  destination: string;
+  value: number;
+  fee: number;
+  localFailure: string;
+  failure: { success: boolean; txId?: string; error?: string };
+  attemptsOnFailure: number;
+  pendingOnFailure: string[];
+};
 try {
   const state = tmp + "/state.json";
   await endpoints.init(
@@ -312,6 +329,7 @@ try {
   const from = { node, address, publicKey: node.publicKey };
   const target = receive(4);
   let prepared: Transaction | undefined;
+  const previousPosts = submissions;
   const refused = await sendBitcoin(
     BITCOIN_NETWORKS[chain], from, target, 0.001,
     fetchUtxos, async (id, sender, raw) => {
@@ -325,6 +343,8 @@ try {
   );
   assert(prepared && !refused.success && refused.error);
   assert.equal(refused.txId, prepared.getId());
+  const attemptsOnFailure = submissions - previousPosts;
+  const pendingOnFailure = JSON.parse(run("getrawmempool"));
   assert.equal(submissions, 3);
   assert.deepEqual(JSON.parse(run("getrawmempool")), []);
   await endpoints.save({ ...initialPolicy(), customOnly: true, nodes: { [chain]: [endpoint] } });
@@ -332,6 +352,7 @@ try {
   assert.equal((await api.utxos(target)).length, 0);
   console.log("PASS sendBitcoin real input, node removed before submission, failure with correct local txid, no POST");
   const txids = new Set<string>();
+  const amounts: number[] = [];
   for (const amount of [0.002, 0.003]) {
     const paid = await sendBitcoin(
       BITCOIN_NETWORKS[chain], from, target, amount,
@@ -344,7 +365,9 @@ try {
     run("generatetoaddress", "1", receive(2));
     await waitFor(() => api.status(paid.txId!), (s) => s.confirmed);
     const received = await waitFor(() => api.utxos(target), (list) => list.length === txids.size);
-    assert.equal(received.find((u) => u.txid === paid.txId)?.satoshis, amount * 1e8);
+    const credited = received.find((u) => u.txid === paid.txId)!.satoshis;
+    assert.equal(credited, amount * 1e8);
+    amounts.push(credited);
   }
   const collector = leaf(4);
   const finalAddress = payments.p2wpkh({ pubkey: leaf(5).publicKey, network: networks.regtest }).address!;
@@ -364,6 +387,19 @@ try {
   assert.equal((await api.utxos(finalAddress))[0].satoshis, 450000);
   assert.equal((await api.utxos(target))[0].satoshis, 49264);
   assert.equal(submissions, 6);
+  evidence = {
+    submissions, dropped, attemptsOnFailure, pendingOnFailure, amounts,
+    parents: [...txids],
+    spent: mined.ins.map((i) => Buffer.from(i.hash).reverse().toString("hex")),
+    submitted: sweep.txId,
+    confirmed: mined.getId(),
+    destination: finalAddress,
+    value: (await api.utxos(finalAddress))[0].satoshis,
+    fee: amounts.reduce((sum, amount) => sum + amount, 0) -
+      mined.outs.reduce((sum, output) => sum + Number(output.value), 0),
+    failure: refused,
+    localFailure: prepared.getId(),
+  };
   assert.deepEqual(JSON.parse(run("getrawmempool")), []);
   console.log("PASS sendBitcoin two mined sends, 200000 and 300000 sat, spend both to Bech32, fee 736 sat, no duplicate");
 } finally {

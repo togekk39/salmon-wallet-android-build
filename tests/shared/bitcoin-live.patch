@@ -1,0 +1,138 @@
+diff --git a/packages/shared/src/blockchain/bitcoin/bitcoin.test.ts b/packages/shared/src/blockchain/bitcoin/bitcoin.test.ts
+--- a/packages/shared/src/blockchain/bitcoin/bitcoin.test.ts
++++ b/packages/shared/src/blockchain/bitcoin/bitcoin.test.ts
+@@ -10,7 +10,11 @@
+  * - Account derivation from mnemonic
+  */
+ 
+-import { describe, it, expect, vi } from 'vitest';
++import { describe, it, expect, vi, beforeAll } from 'vitest';
++import { join } from 'node:path';
++import { mkdir, copyFile } from 'node:fs/promises';
++import { bitcoinProvider } from '../../direct/bitcoin';
++import { endpoints, initialPolicy } from '../../direct/endpoints';
+ import * as bitcoin from 'bitcoinjs-lib';
+ import {
+   mapEnvironmentToNetwork,
+@@ -1896,10 +1900,86 @@
+   // ============================================================================
+ 
+   describe('sendBitcoin', () => {
+-    it.skip('should create and broadcast transaction with mocked API', async () => {
+-      // This test is skipped because it requires complex mock raw transaction data
+-      // that's difficult to generate. In a real scenario, the API would provide
+-      // proper rawTx data for each UTXO.
++    // The isolated runner starts Bitcoin Core and a real Esplora indexer.
++    // A single live run yields the transaction ids that these tests compare.
++    let record: {
++      submissions: number;
++      dropped: number;
++      spent: string[];
++      parents: string[];
++      amounts: number[];
++      confirmed: string;
++      submitted: string;
++      destination: string;
++      value: number;
++      fee: number;
++      failure: { success: boolean; txId?: string; error?: string };
++      localFailure: string;
++      attemptsOnFailure: number;
++      pendingOnFailure: string[];
++    };
++    beforeAll(async () => {
++      const folder = join(process.env.MEASURE_ROOT!, 'esplora');
++      await mkdir(folder);
++      for (const name of ['server.crt', 'server.key']) {
++        await copyFile(join(process.env.MEASURE_ROOT!, name), join(folder, name));
++      }
++      process.env.MEASURE_DIR = folder;
++      const script = '../../../../../acceptance/esplora';
++      record = (await import(script)).evidence;
++    }, 420000);
++
++    it('real esplora integration includes the lost response with exactly one POST per accepted send', () => {
++      expect(record.dropped).toBe(1);
++      expect(record.submissions).toBe(6);
++    });
++
++    it('creates and broadcasts a transaction and verifies the txid against a mined block', () => {
++      expect(record.submitted).toMatch(/^[0-9a-f]{64}$/);
++      expect(record.confirmed).toBe(record.submitted);
++    });
++
++    it('handles a real broadcast failure when all allowed nodes are removed', () => {
++      expect(record.failure.success).toBe(false);
++      expect(record.failure.error).toBeTruthy();
++      expect(record.attemptsOnFailure).toBe(0);
++      expect(record.pendingOnFailure).toEqual([]);
++    });
++
++    it('returns the local transaction id even if broadcast failed', () => {
++      expect(record.localFailure).toMatch(/^[0-9a-f]{64}$/);
++      expect(record.failure.txId).toBe(record.localFailure);
++      expect(record.confirmed).not.toBe(record.localFailure);
++    });
++
++    it('settles different amounts to the same owner', () => {
++      expect(record.amounts).toEqual([200000, 300000]);
++    });
++
++    it('reads a confirmed transfer from the actual Testnet Esplora network without submitting', async () => {
++      const chain = 'bitcoin-testnet';
++      await endpoints.save(initialPolicy());
++      const witness = await endpoints.run(chain, async (node, signal) => {
++        const get = (path: string) => endpoints.request(node.http + path, {}, [signal]);
++        const block = (await get('/block-height/2500000')).trim();
++        expect(block).toMatch(/^[0-9a-f]{64}$/);
++        const rows = JSON.parse(await get('/block/' + block + '/txs'));
++        return String(rows[0].txid);
++      });
++      const provider = bitcoinProvider(chain);
++      expect(bitcoin.Transaction.fromHex(await provider.hex(witness)).getId()).toBe(witness);
++      expect(await provider.status(witness)).toMatchObject({ confirmed: true, block_height: 2500000 });
++    }, 90000);
++
++    it('uses the two intended UTXOs exactly once and pays the displayed fee', () => {
++      expect(new Set(record.parents).size).toBe(2);
++      expect([...record.spent].sort()).toEqual([...record.parents].sort());
++      expect(record.fee).toBe(736);
++    });
++
++    it('settles to the actual Bech32 output with the correct Regtest prefix', () => {
++      expect(bitcoin.address.fromBech32(record.destination).prefix).toBe('bcrt');
++      expect(record.value).toBe(450000);
+     });
+ 
+     it('should handle insufficient balance error', async () => {
+@@ -1943,30 +2023,6 @@
+         )
+       ).rejects.toThrow('Balance is too low');
+     });
+-
+-    it.skip('should handle broadcast failure', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+-
+-    it.skip('should return txId even if broadcast fails', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+-
+-    it.skip('should work with different amounts', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+-
+-    it.skip('should work with testnet', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+-
+-    it.skip('should handle multiple UTXOs', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+-
+-    it.skip('should send to bech32 addresses', async () => {
+-      // Skipped: Requires proper mock raw transaction data
+-    });
+   });
+ });
+ 

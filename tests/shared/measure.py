@@ -29,8 +29,8 @@ for name in ("direct/classic", "direct/local", "chain/market", "chain/skr", "cha
     if "process.exit" in body or "process.argv" in body or body.count("assert") != source.count("assert"):
         raise ValueError("Unexpected integration script change")
     (dest / (file + ".ts")).write_text(body)
-    if file == "classic":
-        continue  # imported and executed by the local ledger scenario
+    if file in ("classic", "esplora"):
+        continue  # imported by local.ts and bitcoin.test.ts respectively
     path = upstream / f"packages/shared/src/direct/{file}.acceptance.test.ts"
     with path.open("x") as target:
         target.write(f"""import {{ it }} from 'vitest';

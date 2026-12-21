@@ -31,7 +31,7 @@ jobs:
             sed 's/"versionCode": 1,/"versionCode": 7,/' "$file" | git apply --whitespace=error -
           done
           sha256sum package.json pnpm-lock.yaml
-          for file in ../../tests/direct/upstream-unit.patch ../../tests/shared/direct-contracts.patch; do
+          for file in ../../tests/direct/upstream-unit.patch ../../tests/shared/direct-contracts.patch ../../tests/shared/bitcoin-live.patch; do
             git apply --numstat "$file" | cut -f3 | grep -Ev '\.test\.tsx?$' > "$RUNNER_TEMP/other" || [[ $? == 1 ]]
             test ! -s "$RUNNER_TEMP/other"
             git apply --whitespace=error "$file"

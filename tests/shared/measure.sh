@@ -22,7 +22,8 @@ from pathlib import Path
 import sys
 log = re.sub(r"\x1b\[[0-9;]*m", "", Path(sys.argv[1]).read_text(errors="replace"))
 for file in ("local","esplora","market","privacy","derivation","skr"):
-    if not re.search(r"\b"+file+r"\.acceptance\.test\.ts\b", log):
+    pattern = "real esplora integration" if file == "esplora" else r"\b"+file+r"\.acceptance\.test\.ts\b"
+    if not re.search(pattern, log):
         raise SystemExit("Missing execution evidence for "+file)
     print("Observed integration file", file)
 for path in sorted(set(re.findall(r"(?:acceptance/|src/direct/)[a-zA-Z0-9-]+(?:\.acceptance\.test)?\.ts:\d+:\d+", log)))[:20]:
