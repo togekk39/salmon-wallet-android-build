@@ -86,7 +86,9 @@ const server = createServer(
   },
 );
 const sockets = new Set<import('node:net').Socket>();
+const upgrades: string[] = [];
 server.on('upgrade', (req, socket, head) => {
+  upgrades.push(req.url!);
   const remote = connect(18900, '127.0.0.1', () => {
     remote.write(
       'GET / HTTP/1.1\r\n' +
@@ -170,6 +172,26 @@ await endpoints.init(store, fetch);
 assert(endpoints.current.customOnly && endpoints.list(chain).length === 1);
 const provider = directSolana(chain);
 const r = provider.rpc;
+for (const name of ['one', 'two']) {
+  const previous = endpoints.signal;
+  const http = root + '/' + name;
+  const ws = root.replace('https:', 'wss:') + '/ws-' + name;
+  await endpoints.save({ ...policy(), nodes: { [chain]: [{ http, ws }] } });
+  assert(previous.aborted);
+  traffic.clear();
+  upgrades.length = 0;
+  assert.equal(directSolana(chain).rpc, r);
+  assert.equal((await r.getBalance(sender.address).send()).value, 0n);
+  const cancel = new AbortController();
+  await provider.subscriptions
+    .accountNotifications(receiver.address, { encoding: 'base64', commitment: 'confirmed' })
+    .subscribe({ abortSignal: cancel.signal });
+  cancel.abort();
+  assert.deepEqual([...traffic], ['/' + name]);
+  assert.deepEqual(upgrades, ['/ws-' + name]);
+}
+await endpoints.save(policy(root));
+console.log('PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement');
 async function settled(sig: string) {
   for (let i = 0; i < 45; i++) {
     const state = (await r.getSignatureStatuses([sig], { searchTransactionHistory: true }).send())

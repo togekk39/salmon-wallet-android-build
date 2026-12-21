@@ -338,3 +338,58 @@ index 4543d20..2adaaaf 100644
      });
    });
  
+diff --git a/packages/shared/src/blockchain/solana/SolanaAccount.test.ts b/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
+index 45936b9..6dae8c5 100644
+--- a/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
++++ b/packages/shared/src/blockchain/solana/SolanaAccount.test.ts
+@@ -49,30 +49,28 @@ describe('SolanaAccount', () => {
+     vi.clearAllMocks();
+   });
+ 
+-  it('caches the kit rpc client per node url and derives the subscriptions endpoint', async () => {
++  it('keeps one policy-driven client per chain, ignores legacy node overrides and releases both transports', async () => {
+     const account = await createAccount();
+-    const network = SOLANA_NETWORKS['solana-mainnet'];
+-    const originalNodeUrl = network.config.nodeUrl;
+-
++    const other = await createAccount(undefined, SOLANA_NETWORKS['solana-devnet']);
++    const config = SOLANA_NETWORKS['solana-mainnet'].config;
++    const { nodeUrl, wsUrl } = config;
+     const rpc = account.getRpc();
+-    const derived = account.getRpcSubscriptions();
+-    expect(account.getRpc()).toBe(rpc);
+-    expect(account.getRpcSubscriptions()).toBe(derived);
+-
+-    network.config.nodeUrl = 'https://new-rpc.example';
+-    const rebuilt = account.getRpc();
+-    expect(rebuilt).not.toBe(rpc);
+-
+-    // A same-host wsUrl from the backend wins over the derivation.
+-    network.config.wsUrl = 'wss://new-rpc.example/ws';
+-    expect(account.getRpcSubscriptions()).not.toBe(derived);
+-
+-    // disconnect() drops every cached client, not just the connection.
+-    await account.disconnect();
+-    expect(account.getRpc()).not.toBe(rebuilt);
+-
+-    delete network.config.wsUrl;
+-    network.config.nodeUrl = originalNodeUrl;
++    const subscriptions = account.getRpcSubscriptions();
++    try {
++      expect(other.getRpc()).not.toBe(rpc);
++      expect(other.getRpcSubscriptions()).not.toBe(subscriptions);
++      config.nodeUrl = 'https://new-rpc.example';
++      config.wsUrl = 'wss://new-rpc.example/ws';
++      expect(account.getRpc()).toBe(rpc);
++      expect(account.getRpcSubscriptions()).toBe(subscriptions);
++      await account.disconnect();
++      expect(account.getRpc()).not.toBe(rpc);
++      expect(account.getRpcSubscriptions()).not.toBe(subscriptions);
++    } finally {
++      config.nodeUrl = nodeUrl;
++      if (wsUrl === undefined) delete config.wsUrl;
++      else config.wsUrl = wsUrl;
++    }
+   });
+ 
+   it('reads the balance through the kit rpc at the configured commitment', async () => {

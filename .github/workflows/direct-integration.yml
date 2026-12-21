@@ -52,8 +52,12 @@ jobs:
             src/utils/{mwa,mwa-sign}.test.ts src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
             src/hooks/{useAvailableNetworks.security,useAvailableNetworks,useDerivedFindRows}.test.ts \
             src/crypto/{biometric-seal,password,public-key,encryption,private-key,mnemonic.property,encrypt-mnemonics}.test.ts
+          pnpm exec vitest run src/blockchain/solana/{seed-vault-signer,signing,SolanaAccount}.test.ts \
+            src/utils/{seed-vault-account,seed-phrase,account,walletCards}.test.ts \
+            src/core/{signing/{index,received},verify/{solana-transaction,swap-effects}}.test.ts \
+            src/hooks/{useSeedPhraseEntryLogic.test.ts,useWalletsScreen.test.tsx}
           cd ../../apps/mobile
           node --no-warnings ../../node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath \
             src/mwa/{MwaRoot.test.tsx,MwaRequest.test.tsx,MwaRequestDetails.test.tsx,sessionOpen.test.ts,useMwaSession.test.ts} \
             src/components/{QRCode/QRCode,QRScanner/QRScanner,SolanaPayRequestSheet/SolanaPayRequestSheet}.test.tsx \
-            src/security/biometricStore.test.ts __tests__/app/{password,send-solana-pay}.test.tsx
+            src/seed-vault/{bridge,useDeviceCapabilities}.test.ts src/security/biometricStore.test.ts __tests__/app/{password,send-solana-pay}.test.tsx

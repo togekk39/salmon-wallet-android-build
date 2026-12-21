@@ -35,9 +35,9 @@ def read(url, body=None):
 
 # Reject a successful response from the wrong chain as well as transport errors.
 GENESIS = {
-    'api.mainnet-beta.solana.com': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
-    'api.devnet.solana.com': 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
-    'api.testnet.solana.com': '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
+    'solana-mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+    'solana-devnet': 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+    'solana-testnet': '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
     'mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
     'testnet': '000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943',
 }
@@ -51,7 +51,9 @@ for provider in ('api.mainnet-beta.solana.com', 'api.devnet.solana.com', 'api.te
             value = json.loads(read(url, b'{"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}'))['result']
         else:
             value = read(url+'/block-height/0').strip()
-        expected = GENESIS.get(provider, GENESIS['testnet' if '/testnet/' in provider else 'mainnet'])
+        key = ('solana-' + provider.split('.')[1] if provider.endswith('solana.com')
+               else 'testnet' if '/testnet/' in provider else 'mainnet')
+        expected = GENESIS[key]
         if value != expected:
             raise ValueError()
         print('READ', provider, value, round((time.monotonic()-start)*1000), 'ms')
