@@ -152,7 +152,7 @@ def network_connected():
 
 
 @contextmanager
-def catalog():
+def catalog(*, initial_count=None):
     """The runner supplies a host-restricted CONNECT proxy. Keep TLS intact."""
     offline()
     if smoke.installed()[0] >= 7:
@@ -163,6 +163,10 @@ def catalog():
         return
     counter = Path(os.environ["CATALOG_COUNT"])
     initial = int(counter.read_text())
+    if initial_count is not None:
+        check(os.getenv("DIRECT_BTC_MIGRATION") == "true" and initial_count == 0 and initial >= 0,
+              "expected a fresh tunnel for the entire legacy import")
+        initial = initial_count
     proxy = adb("shell", "settings get global http_proxy")
     check(re.fullmatch(r"(10\.0\.2\.2|127\.0\.0\.1):[1-9]\d{0,4}", proxy), "expected isolated catalog proxy")
     try:

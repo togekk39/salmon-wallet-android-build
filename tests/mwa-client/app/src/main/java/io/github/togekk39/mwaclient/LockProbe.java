@@ -17,6 +17,8 @@ public final class LockProbe extends Instrumentation {
             "account-add-method-watch-only", "account-add-watch-only-input", "account-add-watch-only-continue-button",
             "account-add-name-input", "account-add-confirm-button", "account-add-reauth-password",
             "account-add-reauth-confirm-button", "account-name-input", "account-name-save-button",
+            "settings-item-developer-networks", "settings-item-unverifiedTokens", "settings-item-help",
+            "settings-item-security", "settings-item-language", "settings-item-about", "settings-item-trusted-apps",
             "settings-item-accounts", "settings-panel-accounts", "account-add-button", "confirm-dialog-confirm",
             "confirm-dialog-password", "confirm-dialog-hold", "confirm-dialog-error", "test-watch-rename",
             "test-watch-card", "test-watch-remove", "test-watch-active", "test-watch-renamed", "test-other-card",
@@ -139,6 +141,11 @@ public final class LockProbe extends Instrumentation {
                 } else id = "test-other-card";
             }
         }
+        if (node.isCheckable()) {
+            String label = String.valueOf(node.getContentDescription());
+            if (label.equals("Developer Networks")) id="settings-developer-networks-toggle";
+            if (label.equals("Show unverified tokens")) id="settings-unverified-tokens-toggle";
+        }
         boolean solana = paymentMint!=null && paymentMint.matches("[1-9A-HJ-NP-Za-km-z]{32,44}");
         boolean payment = solana || bitcoin;
         if(solana && id!=null && id.equals("token-row-"+paymentMint.substring(0,4)+"…"+paymentMint.substring(paymentMint.length()-4)))id="test-spl";
@@ -166,6 +173,8 @@ public final class LockProbe extends Instrumentation {
                     id.equals("test-other-card") || id.equals("test-watch-card") ||
                     id.equals("account-name-save-button") || id.equals("account-add-watch-only-continue-button"))) {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if (settings && localLedger && id.equals("settings-screen") && node.isScrollable()) {
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
                 } else if (settings && localLedger && id.equals("rpc-genesis") && node.isEditable() &&
                         genesis != null && genesis.matches("[1-9A-HJ-NP-Za-km-z]{32,44}")) {
                     Bundle value = new Bundle();

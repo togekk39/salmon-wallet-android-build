@@ -36,7 +36,9 @@ m.IDS+=("home-send-button","balance-chain-selector-option-solana-devnet","send-r
 m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis", "rpc-done",
           "settings-unverified-tokens-toggle", "developer-on", "unverified-on",
           "balance-chain-selector-option-solana-localnet", "balance-chain-selector-option-bitcoin-regtest")
-m.IDS += ("onboarding-networks-option-solana-bitcoin", "token-row-BTC")
+m.IDS += ("onboarding-networks-option-solana-bitcoin", "token-row-BTC",
+          "settings-item-developer-networks", "settings-item-unverifiedTokens", "settings-item-help",
+          "settings-item-security", "settings-item-language", "settings-item-about", "settings-item-trusted-apps")
 local = os.getenv("DIRECT_LOCAL") == "true"
 bitcoin = os.getenv("DIRECT_BTC") == "true"
 migration = os.getenv("DIRECT_BTC_MIGRATION") == "true"
@@ -149,7 +151,10 @@ def report():
 
 def import_public_vector(password):
     m.require_test_avd()
-    print("Starting recovery from public BIP39 fixture offline", flush=True)
+    # A loopback proxy is reachable even in airplane mode. Count verified
+    # connections from the start of recovery, including the initial catalog load.
+    before = int(Path(os.environ["CATALOG_COUNT"]).read_text()) if migration else None
+    print("Starting legacy public recovery" if migration else "Starting recovery from public BIP39 fixture offline", flush=True)
     check(adb("shell", "am get-current-user") == "0", "disposable primary user")
     check(adb("shell", "pm clear --user 0 " + m.WALLET) == "Success", "test reset")
     m.smoke.start()
@@ -163,7 +168,7 @@ def import_public_vector(password):
     m.enter("password-input", password, launcher=True)
     m.enter("password-confirm-input", password, launcher=True)
     done, skip = "success-go-to-wallet-button", "biometric-skip-button"
-    with m.catalog():
+    with m.catalog(initial_count=before):
         tap("password-submit-button")
         controls = wait(done, skip, m.smoke.HOME, timeout=120)
     if skip in controls:
@@ -467,10 +472,14 @@ def local_network(password):
                             ("settings-developer-networks-toggle", "developer-on")):
         if bitcoin and enabled == "unverified-on":
             continue
-        for attempt in range(4):
-            if toggle in m.screen(launcher=True):
+        for attempt in range(6):
+            controls = wait("settings-screen")
+            if toggle in controls:
                 break
-            adb("shell", "input swipe 500 2780 500 1680 400")
+            _, y, height, _ = controls["settings-screen"]
+            print("Settings visible", sorted(k for k in controls if k.startswith("settings-")), y, height, flush=True)
+            if attempt % 2 or not rpc_action("settings-screen"):
+                adb("shell", f"input swipe 450 {y+height//4} 450 {y-height//4} 550")
             time.sleep(1)
         if enabled not in wait(toggle):
             tap(toggle)
