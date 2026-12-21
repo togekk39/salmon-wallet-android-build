@@ -71,6 +71,7 @@ def configure():
     adb("shell", "wm density 320")
     adb("shell", "settings put system accelerometer_rotation 0")
     if local:
+        print("Local AVD geometry", re.findall(r"\d+x\d+", adb("shell", "wm size")), flush=True)
         check(adb("shell", "settings get global http_proxy") in ("null", ":0", ""), "unexpected proxy")
         adb("reverse", "tcp:18898", "tcp:18898")
     else:
@@ -244,8 +245,11 @@ def enter_public_endpoint(field, value):
 
 
 def rpc_action(name, *, wrong=False):
-    check(name in ("rpc-http", "rpc-ws", "rpc-save", "rpc-genesis"), "test control")
-    check(os.getenv("TEST_RPC_SCREEN") == "1", "outside test settings")
+    if name == "settings-screen":
+        check(local and not wrong and "TEST_RPC_SCREEN" not in os.environ, "scroller outside local test")
+    else:
+        check(name in ("rpc-http", "rpc-ws", "rpc-save", "rpc-genesis"), "test control")
+        check(os.getenv("TEST_RPC_SCREEN") == "1", "outside test settings")
     wait(name)
     m.foreground("MainActivity")
     target = "-e endpoint devnet " if wrong else ""
@@ -476,10 +480,10 @@ def local_network(password):
             controls = wait("settings-screen")
             if toggle in controls:
                 break
-            _, y, height, _ = controls["settings-screen"]
+            x, y, height, _ = controls["settings-screen"]
             print("Settings visible", sorted(k for k in controls if k.startswith("settings-")), y, height, flush=True)
             if attempt % 2 or not rpc_action("settings-screen"):
-                adb("shell", f"input swipe 450 {y+height//4} 450 {y-height//4} 550")
+                adb("shell", f"input swipe {x} {y+height//4} {x} {y-height//4} 550")
             time.sleep(1)
         if enabled not in wait(toggle):
             tap(toggle)
@@ -490,6 +494,7 @@ def local_network(password):
     # layout keeps all four developer tabs and the same mobile breakpoints.
     adb("shell", "wm size 1500x3600")
     time.sleep(3)
+    print("PASS developer settings changed, verifying chain selection", flush=True)
     tab = "balance-chain-selector-option-" + chain
     for _ in range(3):
         controls = m.screen(launcher=True)

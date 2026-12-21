@@ -68,6 +68,11 @@ trap 'exit 1' INT TERM
 echo "Preparing isolated emulator $image"
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' emulator "$image"
 "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "$image" <<<no
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  config="$ANDROID_AVD_HOME/smoke.avd/config.ini"
+  sed -i '/^hw.lcd.\(width\|height\|density\)[ =]/d' "$config"
+  printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2640' 'hw.lcd.density=320' >> "$config"
+fi
 if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
   [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'biometric test image'
   sed -i '/^hw.fingerprint/d' "$ANDROID_AVD_HOME/smoke.avd/config.ini"
