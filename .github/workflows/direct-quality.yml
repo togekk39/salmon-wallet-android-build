@@ -2,7 +2,7 @@ name: Verify the frozen upstream test and coverage gates
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh, scripts/direct-jest.cjs]
+    paths: [patches/mwa/06-reviewed-lock.patch, .github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh, scripts/direct-jest.cjs]
 permissions:
   contents: read
 env:
@@ -23,4 +23,15 @@ jobs:
       - uses: ./.github/actions/source
         with:
           sha: ${{ env.PIN }}
+      - name: Check Xcode tooling with the updated plist parser
+        working-directory: work/upstream
+        run: |
+          node --input-type=commonjs <<'JS'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const simple = createRequire(require.resolve('xcode'))('simple-plist');
+          const data = { app: 'Salmon', flags: [true, false], count: 7 };
+          assert.deepEqual(simple.parse(simple.stringify(data)), data);
+          console.log('PASS Xcode simple-plist XML round trip');
+          JS
       - run: scripts/check-upstream.sh work/upstream

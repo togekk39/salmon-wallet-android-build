@@ -2,7 +2,7 @@ name: Isolate mobile module loading on a clean runner
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-screens.yml, scripts/coverage-summary.py, scripts/direct-jest.cjs]
+    paths: [patches/mwa/06-reviewed-lock.patch, .github/workflows/direct-screens.yml, scripts/coverage-summary.py, scripts/direct-jest.cjs]
 permissions:
   contents: read
 env:

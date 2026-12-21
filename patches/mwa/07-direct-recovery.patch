@@ -2801,10 +2801,10 @@ index 0000000..bec7d12
 +}
 diff --git a/packages/shared/src/direct/skr.ts b/packages/shared/src/direct/skr.ts
 new file mode 100644
-index 0000000..3efa1ad
+index 0000000..bd6e3af
 --- /dev/null
 +++ b/packages/shared/src/direct/skr.ts
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,222 @@
 +/**
 + * Read only. Anchor IDL owned by SKRskrmtL83pcL4YqLWt6iPefDqwXQWHSw9S9vz94BZ
 + * at 4aAEUKCcju9iAEAgdeaNz4RC7sCPv63q5g714nw4QY68, SHA256 of the inflated JSON
@@ -2991,6 +2991,7 @@ index 0000000..3efa1ad
 +    liquid += BigInt(data.info.tokenAmount.amount);
 +  }
 +  check(version === endpoints.version());
++  let completeRate = true;
 +  let historyAvailable = true,
 +    historySince: number | null = null,
 +    apy: number | null = null;
@@ -3001,13 +3002,16 @@ index 0000000..3efa1ad
 +      const saved = await recordStake(row, input, generation);
 +      historySince = historySince === null ? saved.since : Math.min(historySince, saved.since);
 +      row.history = saved.history;
-+      if (input.active && saved.apy !== null) apy = saved.apy;
++      // A portfolio estimate requires a common observation window for every active position.
++      if (!input.active || saved.apy === null || (apy !== null && saved.apy !== apy))
++        completeRate = false;
++      else apy = saved.apy;
 +    } catch {
 +      // Keep live holdings available when storage is locked or removed.
 +      historyAvailable = false;
 +    }
 +  }
-+  if (rows.some((row) => row.guardian.active !== true && BigInt(row.staked) > 0n)) apy = null;
++  if (!historyAvailable || !completeRate) apy = null;
 +  check(version === endpoints.version() && generation === snapshots.generation());
 +  return {
 +    mint,
