@@ -1,0 +1,53 @@
+name: Direct shared regression and original coverage thresholds
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-shared.yml, 'tests/shared/**', tests/direct/upstream-unit.patch, scripts/shared-summary.py, 'patches/mwa/*.patch']
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  VERSION: '1.5.0'
+  CODE: '7'
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Apply the application inputs and separately checked test-only updates
+        run: |
+          set -euo pipefail
+          cd work/upstream
+          for file in ../../patches/01-community.patch ../../patches/mwa/0{4,5,7}-*.patch ../../tests/mwa/identity.patch; do
+            sed 's/"versionCode": 1,/"versionCode": 7,/' "$file" | git apply --whitespace=error -
+          done
+          sha256sum package.json pnpm-lock.yaml
+          for file in ../../tests/direct/upstream-unit.patch ../../tests/shared/direct-contracts.patch; do
+            git apply --numstat "$file" | cut -f3 | grep -Ev '\.test\.tsx?$' > "$RUNNER_TEMP/other" || [[ $? == 1 ]]
+            test ! -s "$RUNNER_TEMP/other"
+            git apply --whitespace=error "$file"
+          done
+          git diff --exit-code -- packages/shared/vitest.config.ts
+          test ! -e packages/shared/src/direct/offline.test-utils.ts
+          cp ../../tests/shared/offline.test-utils.ts packages/shared/src/direct/
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Run all shared tests and coverage, redact raw test errors
+        run: |
+          set -euo pipefail
+          umask 077
+          cd work/upstream/packages/shared
+          pnpm exec tsc --noEmit
+          echo "PASS shared types including direct contract tests"
+          status=0
+          pnpm exec vitest run --coverage --maxWorkers=2 > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
+          python3 -I ../../../../scripts/shared-summary.py "$RUNNER_TEMP/regression.log"
+          exit "$status"

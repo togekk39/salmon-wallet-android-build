@@ -1,0 +1,5156 @@
+diff --git a/packages/shared/src/analytics/client.test.ts b/packages/shared/src/analytics/client.test.ts
+--- a/packages/shared/src/analytics/client.test.ts
++++ b/packages/shared/src/analytics/client.test.ts
+@@ -576,7 +576,7 @@
+     vi.unstubAllEnvs();
+   });
+ 
+-  it('sends nothing while the build kind is unknown, then posts where it says', async () => {
++  it('old consent never enables transport, even after the build kind resolves', async () => {
+     let resolveStoreBuild: (storeBuild: boolean) => void = () => {};
+     const storeBuild = new Promise<boolean>((resolve) => {
+       resolveStoreBuild = resolve;
+@@ -593,30 +593,37 @@
+     await settle();
+     await client.flush();
+ 
+-    expect(postedTo()).toEqual([`${PRODUCTION}/v1/events`]);
++    expect(postedTo()).toEqual([]);
++    expect(client.getConsent()).toBe(false);
++    expect(client.allows('app_opened')).toBe(false);
+   });
+ 
+   it.each([
+     [true, PRODUCTION],
+     [false, STAGING],
+-  ])('a build whose store answer is %s posts to %s', async (storeBuild, base) => {
++  ])('store answer %s never enables %s', async (storeBuild, base) => {
++    expect([STAGING, PRODUCTION]).toContain(base);
+     const client = initAnalytics({ platform: 'ios', appVersion: '3.0.0', storeBuild });
+     await client.whenReady();
+ 
+     client.track('app_opened');
+     await client.flush();
+ 
+-    expect(postedTo()).toEqual([`${base}/v1/events`]);
+-  });
+-
+-  it('treats a build that does not say as not a store build', async () => {
++    expect(postedTo()).toEqual([]);
++    expect(client.getConsent()).toBe(false);
++    expect(client.allows('app_opened')).toBe(false);
++  });
++
++  it('an unlabelled build cannot start HTTP analytics', async () => {
+     const client = initAnalytics({ platform: 'ios', appVersion: '3.0.0' });
+     await client.whenReady();
+ 
+     client.track('app_opened');
+     await client.flush();
+ 
+-    expect(postedTo()).toEqual([`${STAGING}/v1/events`]);
++    expect(postedTo()).toEqual([]);
++    expect(client.getConsent()).toBe(false);
++    expect(client.allows('app_opened')).toBe(false);
+   });
+ });
+ 
+diff --git a/packages/shared/src/analytics/transport.test.ts b/packages/shared/src/analytics/transport.test.ts
+--- a/packages/shared/src/analytics/transport.test.ts
++++ b/packages/shared/src/analytics/transport.test.ts
+@@ -1,81 +1,25 @@
+-/**
+- * HTTP transport tests: what the request that leaves the device looks like.
+- * `keepalive` lets it outlive a closing extension window; `text/plain` with no
+- * other header keeps a cross-origin call free of a CORS preflight.
+- */
++import { describe, it, expect } from 'vitest';
++import { createHttpTransport, EVENTS_ENDPOINT } from './transport';
+ 
+-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+-import { createHttpTransport } from './transport';
+-import type { AnalyticsBatch } from './types';
+-
+-const BATCH: AnalyticsBatch = {
+-  context: { installId: 'install-1', sessionId: 'session-1', platform: 'ios', appVersion: '1.5.0' },
+-  events: [{ event: 'app_opened', props: {}, ts: 1760900000000 }],
+-};
+-
+-const fetchMock = vi.fn<typeof fetch>();
+-
+-beforeEach(() => {
+-  fetchMock.mockReset();
+-  fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+-  vi.stubGlobal('fetch', fetchMock);
+-  vi.stubEnv('EXPO_PUBLIC_ANALYTICS_URL', '');
+-  vi.stubEnv('EXPO_PUBLIC_API_URL', '');
+-  vi.stubEnv('VITE_ANALYTICS_URL', '');
+-  vi.stubEnv('VITE_API_URL', 'https://api.example');
++describe('HTTP analytics cannot be initialized, including by build-time overrides', () => {
++  it('has no relative or absolute ingest path', () => {
++    expect(EVENTS_ENDPOINT).toBe('disabled');
++    expect(() => createHttpTransport()).toThrow('Telemetry disabled');
++  });
++  for (const platform of ['VITE', 'EXPO_PUBLIC']) {
++    for (const service of ['ANALYTICS_URL', 'API_URL']) {
++      const key = platform + '_' + service;
++      it('rejects ' + key + ' regardless of store identity', () => {
++        const previous = process.env[key];
++        try {
++          process.env[key] = 'https://example.invalid';
++          expect(() => createHttpTransport(false)).toThrow('Telemetry disabled');
++          expect(() => createHttpTransport(true)).toThrow('Telemetry disabled');
++        } finally {
++          if (previous === undefined) delete process.env[key];
++          else process.env[key] = previous;
++        }
++      });
++    }
++  }
+ });
+-
+-afterEach(() => {
+-  vi.useRealTimers();
+-  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
+-});
+-
+-describe('createHttpTransport', () => {
+-  it('posts the batch as plain text with keepalive and no other header', async () => {
+-    await createHttpTransport().send(BATCH);
+-
+-    expect(fetchMock).toHaveBeenCalledTimes(1);
+-    expect(fetchMock).toHaveBeenCalledWith('https://api.example/v1/events', {
+-      method: 'POST',
+-      keepalive: true,
+-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+-      body: JSON.stringify(BATCH),
+-      signal: expect.any(AbortSignal),
+-    });
+-  });
+-
+-  it('posts to the dedicated analytics URL when one is set', async () => {
+-    vi.stubEnv('VITE_ANALYTICS_URL', 'https://ingest.example');
+-
+-    await createHttpTransport().send(BATCH);
+-
+-    expect(fetchMock.mock.calls[0][0]).toBe('https://ingest.example/v1/events');
+-  });
+-
+-  it.each([400, 500])('throws on a %i answer so the client re-queues', async (status) => {
+-    fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+-
+-    await expect(createHttpTransport().send(BATCH)).rejects.toThrow();
+-  });
+-
+-  it('aborts the request after 10 seconds', async () => {
+-    vi.useFakeTimers();
+-    fetchMock.mockImplementationOnce(
+-      (_url, init) =>
+-        new Promise((_resolve, reject) => {
+-          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+-        })
+-    );
+-
+-    const sending = createHttpTransport().send(BATCH);
+-    const failure = expect(sending).rejects.toThrow();
+-    const signal = fetchMock.mock.calls[0][1]?.signal;
+-
+-    vi.advanceTimersByTime(9_999);
+-    expect(signal?.aborted).toBe(false);
+-    vi.advanceTimersByTime(1);
+-    expect(signal?.aborted).toBe(true);
+-    await failure;
+-  });
+-});
+diff --git a/packages/shared/src/api/client.test.ts b/packages/shared/src/api/client.test.ts
+--- a/packages/shared/src/api/client.test.ts
++++ b/packages/shared/src/api/client.test.ts
+@@ -1,43 +1,5 @@
+-/**
+- * Tests for API Client module
+- */
+-
+-import { describe, it, expect, vi, beforeEach } from 'vitest';
+-import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig, AxiosResponse } from 'axios';
+-
+-// Mock axios BEFORE importing the client module
+-vi.mock('axios', () => {
+-  const mockCreate = vi.fn(() => ({
+-    interceptors: {
+-      request: { use: vi.fn() },
+-      response: { use: vi.fn() },
+-    },
+-    get: vi.fn(),
+-    post: vi.fn(),
+-    put: vi.fn(),
+-    patch: vi.fn(),
+-    delete: vi.fn(),
+-  }));
+-
+-  return {
+-    default: {
+-      create: mockCreate,
+-      get: vi.fn(),
+-      post: vi.fn(),
+-      put: vi.fn(),
+-      patch: vi.fn(),
+-      delete: vi.fn(),
+-      interceptors: {
+-        request: { use: vi.fn() },
+-        response: { use: vi.fn() },
+-      },
+-    },
+-    create: mockCreate,
+-    get: vi.fn(),
+-  };
+-});
+-
+-import axios from 'axios';
++import { describe, it, expect } from 'vitest';
++import type { AxiosError } from 'axios';
+ import {
+   ApiError,
+   createApiClient,
+@@ -47,10 +9,12 @@
+   patch,
+   del,
+   apiClient,
++  staticApiClient,
+   parseRetryAfter,
+   resolveRetryDelay,
++  setApiPlatform,
++  getApiPlatform,
+ } from './client';
+-const mockedAxios = vi.mocked(axios, { deep: true });
+ 
+ describe('API Client Module', () => {
+   describe('ApiError class', () => {
+@@ -645,774 +609,7 @@
+     });
+   });
+ 
+-  describe('createApiClient()', () => {
+-    beforeEach(() => {
+-      vi.clearAllMocks();
+-    });
+-
+-    it('should create an axios instance with default configuration', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const client = createApiClient();
+-
+-      expect(mockedAxios.create).toHaveBeenCalledWith(
+-        expect.objectContaining({
+-          timeout: 10000,
+-          headers: expect.objectContaining({
+-            'Content-Type': 'application/json',
+-            Accept: 'application/json',
+-          }),
+-        })
+-      );
+-      expect(client).toBe(mockInstance);
+-    });
+-
+-    it('should use environment-based URL when no baseUrl is provided', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const createCall = mockedAxios.create.mock.calls[0]?.[0];
+-      expect(createCall?.baseURL).toBeDefined();
+-      // Should use environment-based URL (local by default in tests)
+-      expect(createCall?.baseURL).toMatch(/http:\/\/localhost:3000/);
+-    });
+-
+-    it('should use provided baseUrl over environment-based URL', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const customBaseUrl = 'https://custom-api.example.com';
+-      createApiClient({ baseUrl: customBaseUrl });
+-
+-      expect(mockedAxios.create).toHaveBeenCalledWith(
+-        expect.objectContaining({
+-          baseURL: customBaseUrl,
+-        })
+-      );
+-    });
+-
+-    it('should set timeout to 10000ms by default', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      expect(mockedAxios.create).toHaveBeenCalledWith(
+-        expect.objectContaining({
+-          timeout: 10000,
+-        })
+-      );
+-    });
+-
+-    it('should allow custom timeout', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const customTimeout = 5000;
+-      createApiClient({ timeout: customTimeout });
+-
+-      expect(mockedAxios.create).toHaveBeenCalledWith(
+-        expect.objectContaining({
+-          timeout: customTimeout,
+-        })
+-      );
+-    });
+-
+-    it('should apply custom headers', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const customHeaders = {
+-        'X-Custom-Header': 'custom-value',
+-        Authorization: 'Bearer token123',
+-      };
+-
+-      createApiClient({ headers: customHeaders });
+-
+-      expect(mockedAxios.create).toHaveBeenCalledWith(
+-        expect.objectContaining({
+-          headers: expect.objectContaining(customHeaders),
+-        })
+-      );
+-    });
+-
+-    it('should preserve default headers when adding custom headers', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const customHeaders = { 'X-Custom-Header': 'value' };
+-      createApiClient({ headers: customHeaders });
+-
+-      const createCall = mockedAxios.create.mock.calls[0]?.[0];
+-      expect(createCall?.headers).toMatchObject({
+-        'Content-Type': 'application/json',
+-        Accept: 'application/json',
+-        'X-Custom-Header': 'value',
+-      });
+-    });
+-
+-    it('should skip Content-Type and Accept headers when skipContentTypeHeaders is true', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient({ skipContentTypeHeaders: true });
+-
+-      const createCall = mockedAxios.create.mock.calls[0]?.[0];
+-      expect(createCall?.headers).not.toHaveProperty('Content-Type');
+-      expect(createCall?.headers).not.toHaveProperty('Accept');
+-    });
+-
+-    it('should still include custom headers when skipContentTypeHeaders is true', () => {
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      const customHeaders = { 'X-Custom-Header': 'value' };
+-      createApiClient({ skipContentTypeHeaders: true, headers: customHeaders });
+-
+-      const createCall = mockedAxios.create.mock.calls[0]?.[0];
+-      expect(createCall?.headers).toMatchObject({
+-        'X-Custom-Header': 'value',
+-      });
+-      expect(createCall?.headers).not.toHaveProperty('Content-Type');
+-      expect(createCall?.headers).not.toHaveProperty('Accept');
+-    });
+-
+-    it('should register request interceptor', () => {
+-      const mockRequestInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: mockRequestInterceptor },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      expect(mockRequestInterceptor).toHaveBeenCalledWith(
+-        expect.any(Function),
+-        expect.any(Function)
+-      );
+-    });
+-
+-    it('should register response interceptor', () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      expect(mockResponseInterceptor).toHaveBeenCalledWith(
+-        expect.any(Function),
+-        expect.any(Function)
+-      );
+-    });
+-
+-    it('should call custom onRequest interceptor', () => {
+-      const mockRequestInterceptor = vi.fn();
+-      const onRequest = vi.fn((config) => config);
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: mockRequestInterceptor },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient({ onRequest });
+-
+-      // Get the request interceptor function
+-      const interceptorFn = mockRequestInterceptor.mock.calls[0]?.[0];
+-      const mockConfig = { url: '/test' } as InternalAxiosRequestConfig;
+-
+-      interceptorFn(mockConfig);
+-
+-      expect(onRequest).toHaveBeenCalledWith(mockConfig);
+-    });
+-
+-    it('should call custom onResponse interceptor', () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const onResponse = vi.fn((response) => response);
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient({ onResponse });
+-
+-      // Get the response interceptor function
+-      const interceptorFn = mockResponseInterceptor.mock.calls[1]?.[0];
+-      const mockResponse = { data: {}, status: 200 } as AxiosResponse;
+-
+-      interceptorFn(mockResponse);
+-
+-      expect(onResponse).toHaveBeenCalledWith(mockResponse);
+-    });
+-
+-    it('should call custom onError handler when request fails', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const onError = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient({ onError });
+-
+-      // Get the error interceptor function
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const mockError = {
+-        response: {
+-          status: 404,
+-          data: { message: 'Not found' },
+-        },
+-      } as AxiosError;
+-
+-      // The onError should be called synchronously during the interceptor execution
+-      const result = errorInterceptorFn(mockError);
+-
+-      // Wait for the promise to reject and verify onError was called
+-      await expect(result).rejects.toThrow();
+-      expect(onError).toHaveBeenCalledWith(expect.any(ApiError));
+-    });
+-
+-    it('should enable debug logging when debug option is true', () => {
+-      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+-      const mockRequestInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: mockRequestInterceptor },
+-          response: { use: vi.fn() },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient({ debug: true });
+-
+-      // Get the request interceptor function and test it
+-      const interceptorFn = mockRequestInterceptor.mock.calls[0]?.[0];
+-      const mockConfig = {
+-        url: '/test',
+-        method: 'get',
+-        params: {},
+-        data: {},
+-      } as InternalAxiosRequestConfig;
+-
+-      interceptorFn(mockConfig);
+-
+-      expect(consoleSpy).toHaveBeenCalledWith(
+-        expect.stringContaining('[API Request]'),
+-        expect.any(Object)
+-      );
+-
+-      consoleSpy.mockRestore();
+-    });
+-
+-    it('should transform axios errors to ApiError in response interceptor', () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      // Get the error interceptor function
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        response: {
+-          status: 500,
+-          data: { message: 'Server error', code: 'INTERNAL_ERROR' },
+-        },
+-        message: 'Request failed',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      return result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(500);
+-        expect(error.message).toBe('Server error');
+-        expect(error.code).toBe('INTERNAL_ERROR');
+-      });
+-    });
+-
+-    it('should handle network errors (no response)', () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const networkError = {
+-        request: {},
+-        message: 'Network Error',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(networkError);
+-
+-      return result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(0);
+-        expect(error.code).toBe('NETWORK_ERROR');
+-        expect(error.message).toContain('Network error');
+-      });
+-    });
+-
+-    it('should handle request configuration errors', () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const configError = {
+-        message: 'Invalid URL',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(configError);
+-
+-      return result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(0);
+-        expect(error.code).toBe('REQUEST_ERROR');
+-      });
+-    });
+-  });
+-
+-  describe('Request Helpers', () => {
+-    beforeEach(() => {
+-      vi.clearAllMocks();
+-    });
+-
+-    describe('get()', () => {
+-      it('should make GET request and return data', async () => {
+-        const mockData = { id: 1, name: 'Test' };
+-        apiClient.get = vi.fn().mockResolvedValue({ data: mockData });
+-
+-        const result = await get('/test');
+-
+-        expect(apiClient.get).toHaveBeenCalledWith('/test', undefined);
+-        expect(result).toEqual(mockData);
+-      });
+-
+-      it('should pass config to axios get', async () => {
+-        const mockData = { items: [] };
+-        const config = { params: { page: 1 }, headers: { 'X-Custom': 'value' } };
+-        apiClient.get = vi.fn().mockResolvedValue({ data: mockData });
+-
+-        await get('/items', config);
+-
+-        expect(apiClient.get).toHaveBeenCalledWith('/items', config);
+-      });
+-
+-      it('should propagate errors', async () => {
+-        const error = new Error('Request failed');
+-        apiClient.get = vi.fn().mockRejectedValue(error);
+-
+-        await expect(get('/missing')).rejects.toThrow('Request failed');
+-      });
+-    });
+-
+-    describe('post()', () => {
+-      it('should make POST request and return data', async () => {
+-        const requestData = { name: 'New Item' };
+-        const responseData = { id: 1, name: 'New Item' };
+-        apiClient.post = vi.fn().mockResolvedValue({ data: responseData });
+-
+-        const result = await post('/items', requestData);
+-
+-        expect(apiClient.post).toHaveBeenCalledWith('/items', requestData, undefined);
+-        expect(result).toEqual(responseData);
+-      });
+-
+-      it('should allow POST without data', async () => {
+-        const responseData = { success: true };
+-        apiClient.post = vi.fn().mockResolvedValue({ data: responseData });
+-
+-        const result = await post('/action');
+-
+-        expect(apiClient.post).toHaveBeenCalledWith('/action', undefined, undefined);
+-        expect(result).toEqual(responseData);
+-      });
+-
+-      it('should pass config to axios post', async () => {
+-        const data = { name: 'Test' };
+-        const config = { headers: { 'X-Request-ID': '123' } };
+-        apiClient.post = vi.fn().mockResolvedValue({ data: {} });
+-
+-        await post('/items', data, config);
+-
+-        expect(apiClient.post).toHaveBeenCalledWith('/items', data, config);
+-      });
+-    });
+-
+-    describe('put()', () => {
+-      it('should make PUT request and return data', async () => {
+-        const requestData = { name: 'Updated Item' };
+-        const responseData = { id: 1, name: 'Updated Item' };
+-        apiClient.put = vi.fn().mockResolvedValue({ data: responseData });
+-
+-        const result = await put('/items/1', requestData);
+-
+-        expect(apiClient.put).toHaveBeenCalledWith('/items/1', requestData, undefined);
+-        expect(result).toEqual(responseData);
+-      });
+-
+-      it('should pass config to axios put', async () => {
+-        const data = { status: 'active' };
+-        const config = { headers: { 'If-Match': 'etag-123' } };
+-        apiClient.put = vi.fn().mockResolvedValue({ data: {} });
+-
+-        await put('/items/1', data, config);
+-
+-        expect(apiClient.put).toHaveBeenCalledWith('/items/1', data, config);
+-      });
+-    });
+-
+-    describe('patch()', () => {
+-      it('should make PATCH request and return data', async () => {
+-        const requestData = { status: 'completed' };
+-        const responseData = { id: 1, status: 'completed' };
+-        apiClient.patch = vi.fn().mockResolvedValue({ data: responseData });
+-
+-        const result = await patch('/items/1', requestData);
+-
+-        expect(apiClient.patch).toHaveBeenCalledWith('/items/1', requestData, undefined);
+-        expect(result).toEqual(responseData);
+-      });
+-
+-      it('should pass config to axios patch', async () => {
+-        const data = { name: 'Partial Update' };
+-        const config = { params: { validate: true } };
+-        apiClient.patch = vi.fn().mockResolvedValue({ data: {} });
+-
+-        await patch('/items/1', data, config);
+-
+-        expect(apiClient.patch).toHaveBeenCalledWith('/items/1', data, config);
+-      });
+-    });
+-
+-    describe('del()', () => {
+-      it('should make DELETE request and return data', async () => {
+-        const responseData = { success: true };
+-        apiClient.delete = vi.fn().mockResolvedValue({ data: responseData });
+-
+-        const result = await del('/items/1');
+-
+-        expect(apiClient.delete).toHaveBeenCalledWith('/items/1', undefined);
+-        expect(result).toEqual(responseData);
+-      });
+-
+-      it('should pass config to axios delete', async () => {
+-        const config = { headers: { 'X-Reason': 'cleanup' } };
+-        apiClient.delete = vi.fn().mockResolvedValue({ data: {} });
+-
+-        await del('/items/1', config);
+-
+-        expect(apiClient.delete).toHaveBeenCalledWith('/items/1', config);
+-      });
+-
+-      it('should handle delete with no response data', async () => {
+-        apiClient.delete = vi.fn().mockResolvedValue({ data: undefined });
+-
+-        const result = await del('/items/1');
+-
+-        expect(result).toBeUndefined();
+-      });
+-    });
+-  });
+-
+-  describe('Error Transformation', () => {
+-    beforeEach(() => {
+-      vi.clearAllMocks();
+-    });
+-
+-    it('should transform axios error with response to ApiError via interceptor', async () => {
+-      // The interceptor in createApiClient transforms errors
+-      // We test this by creating a client and triggering the error interceptor
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      // Get the error interceptor function
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        response: {
+-          status: 400,
+-          data: {
+-            message: 'Validation failed',
+-            code: 'VALIDATION_ERROR',
+-            details: { field: 'email' },
+-          },
+-        },
+-        message: 'Request failed',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await expect(result).rejects.toThrow();
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(400);
+-        expect(error.message).toBe('Validation failed');
+-        expect(error.code).toBe('VALIDATION_ERROR');
+-        expect(error.details).toEqual({ field: 'email' });
+-      });
+-    });
+-
+-    it('should transform network error to ApiError with status 0', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        request: {},
+-        message: 'Network Error',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(0);
+-        expect(error.code).toBe('NETWORK_ERROR');
+-        expect(error.isNetworkError()).toBe(true);
+-      });
+-    });
+-
+-    it('should transform request config error to ApiError', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        message: 'Invalid URL',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(0);
+-        expect(error.code).toBe('REQUEST_ERROR');
+-      });
+-    });
+-
+-    it('should preserve original axios error', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        response: {
+-          status: 500,
+-          data: { message: 'Server error' },
+-        },
+-        config: { url: '/test' },
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.originalError).toBeDefined();
+-      });
+-    });
+-
+-    it('should handle error without message in response data', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        response: {
+-          status: 500,
+-          data: {},
+-        },
+-        message: 'Internal Server Error',
+-      } as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.message).toBe('Internal Server Error');
+-      });
+-    });
+-
+-    it('should handle error with null response data', async () => {
+-      const mockResponseInterceptor = vi.fn();
+-      const mockInstance = {
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: mockResponseInterceptor },
+-        },
+-      } as unknown as AxiosInstance;
+-
+-      mockedAxios.create.mockReturnValue(mockInstance);
+-
+-      createApiClient();
+-
+-      const errorInterceptorFn = mockResponseInterceptor.mock.calls[1]?.[1];
+-      const axiosError = {
+-        response: {
+-          status: 404,
+-          data: null,
+-        },
+-        message: 'Not Found',
+-      } as unknown as AxiosError;
+-
+-      const result = errorInterceptorFn(axiosError);
+-
+-      await result.catch((error: ApiError) => {
+-        expect(error).toBeInstanceOf(ApiError);
+-        expect(error.status).toBe(404);
+-        expect(error.message).toBe('Not Found');
+-      });
+-    });
+-  });
+-});
+-
+-describe('retry policy', () => {
+   const base = { method: 'get', attempt: 0, retries: 2, headers: {} };
+-
+   describe('resolveRetryDelay', () => {
+     it('retries a GET that never got a response', () => {
+       expect(resolveRetryDelay({ ...base, status: 0 })).toBeGreaterThan(0);
+@@ -1484,30 +681,65 @@
+     });
+   });
+ 
+-  describe('platform header', () => {
+-    it('names the platform on every request once an app set it, and never before', async () => {
+-      const { setApiPlatform, getApiPlatform, PLATFORM_HEADER } = await import('./client');
+-      vi.mocked(axios.create).mockClear();
+-      const client = createApiClient() as unknown as {
+-        interceptors: { request: { use: ReturnType<typeof vi.fn> } };
+-      };
+-      const [onRequest] = client.interceptors.request.use.mock.calls[0] as [
+-        (config: { headers: Record<string, string> }) => { headers: Record<string, string> },
+-      ];
+-
+-      setApiPlatform(null as never);
+-      expect(onRequest({ headers: {} }).headers[PLATFORM_HEADER]).toBeUndefined();
+-
+-      setApiPlatform('android');
+-      expect(getApiPlatform()).toBe('android');
+-      expect(onRequest({ headers: { Accept: 'x' } }).headers).toEqual({
+-        Accept: 'x',
+-        [PLATFORM_HEADER]: 'android',
+-      });
+-
+-      const set = vi.fn();
+-      onRequest({ headers: { set } as never });
+-      expect(set).toHaveBeenCalledWith(PLATFORM_HEADER, 'android');
+-    });
++  describe('legacy clients deny dispatch before platform headers or network adapters', () => {
++    const denied = { status: 403, code: 'OFFICIAL_SERVICE_DISABLED' };
++    const targets = [
++      '/v1/accounts',
++      'https://example.invalid/absolute',
++      '//example.invalid/relative',
++      'http://127.0.0.1:1/local',
++      'https://api.salmonwallet.io',
++      'https://static.salmonwallet.io',
++    ];
++    for (const method of ['get', 'post', 'put', 'patch', 'delete', 'head']) {
++      it.each(targets)(method + ' cannot override policy with %s', async (url) => {
++        let intercepted = 0;
++        const client = createApiClient({
++          debug: true,
++          baseUrl: 'https://example.invalid',
++          timeout: 1234,
++          retries: 2,
++          headers: { 'X-Example': 'blocked' },
++          onRequest(config) {
++            intercepted++;
++            return config;
++          },
++          onError() {
++            intercepted++;
++          },
++          onResponse(response) {
++            intercepted++;
++            return response;
++          },
++        });
++        expect(client.defaults.baseURL).toBeUndefined();
++        expect(client.defaults.timeout).toBe(1234);
++        expect(client.defaults.headers['X-Example']).toBeUndefined();
++        await expect(
++          client.request({ method, url, baseURL: 'https://example.invalid' })
++        ).rejects.toMatchObject(denied);
++        await expect(staticApiClient.request({ method, url })).rejects.toMatchObject(denied);
++        await expect(apiClient.request({ method, url })).rejects.toMatchObject(denied);
++        expect(intercepted).toBe(0);
++      });
++    }
++    it.each(targets)('request helpers refuse %s and return a typed 403', async (url) => {
++      const methods: ((url: string) => Promise<unknown>)[] = [get, post, put, patch, del];
++      for (const send of methods) {
++        const result = send(url);
++        await expect(result).rejects.toBeInstanceOf(ApiError);
++        await expect(result).rejects.toMatchObject(denied);
++      }
++    });
++    for (const platform of ['android', 'ios', 'extension'] as const) {
++      it('setting ' + platform + ' does not enable remote requests', async () => {
++        setApiPlatform(platform);
++        expect(getApiPlatform()).toBe(platform);
++        for (const environment of ['production', 'local', 'staging'] as const) {
++          const client = createApiClient({ environment, skipContentTypeHeaders: true });
++          await expect(client.get('/v1/versions')).rejects.toMatchObject(denied);
++        }
++      });
++    }
+   });
+ });
+diff --git a/packages/shared/src/api/config.test.ts b/packages/shared/src/api/config.test.ts
+--- a/packages/shared/src/api/config.test.ts
++++ b/packages/shared/src/api/config.test.ts
+@@ -44,119 +44,6 @@
+     vi.restoreAllMocks();
+   });
+ 
+-  describe('getLocalApiUrl', () => {
+-    it('should return default localhost:3000/local when no parameters or env vars are set', () => {
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://localhost:3000/local');
+-    });
+-
+-    it('rewrites the default host to the emulator alias on Android', () => {
+-      process.env.EXPO_OS = 'android';
+-
+-      expect(getLocalApiUrl()).toBe('http://10.0.2.2:3000/local');
+-    });
+-
+-    it('keeps a host that was configured on purpose, even on Android', () => {
+-      // A physical Android device reports the same EXPO_OS as the emulator,
+-      // but 10.0.2.2 resolves to nothing there, while 127.0.0.1 works because
+-      // `adb reverse` forwards it. Rewriting a host someone set on purpose is
+-      // how a device build ends up unable to reach a backend that runs fine.
+-      process.env.EXPO_OS = 'android';
+-      process.env.EXPO_PUBLIC_API_HOST = '127.0.0.1';
+-
+-      expect(getLocalApiUrl()).toBe('http://127.0.0.1:3000/local');
+-      expect(getLocalApiUrl('192.168.1.100')).toBe('http://192.168.1.100:3000/local');
+-    });
+-
+-    it('should use provided host parameter', () => {
+-      const url = getLocalApiUrl('192.168.1.100');
+-      expect(url).toBe('http://192.168.1.100:3000/local');
+-    });
+-
+-    it('should use provided port parameter', () => {
+-      const url = getLocalApiUrl(undefined, 8080);
+-      expect(url).toBe('http://localhost:8080/local');
+-    });
+-
+-    it('should use both host and port parameters', () => {
+-      const url = getLocalApiUrl('host.docker.internal', 3001);
+-      expect(url).toBe('http://host.docker.internal:3001/local');
+-    });
+-
+-    it('should use EXPO_PUBLIC_API_HOST env var when no host parameter provided', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = 'expo.host.com';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://expo.host.com:3000/local');
+-    });
+-
+-    it('should use EXPO_PUBLIC_API_PORT env var when no port parameter provided', () => {
+-      process.env.EXPO_PUBLIC_API_PORT = '4000';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://localhost:4000/local');
+-    });
+-
+-    it('should use VITE_API_HOST env var when EXPO_PUBLIC_API_HOST is not set', () => {
+-      process.env.VITE_API_HOST = 'vite.host.com';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://vite.host.com:3000/local');
+-    });
+-
+-    it('should use VITE_API_PORT env var when EXPO_PUBLIC_API_PORT is not set', () => {
+-      process.env.VITE_API_PORT = '5000';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://localhost:5000/local');
+-    });
+-
+-    it('should prefer EXPO_PUBLIC_* over VITE_* env vars', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = 'expo.host.com';
+-      process.env.VITE_API_HOST = 'vite.host.com';
+-      process.env.EXPO_PUBLIC_API_PORT = '4000';
+-      process.env.VITE_API_PORT = '5000';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://expo.host.com:4000/local');
+-    });
+-
+-    it('should prefer parameters over env vars', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = 'env.host.com';
+-      process.env.EXPO_PUBLIC_API_PORT = '4000';
+-      const url = getLocalApiUrl('param.host.com', 8080);
+-      expect(url).toBe('http://param.host.com:8080/local');
+-    });
+-
+-    it('should handle non-numeric port env var by falling back to default', () => {
+-      process.env.EXPO_PUBLIC_API_PORT = 'invalid';
+-      const url = getLocalApiUrl();
+-      // parseInt('invalid', 10) returns NaN, which should be handled
+-      expect(url).toMatch(/^http:\/\/localhost:/);
+-    });
+-
+-    it('should handle empty string env vars by falling back to defaults', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = '';
+-      process.env.EXPO_PUBLIC_API_PORT = '';
+-      const url = getLocalApiUrl();
+-      expect(url).toBe('http://localhost:3000/local');
+-    });
+-
+-    it('should support Docker host.docker.internal', () => {
+-      const url = getLocalApiUrl('host.docker.internal', 3000);
+-      expect(url).toBe('http://host.docker.internal:3000/local');
+-    });
+-
+-    it('should support IPv4 addresses', () => {
+-      const url = getLocalApiUrl('127.0.0.1', 8080);
+-      expect(url).toBe('http://127.0.0.1:8080/local');
+-    });
+-
+-    it('should support custom ports for different services', () => {
+-      const url1 = getLocalApiUrl('localhost', 3000);
+-      const url2 = getLocalApiUrl('localhost', 3001);
+-      const url3 = getLocalApiUrl('localhost', 8000);
+-      expect(url1).toBe('http://localhost:3000/local');
+-      expect(url2).toBe('http://localhost:3001/local');
+-      expect(url3).toBe('http://localhost:8000/local');
+-    });
+-  });
+-
+   describe('detectEnvironment', () => {
+     it('should return "production" by default when no env vars are set', () => {
+       const env = detectEnvironment();
+@@ -181,16 +68,16 @@
+       expect(env).toBe('production');
+     });
+ 
+-    it('should return "local" when VITE_SALMON_ENV is "local"', () => {
++    it('defaults to production on Android when VITE_SALMON_ENV is "local"', () => {
+       process.env.VITE_SALMON_ENV = 'local';
+       const env = detectEnvironment();
+-      expect(env).toBe('local');
+-    });
+-
+-    it('should return "staging" when VITE_SALMON_ENV is "staging"', () => {
++      expect(env).toBe('production');
++    });
++
++    it('defaults to production on Android when VITE_SALMON_ENV is "staging"', () => {
+       process.env.VITE_SALMON_ENV = 'staging';
+       const env = detectEnvironment();
+-      expect(env).toBe('staging');
++      expect(env).toBe('production');
+     });
+ 
+     it('should return "production" when VITE_SALMON_ENV is "production"', () => {
+@@ -266,312 +153,57 @@
+     });
+   });
+ 
+-  describe('getApiUrl', () => {
+-    it('should return local API URL when environment is "local"', () => {
+-      process.env.NODE_ENV = 'development';
+-      const url = getApiUrl();
+-      expect(url).toBe('http://localhost:3000/local');
+-    });
+-
+-    it('should use provided environment parameter over detected environment', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'local';
+-      const url = getApiUrl('staging');
+-      expect(url).toBe('https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging');
+-    });
+-
+-    it('should return AWS API Gateway URL for staging', () => {
+-      const url = getApiUrl('staging');
+-      expect(url).toBe('https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging');
+-    });
+-
+-    it('should return AWS API Gateway URL for production', () => {
+-      const url = getApiUrl('production');
+-      expect(url).toBe('https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod');
+-    });
+-
+-    it('should respect EXPO_PUBLIC_API_URL override', () => {
+-      process.env.EXPO_PUBLIC_API_URL = 'https://custom.api.com';
+-      const url = getApiUrl();
+-      expect(url).toBe('https://custom.api.com');
+-    });
+-
+-    it('should respect VITE_API_URL override', () => {
+-      process.env.VITE_API_URL = 'https://vite-custom.api.com';
+-      const url = getApiUrl();
+-      expect(url).toBe('https://vite-custom.api.com');
+-    });
+-
+-    it('should prefer EXPO_PUBLIC_API_URL over VITE_API_URL', () => {
+-      process.env.EXPO_PUBLIC_API_URL = 'https://expo.api.com';
+-      process.env.VITE_API_URL = 'https://vite.api.com';
+-      const url = getApiUrl();
+-      expect(url).toBe('https://expo.api.com');
+-    });
+-
+-    it('should prefer API_URL override over environment-specific URLs', () => {
+-      process.env.EXPO_PUBLIC_API_URL = 'https://override.api.com';
+-      const url = getApiUrl('production');
+-      expect(url).toBe('https://override.api.com');
+-    });
+-
+-    it('should use custom host and port for local environment', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = 'dev.local';
+-      process.env.EXPO_PUBLIC_API_PORT = '4000';
+-      const url = getApiUrl('local');
+-      expect(url).toBe('http://dev.local:4000/local');
+-    });
+-
+-    it('should handle all valid environment values', () => {
+-      const environments: Environment[] = ['local', 'staging', 'production'];
+-      environments.forEach((env) => {
+-        const url = getApiUrl(env);
+-        expect(url).toBeTruthy();
+-        expect(typeof url).toBe('string');
++  describe('legacy API and analytics must remain unreachable in every environment', () => {
++    const environments: Environment[] = ['production', 'staging', 'local'];
++    for (const env of environments) {
++      it.each([
++        'localhost',
++        '10.0.2.2',
++        '127.0.0.1',
++        'api.salmonwallet.io',
++        'example.invalid',
++        undefined,
++      ])(`refuses explicit host %s in ${env}`, (host) => {
++        process.env.EXPO_PUBLIC_SALMON_ENV = env;
++        expect(() => getLocalApiUrl(host, 3000)).toThrow('Legacy API disabled');
++        expect(() => getLocalApiUrl(host, 443)).toThrow('Legacy API disabled');
+       });
+-    });
+-
+-    it('should return consistent URLs for multiple calls with same environment', () => {
+-      const url1 = getApiUrl('staging');
+-      const url2 = getApiUrl('staging');
+-      expect(url1).toBe(url2);
+-    });
+-
+-    it('should use detected environment when no parameter provided', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'staging';
+-      const url = getApiUrl();
+-      expect(url).toBe('https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging');
+-    });
+-  });
+-
+-  describe('getStaticApiUrl', () => {
+-    it('should return local API URL when environment is "local"', () => {
+-      const url = getStaticApiUrl('local');
+-      expect(url).toBe('http://localhost:3000/local');
+-    });
+-
+-    it('should return the staging API Gateway URL for staging', () => {
+-      const url = getStaticApiUrl('staging');
+-      expect(url).toBe('https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging');
+-    });
+-
+-    it('should return CloudFront URL for production', () => {
+-      const url = getStaticApiUrl('production');
+-      expect(url).toBe('https://d1fh2pwo7kzely.cloudfront.net');
+-    });
+-
+-    it('should respect EXPO_PUBLIC_STATIC_API_URL override', () => {
+-      process.env.EXPO_PUBLIC_STATIC_API_URL = 'https://custom-static.com';
+-      const url = getStaticApiUrl();
+-      expect(url).toBe('https://custom-static.com');
+-    });
+-
+-    it('should respect VITE_STATIC_API_URL override', () => {
+-      process.env.VITE_STATIC_API_URL = 'https://vite-static.com';
+-      const url = getStaticApiUrl();
+-      expect(url).toBe('https://vite-static.com');
+-    });
+-
+-    it('should prefer EXPO_PUBLIC_STATIC_API_URL over VITE_STATIC_API_URL', () => {
+-      process.env.EXPO_PUBLIC_STATIC_API_URL = 'https://expo-static.com';
+-      process.env.VITE_STATIC_API_URL = 'https://vite-static.com';
+-      const url = getStaticApiUrl();
+-      expect(url).toBe('https://expo-static.com');
+-    });
+-
+-    it('should use provided environment parameter', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'local';
+-      const url = getStaticApiUrl('production');
+-      expect(url).toBe('https://d1fh2pwo7kzely.cloudfront.net');
+-    });
+-
+-    it('should use custom host and port for local environment', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = 'static.local';
+-      process.env.EXPO_PUBLIC_API_PORT = '5000';
+-      const url = getStaticApiUrl('local');
+-      expect(url).toBe('http://static.local:5000/local');
+-    });
+-
+-    it('should detect environment when no parameter provided', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'production';
+-      const url = getStaticApiUrl();
+-      expect(url).toBe('https://d1fh2pwo7kzely.cloudfront.net');
+-    });
+-
+-    it('should handle all valid environment values', () => {
+-      const environments: Environment[] = ['local', 'staging', 'production'];
+-      environments.forEach((env) => {
+-        const url = getStaticApiUrl(env);
+-        expect(url).toBeTruthy();
+-        expect(typeof url).toBe('string');
++      it.each(
++        ['EXPO_PUBLIC', 'VITE'].flatMap((prefix) =>
++          ['API_HOST', 'API_PORT', 'API_URL', 'STATIC_API_URL', 'ANALYTICS_URL'].map((suffix) => [
++            prefix + '_' + suffix,
++            suffix === 'API_PORT' ? '8000' : 'https://example.invalid',
++          ])
++        )
++      )(`${env} cannot restore HTTP by overriding %s`, (name, value) => {
++        process.env.EXPO_PUBLIC_SALMON_ENV = env;
++        process.env[name] = value;
++        expect(apiConfig.environment).toBe(env);
++        expect(getApiUrl(env)).toBe('');
++        expect(getStaticApiUrl(env)).toBe('');
++        expect(apiConfig.baseUrl).toBe('');
++        expect(apiConfig.staticBaseUrl).toBe('');
++        expect(() => getLocalApiUrl()).toThrow('Legacy API disabled');
++        for (const release of [true, false]) {
++          expect(() => getAnalyticsUrl(release)).toThrow('Telemetry disabled');
++        }
+       });
+-    });
+-
+-    it('should never point staging at a production host', () => {
+-      expect(getStaticApiUrl('staging')).not.toBe(getStaticApiUrl('production'));
+-      expect(getApiUrl('staging')).not.toBe(getApiUrl('production'));
+-    });
+-  });
+-
+-  // FR-014: only a build the public installs from a store reaches production
+-  // analytics; team, test and e2e builds post to staging or a local backend.
+-  describe('getAnalyticsUrl', () => {
+-    const STAGING = 'https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging';
+-    const PRODUCTION = 'https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod';
+-
+-    it.each([
+-      ['EXPO_PUBLIC_ANALYTICS_URL', 'http://192.168.1.10:3001/local'],
+-      ['VITE_ANALYTICS_URL', 'http://localhost:3001/local'],
+-    ])('posts to an explicit %s whatever the build', (name, url) => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'production';
+-      process.env[name] = url;
+-
+-      expect(getAnalyticsUrl(false)).toBe(url);
+-      expect(getAnalyticsUrl(true)).toBe(url);
+-    });
+-
+-    it('sends a build that is not from a store, talking to the production API, to staging', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'production';
+-      expect(getAnalyticsUrl(false)).toBe(STAGING);
+-    });
+-
+-    // A local Release build reads `.env.production`, which names the production API outright.
+-    it('sends a non-store build to staging when the production API is set as an explicit URL', () => {
+-      process.env.VITE_SALMON_ENV = 'production';
+-      process.env.VITE_API_URL = PRODUCTION;
+-      expect(getAnalyticsUrl(false)).toBe(STAGING);
+-    });
+-
+-    it('sends a store build to the production API', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'production';
+-      expect(getAnalyticsUrl(true)).toBe(PRODUCTION);
+-    });
+-
+-    it.each([
+-      ['local', 'http://localhost:3000/local'],
+-      ['staging', STAGING],
+-    ])('follows the API in %s mode, store build or not', (env, url) => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = env;
+-      expect(getAnalyticsUrl(false)).toBe(url);
+-      expect(getAnalyticsUrl(true)).toBe(url);
+-    });
+-
+-    it('follows an explicit API URL that is not production', () => {
+-      process.env.EXPO_PUBLIC_API_URL = 'http://192.168.1.10:3000/local';
+-      expect(getAnalyticsUrl(false)).toBe('http://192.168.1.10:3000/local');
+-    });
+-  });
+-
+-  describe('apiConfig object', () => {
+-    it('should provide dynamic baseUrl getter', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'local';
+-      expect(apiConfig.baseUrl).toBe('http://localhost:3000/local');
+-    });
+-
+-    it('should provide dynamic staticBaseUrl getter', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'staging';
+-      expect(apiConfig.staticBaseUrl).toBe(
+-        'https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging'
+-      );
+-    });
+-
+-    it('should provide dynamic environment getter', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'production';
+-      expect(apiConfig.environment).toBe('production');
+-    });
+-
+-    it('should update baseUrl when environment changes', () => {
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'local';
+-      const url1 = apiConfig.baseUrl;
+-      process.env.EXPO_PUBLIC_SALMON_ENV = 'staging';
+-      const url2 = apiConfig.baseUrl;
+-      expect(url1).not.toBe(url2);
+-    });
+-
+-    it('should have all required properties', () => {
+-      expect(apiConfig).toHaveProperty('baseUrl');
+-      expect(apiConfig).toHaveProperty('staticBaseUrl');
+-      expect(apiConfig).toHaveProperty('environment');
+-    });
+-
+-    it('should return string values for all properties', () => {
+-      expect(typeof apiConfig.baseUrl).toBe('string');
+-      expect(typeof apiConfig.staticBaseUrl).toBe('string');
+-      expect(typeof apiConfig.environment).toBe('string');
+-    });
+-  });
+-
+-  describe('exported constants', () => {
+-    it('should export API_URL_MAP with all environments', () => {
+-      expect(API_URL_MAP).toHaveProperty('local');
+-      expect(API_URL_MAP).toHaveProperty('staging');
+-      expect(API_URL_MAP).toHaveProperty('production');
+-    });
+-
+-    it('should export STATIC_API_URL_MAP with all environments', () => {
+-      expect(STATIC_API_URL_MAP).toHaveProperty('local');
+-      expect(STATIC_API_URL_MAP).toHaveProperty('staging');
+-      expect(STATIC_API_URL_MAP).toHaveProperty('production');
+-    });
+-
+-    it('API_URL_MAP should contain valid HTTP(S) URLs', () => {
+-      Object.values(API_URL_MAP).forEach((url) => {
+-        expect(url).toMatch(/^https?:\/\//);
+-      });
+-    });
+-
+-    it('STATIC_API_URL_MAP should contain valid HTTP(S) URLs', () => {
+-      Object.values(STATIC_API_URL_MAP).forEach((url) => {
+-        expect(url).toMatch(/^https?:\/\//);
+-      });
+-    });
+-
+-    it('should have matching local URLs in both maps', () => {
+-      expect(API_URL_MAP.local).toBe(STATIC_API_URL_MAP.local);
+-    });
+-  });
+-
+-  describe('edge cases and error handling', () => {
+-    it('should handle undefined process.env gracefully', () => {
+-      // This test verifies the code doesn't crash when process is undefined
+-      // In real browser environments without Node.js polyfills
+-      const url = getApiUrl('local');
+-      expect(url).toBeTruthy();
+-    });
+-
+-    it('should handle whitespace in env vars', () => {
+-      process.env.EXPO_PUBLIC_API_HOST = '  localhost  ';
+-      const url = getLocalApiUrl();
+-      // Should use the value as-is (trimming is not the responsibility of this module)
+-      expect(url).toContain('localhost');
+-    });
+-
+-    it('should handle port 0', () => {
+-      const url = getLocalApiUrl('localhost', 0);
+-      expect(url).toBe('http://localhost:0/local');
+-    });
+-
+-    it('should handle very high port numbers', () => {
+-      const url = getLocalApiUrl('localhost', 65535);
+-      expect(url).toBe('http://localhost:65535/local');
+-    });
+-
+-    it('should handle negative port numbers', () => {
+-      const url = getLocalApiUrl('localhost', -1);
+-      expect(url).toBe('http://localhost:-1/local');
+-    });
+-
+-    it('should not validate URL format', () => {
+-      // The module doesn't validate URLs, it just constructs them
+-      const url = getLocalApiUrl('not a valid host!@#', 3000);
+-      expect(url).toBe('http://not a valid host!@#:3000/local');
+-    });
+-
+-    it('should handle multiple consecutive calls efficiently', () => {
+-      const results = [];
+-      for (let i = 0; i < 100; i++) {
+-        results.push(getApiUrl('local'));
++      for (const os of ['android', 'ios', 'web']) {
++        it.each(['production', 'test', 'development', ''])(
++          `no static or REST base in ${env} on ${os}, NODE_ENV=%s`,
++          (nodeEnv) => {
++            process.env.EXPO_OS = os;
++            process.env.NODE_ENV = nodeEnv;
++            process.env.EXPO_PUBLIC_SALMON_ENV = env;
++            expect(detectEnvironment()).toBe(env);
++            expect(API_URL_MAP[env]).toBe('');
++            expect(STATIC_API_URL_MAP[env]).toBe('');
++            expect(getApiUrl()).toBe('');
++            expect(getStaticApiUrl()).toBe('');
++            expect(() => getLocalApiUrl()).toThrow('Legacy API disabled');
++          }
++        );
+       }
+-      expect(new Set(results).size).toBe(1); // All results should be identical
+-    });
++    }
+   });
+ });
+diff --git a/packages/shared/src/api/services/bitcoin.test.ts b/packages/shared/src/api/services/bitcoin.test.ts
+--- a/packages/shared/src/api/services/bitcoin.test.ts
++++ b/packages/shared/src/api/services/bitcoin.test.ts
+@@ -1,322 +1,56 @@
+-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+-import type {
+-  AccountTransaction,
+-  AccountTransactionListResponse,
+-  BitcoinBalanceItem,
+-  UTXO,
+-} from '../../types/transfer';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      get: vi.fn(),
+-      post: vi.fn(),
+-    },
+-    get: vi.fn(),
+-  };
+-});
+-
+-import { ApiError, apiClient, get } from '../client';
+-import { getReachableBackendBaseUrl } from '../test-backend';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { bitcoinProvider } from '../../direct/bitcoin';
+ import {
+-  broadcastTransaction,
++  fetchUtxos,
+   fetchBitcoinAccountBalance,
+   fetchBitcoinAccountRecentTransactions,
+-  fetchUtxos,
++  fetchTransactionHex,
++  broadcastTransaction,
+ } from './bitcoin';
+-
+-const mockApiClientGet = vi.mocked(apiClient.get);
+-const mockApiClientPost = vi.mocked(apiClient.post);
+-const mockGet = vi.mocked(get);
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-
+-const MOCK_ACCOUNT_BALANCE_ITEMS: BitcoinBalanceItem[] = [
+-  {
+-    amount: 364735619,
+-    decimals: 8,
+-    symbol: 'BTC',
+-    name: 'Bitcoin',
+-    coingeckoId: 'bitcoin',
+-    logo: 'https://assets-cdn.trustwallet.com/blockchains/bitcoin/info/logo.png',
+-  },
+-];
+-
+-const MOCK_ACCOUNT_TRANSACTION: AccountTransaction = {
+-  id: 'tx-2',
+-  timestamp: 1710000100,
+-  type: 'send',
+-  inputs: [],
+-  outputs: [],
+-};
+-
+-const MOCK_ACCOUNT_TRANSACTIONS: AccountTransactionListResponse = {
+-  items: [MOCK_ACCOUNT_TRANSACTION],
+-  nextPageToken: 'cursor-2',
+-};
+-
+-const MOCK_UTXO_ITEMS: UTXO[] = [
+-  {
+-    txid: 'utxo-1',
+-    vout: 1,
+-    satoshis: 2000,
+-  },
+-];
+-
+-describe('bitcoin service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-  });
+-
+-  it('fetches utxos for DI adapters with pageSize=100', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: MOCK_UTXO_ITEMS,
+-      },
++offline();
++describe('Esplora must respect node restrictions before querying or broadcasting', () => {
++  const id = 'a'.repeat(64);
++  const main = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
++    test = 'mkMruXbJUAWWaBbsLmA5JNeVksMiwruoY9';
++  for (const chain of ['bitcoin-mainnet', 'bitcoin-testnet', 'bitcoin-regtest'] as const) {
++    const owner = chain === 'bitcoin-mainnet' ? main : test;
++    it(chain + ' gives no unverified zero balance', async () => {
++      await expect(fetchBitcoinAccountBalance(chain, owner)).rejects.toThrow('RPC restricted');
++      await expect(fetchUtxos(chain, owner)).rejects.toThrow('RPC restricted');
+     });
+-
+-    const result = await fetchUtxos('bitcoin-mainnet', 'bc1-address');
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith('/v1/bitcoin-mainnet/account/bc1-address/utxo', {
+-      params: { pageSize: 100 },
++    it(chain + ' no fallback history or status', async () => {
++      await expect(fetchBitcoinAccountRecentTransactions(chain, owner)).rejects.toThrow(
++        'RPC restricted'
++      );
++      await expect(bitcoinProvider(chain).status(id)).rejects.toThrow('RPC restricted');
+     });
+-    expect(result).toEqual(MOCK_UTXO_ITEMS);
+-  });
+-
+-  describe('broadcastTransaction', () => {
+-    const TXID = 'a'.repeat(64);
+-    const HEX = '0200000001deadbeef';
+-    const MAINNET_PRIMARY = 'https://mempool.space/api/tx';
+-    const MAINNET_FALLBACK = 'https://blockstream.info/api/tx';
+-
+-    const relayResponse = (status: number, body: string) =>
+-      ({ ok: status >= 200 && status < 300, status, text: async () => body }) as Response;
+-
+-    let mockFetch: ReturnType<typeof vi.fn>;
+-
+-    beforeEach(() => {
+-      mockFetch = vi.fn();
+-      vi.stubGlobal('fetch', mockFetch);
++    it(chain + ' missing parent refuses to sign', async () => {
++      await expect(fetchTransactionHex(chain, id)).rejects.toMatchObject({
++        code: 'TX_HEX_UNAVAILABLE',
++      });
+     });
+-
+-    afterEach(() => {
+-      vi.unstubAllGlobals();
++    it(chain + ' rejects wrong-network addresses', async () => {
++      await expect(fetchUtxos(chain, owner === main ? test : main)).rejects.toThrow(
++        /script|address/i
++      );
+     });
+-
+-    it('posts nothing but the raw hex to the primary relay and returns its txid', async () => {
+-      mockFetch.mockResolvedValueOnce(relayResponse(200, `${TXID}\n`));
+-
+-      const result = await broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX);
+-
+-      expect(result).toEqual({ txId: TXID, success: true });
+-      expect(mockFetch).toHaveBeenCalledTimes(1);
+-      const [url, init] = mockFetch.mock.calls[0];
+-      expect(url).toBe(MAINNET_PRIMARY);
+-      expect(init.method).toBe('POST');
+-      expect(init.body).toBe(HEX);
+-      expect(init.headers).toEqual({ 'Content-Type': 'text/plain' });
+-      // The signed transaction never carries the address, auth or anything else.
+-      expect(JSON.stringify(init)).not.toContain('bc1-address');
+-      // ...and it never reaches our own backend.
+-      expect(mockApiClientPost).not.toHaveBeenCalled();
++    it(chain + ' validates transaction id before reading', async () => {
++      await expect(bitcoinProvider(chain).hex('../tx')).rejects.toThrow('RPC invalid');
+     });
+-
+-    it('uses the testnet relay for the testnet network id', async () => {
+-      mockFetch.mockResolvedValueOnce(relayResponse(200, TXID));
+-
+-      await broadcastTransaction('bitcoin-testnet', 'tb1-address', HEX);
+-
+-      expect(mockFetch.mock.calls[0][0]).toBe('https://mempool.space/testnet/api/tx');
+-    });
+-
+-    it('treats a 4xx as a definitive rejection and does not try the fallback', async () => {
+-      mockFetch.mockResolvedValueOnce(relayResponse(400, 'bad-txns-inputs-missingorspent'));
+-
+-      await expect(broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)).rejects.toThrow(
+-        'bad-txns-inputs-missingorspent'
+-      );
+-      expect(mockFetch).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it.each([408, 429])(
+-      'reads a %i as a relay that could not take the request, and tries the fallback',
+-      async (status) => {
+-        // Rate limited or timed out: the relay never judged the transaction.
+-        mockFetch
+-          .mockResolvedValueOnce(relayResponse(status, 'slow down'))
+-          .mockResolvedValueOnce(relayResponse(200, TXID));
+-
+-        const result = await broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX);
+-
+-        expect(result).toEqual({ txId: TXID, success: true });
+-        expect(mockFetch.mock.calls[1][0]).toBe(MAINNET_FALLBACK);
++    it.each(['', '00', 'nonhex'])(
++      'rejects malformed broadcasts without trying a relay on ' + chain + ' %s',
++      async (raw) => {
++        await expect(broadcastTransaction(chain, owner, raw)).rejects.toMatchObject({
++          code: 'BROADCAST_OUTCOME_UNKNOWN',
++        });
+       }
+     );
+-
+-    it('falls back to the second relay when the primary cannot be reached', async () => {
+-      mockFetch
+-        .mockRejectedValueOnce(new Error('Network request failed'))
+-        .mockResolvedValueOnce(relayResponse(200, TXID));
+-
+-      const result = await broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX);
+-
+-      expect(result).toEqual({ txId: TXID, success: true });
+-      expect(mockFetch.mock.calls[1][0]).toBe(MAINNET_FALLBACK);
+-    });
+-
+-    it('reports an unknown outcome when both relays fail without rejecting', async () => {
+-      mockFetch
+-        .mockResolvedValueOnce(relayResponse(503, 'upstream unavailable'))
+-        .mockRejectedValueOnce(new Error('Network request failed'));
+-
+-      await expect(
+-        broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)
+-      ).rejects.toMatchObject({
+-        code: 'BROADCAST_OUTCOME_UNKNOWN',
+-        message: 'transaction.errors.broadcastUnknown',
+-      });
+-      expect(mockFetch).toHaveBeenCalledTimes(2);
+-    });
+-
+-    it('reads "already known" from the fallback as an unknown outcome when the primary never answered', async () => {
+-      // The primary may have relayed it before going quiet: the fallback
+-      // refusing a duplicate means the network holds it, not that it failed.
+-      mockFetch
+-        .mockRejectedValueOnce(new Error('Network request failed'))
+-        .mockResolvedValueOnce(
+-          relayResponse(400, 'sendrawtransaction RPC error -27: Transaction already in block chain')
+-        );
+-
+-      await expect(
+-        broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)
+-      ).rejects.toMatchObject({ code: 'BROADCAST_OUTCOME_UNKNOWN' });
+-    });
+-
+-    it('still reports any other refusal from the fallback as a rejection', async () => {
+-      mockFetch
+-        .mockRejectedValueOnce(new Error('Network request failed'))
+-        .mockResolvedValueOnce(relayResponse(400, 'min relay fee not met'));
+-
+-      await expect(
+-        broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)
+-      ).rejects.toMatchObject({ status: 400, message: 'min relay fee not met' });
+-    });
+-
+-    it('does not treat a 2xx body that is not a txid as success', async () => {
+-      mockFetch
+-        .mockResolvedValueOnce(relayResponse(200, '<html>proxy error</html>'))
+-        .mockResolvedValueOnce(relayResponse(200, 'still not a txid'));
+-
+-      await expect(
+-        broadcastTransaction('bitcoin-mainnet', 'bc1-address', HEX)
+-      ).rejects.toMatchObject({ code: 'BROADCAST_OUTCOME_UNKNOWN' });
+-    });
+-  });
+-
+-  it('maps bitcoin account balance items to ui amounts and coingecko ids', async () => {
+-    mockGet.mockResolvedValueOnce(MOCK_ACCOUNT_BALANCE_ITEMS);
+-
+-    const result = await fetchBitcoinAccountBalance('bitcoin-mainnet', 'bc1-address');
+-
+-    expect(mockGet).toHaveBeenCalledWith('/v1/bitcoin-mainnet/account/bc1-address/balance', {
+-      params: { include: 'logo' },
+-    });
+-    expect(result).toEqual([
+-      expect.objectContaining({
+-        amount: 364735619,
+-        coingeckoId: 'bitcoin',
+-        uiAmount: 3.64735619,
+-      }),
+-    ]);
+-  });
+-
+-  it('fetches recent bitcoin account transactions through the generic get helper', async () => {
+-    mockGet.mockResolvedValueOnce({
+-      data: [MOCK_ACCOUNT_TRANSACTION],
+-      meta: { nextPageToken: 'cursor-2' },
+-    });
+-
+-    const result = await fetchBitcoinAccountRecentTransactions('bitcoin-mainnet', 'bc1-address', {
+-      nextPageToken: 'cursor-1',
+-      pageSize: 5,
+-    });
+-
+-    expect(mockGet).toHaveBeenCalledWith('/v1/bitcoin-mainnet/account/bc1-address/transactions', {
+-      params: {
+-        pageToken: 'cursor-1',
+-        pageSize: 5,
+-      },
+-    });
+-    expect(result).toEqual(MOCK_ACCOUNT_TRANSACTIONS);
+-  });
++  }
++  it.each(['__proto__', 'solana-mainnet', 'electrum', 'bitcoin-core'])(
++    'rejects unsupported network %s',
++    (name) => {
++      expect(() => bitcoinProvider(name)).toThrow('RPC restricted');
++    }
++  );
+ });
+-
+-describe.skipIf(!backendBaseUrl)('bitcoin service integration', () => {
+-  const liveGet = async <T>(
+-    path: string,
+-    config?: { params?: Record<string, string | number> }
+-  ): Promise<T> => {
+-    const url = new URL(`${backendBaseUrl!}${path}`);
+-    if (config?.params) {
+-      for (const [key, value] of Object.entries(config.params)) {
+-        url.searchParams.set(key, String(value));
+-      }
+-    }
+-
+-    const response = await fetch(url.toString(), {
+-      method: 'GET',
+-      signal: AbortSignal.timeout(15000),
+-    });
+-
+-    if (!response.ok) {
+-      throw new ApiError(`HTTP ${response.status}`, response.status);
+-    }
+-
+-    return (await response.json()) as T;
+-  };
+-
+-  it('reads live bitcoin balance data from salmon-api', async () => {
+-    mockGet.mockImplementation(liveGet as typeof get);
+-
+-    const result = await fetchBitcoinAccountBalance(
+-      'bitcoin-mainnet',
+-      'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'
+-    );
+-
+-    expect(result.length).toBeGreaterThan(0);
+-    expect(result[0]).toEqual(
+-      expect.objectContaining({
+-        // The live balance resource serializes `amount` as a string.
+-        amount: expect.any(String),
+-        decimals: 8,
+-        coingeckoId: 'bitcoin',
+-        uiAmount: expect.any(Number),
+-      })
+-    );
+-  }, 20000);
+-
+-  it('reads live bitcoin transaction history from salmon-api', async () => {
+-    mockGet.mockImplementation(liveGet as typeof get);
+-
+-    const result = await fetchBitcoinAccountRecentTransactions(
+-      'bitcoin-mainnet',
+-      '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
+-      { pageSize: 1 }
+-    );
+-
+-    expect(Array.isArray(result.items)).toBe(true);
+-    expect(result.items.length).toBeGreaterThan(0);
+-    expect(result.items[0]).toEqual(
+-      expect.objectContaining({
+-        id: expect.any(String),
+-        timestamp: expect.any(Number),
+-        status: expect.any(String),
+-        type: expect.any(String),
+-        inputs: expect.any(Array),
+-        outputs: expect.any(Array),
+-      })
+-    );
+-  }, 20000);
+-});
+diff --git a/packages/shared/src/api/services/dapp.test.ts b/packages/shared/src/api/services/dapp.test.ts
+--- a/packages/shared/src/api/services/dapp.test.ts
++++ b/packages/shared/src/api/services/dapp.test.ts
+@@ -1,132 +1,30 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import type { DappMetadata } from '../../types/trusted-app';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      get: vi.fn(),
+-    },
+-  };
+-});
+-
+-import { ApiError, apiClient } from '../client';
+-import { getReachableBackendBaseUrl } from '../test-backend';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
+ import { getMetadata } from './dapp';
+-
+-const mockApiClientGet = vi.mocked(apiClient.get);
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-
+-const MOCK_METADATA: DappMetadata = {
+-  name: 'Raydium',
+-  icon: 'https://raydium.io/icon.png',
+-  description: 'AMM on Solana',
+-  url: 'https://raydium.io',
+-};
+-
+-async function fetchWithRetry(url: string, attempts = 2): Promise<Response> {
+-  let lastError: unknown;
+-
+-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+-    try {
+-      const response = await fetch(url, {
+-        method: 'GET',
+-        signal: AbortSignal.timeout(15000),
+-      });
+-
+-      if (response.ok || response.status < 500 || attempt === attempts) {
+-        return response;
+-      }
+-    } catch (error) {
+-      lastError = error;
+-
+-      if (attempt === attempts) {
+-        throw error;
+-      }
+-    }
+-  }
+-
+-  throw lastError ?? new Error(`Unable to fetch ${url}`);
+-}
+-
+-describe('dapp service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
++offline();
++describe('dApp display uses only the canonical origin', () => {
++  it('omits paths, fragments, query strings and implicit ports', async () => {
++    expect(await getMetadata('https://EXAMPLE.invalid:443/a?query=1#section')).toEqual({
++      name: 'example.invalid',
++      url: 'https://example.invalid',
++    });
+   });
+-
+-  it('requests dapp metadata from the backend endpoint', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({ data: MOCK_METADATA });
+-
+-    const result = await getMetadata('https://raydium.io');
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith('/v1/dapp/metadata', {
+-      params: { url: 'https://raydium.io' },
++  it('preserves a non-default port', async () => {
++    expect(await getMetadata('https://example.invalid:8443/path')).toEqual({
++      name: 'example.invalid',
++      url: 'https://example.invalid:8443',
+     });
+-    expect(result).toEqual(MOCK_METADATA);
+   });
+-
+-  it('returns null when the backend metadata lookup fails', async () => {
+-    mockApiClientGet.mockRejectedValueOnce(
+-      new ApiError('Network error: Unable to reach the server', 0, 'NETWORK_ERROR')
+-    );
+-
+-    const result = await getMetadata('https://raydium.io');
+-
+-    expect(result).toBeNull();
++  it.each([
++    'http://localhost',
++    'file:///tmp',
++    'javascript:void(0)',
++    'data:,test',
++    'https://user@example.invalid',
++    'https://:pass@example.invalid',
++    'bad',
++    '',
++  ])('rejects %s', async (url) => {
++    expect(await getMetadata(url)).toBeNull();
+   });
+ });
+-
+-describe('dapp service integration', () => {
+-  it('reads live dapp metadata from salmon-api', async () => {
+-    const liveBackendBaseUrl = backendBaseUrl ?? (await getReachableBackendBaseUrl());
+-    if (!liveBackendBaseUrl) {
+-      console.log('Skipping live dapp integration assertions: backend not reachable');
+-      return;
+-    }
+-
+-    // The endpoint fetches the dapp's own site server-side, so this test depends
+-    // on the backend AND on the backend's outbound reach to that third party.
+-    // When the site is unreachable salmon-api answers 502 `dapp_unreachable` —
+-    // a correct report of someone else being down, not a contract break. Skip
+-    // that the same way an unreachable backend is skipped; anything else still
+-    // fails, which is what keeps this test worth running.
+-    const probe = await fetchWithRetry(
+-      `${liveBackendBaseUrl}/v1/dapp/metadata?url=${encodeURIComponent('https://raydium.io')}`
+-    );
+-    if (probe.status === 502) {
+-      console.log('Skipping live dapp integration assertions: the dapp itself is unreachable');
+-      return;
+-    }
+-
+-    mockApiClientGet.mockImplementation(async (path, config) => {
+-      const url = new URL(`${liveBackendBaseUrl}${path as string}`);
+-      const params = config?.params as Record<string, string | number> | undefined;
+-      if (params) {
+-        for (const [key, value] of Object.entries(params)) {
+-          url.searchParams.set(key, String(value));
+-        }
+-      }
+-
+-      const response = await fetchWithRetry(url.toString());
+-
+-      if (!response.ok) {
+-        throw new ApiError(`HTTP ${response.status}`, response.status);
+-      }
+-
+-      return {
+-        data: await response.json(),
+-      } as { data: DappMetadata };
+-    });
+-
+-    const result = await getMetadata('https://raydium.io');
+-
+-    expect(result).toEqual(
+-      expect.objectContaining({
+-        name: expect.any(String),
+-        icon: expect.any(String),
+-      })
+-    );
+-  }, 20000);
+-});
+diff --git a/packages/shared/src/api/services/ethereum.test.ts b/packages/shared/src/api/services/ethereum.test.ts
+--- a/packages/shared/src/api/services/ethereum.test.ts
++++ b/packages/shared/src/api/services/ethereum.test.ts
+@@ -18,55 +18,6 @@
+ 
+ const MOCK_WALLET_ADDRESS = '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb';
+ const MOCK_NETWORK_ID = 'ethereum-mainnet';
+-
+-const MOCK_SALMON_API_RESPONSE = [
+-  {
+-    address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+-    name: 'USD Coin',
+-    symbol: 'USDC',
+-    decimals: 6,
+-    amount: '1000000000', // 1000 USDC
+-    logoURI: 'https://example.com/usdc.png',
+-    coingeckoId: 'usd-coin',
+-  },
+-  {
+-    address: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+-    name: 'Tether USD',
+-    symbol: 'USDT',
+-    decimals: 6,
+-    amount: '500000000', // 500 USDT
+-    logoURI: 'https://example.com/usdt.png',
+-    coingeckoId: 'tether',
+-  },
+-];
+-
+-const MOCK_ETHPLORER_RESPONSE = {
+-  address: MOCK_WALLET_ADDRESS,
+-  ETH: {
+-    balance: 1.5,
+-    rawBalance: '1500000000000000000',
+-  },
+-  tokens: [
+-    {
+-      address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+-      name: 'Wrapped Ether',
+-      symbol: 'WETH',
+-      decimals: 18,
+-      balance: 2.0,
+-      rawBalance: '2000000000000000000',
+-      image: '/token/weth.png',
+-    },
+-    {
+-      address: '0x6B175474E89094C44Da98b954EedeC16991e0F68',
+-      name: 'Dai Stablecoin',
+-      symbol: 'DAI',
+-      decimals: 18,
+-      balance: 100.0,
+-      rawBalance: '100000000000000000000',
+-      image: '/token/dai.png',
+-    },
+-  ],
+-};
+ 
+ const MOCK_FEATURED_TOKENS = [
+   {
+@@ -91,215 +42,18 @@
+ // getERC20TokenBalances Tests
+ // ============================================================================
+ 
+-describe('getERC20TokenBalances', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-  });
+-
+-  afterEach(() => {
+-    vi.restoreAllMocks();
+-  });
+-
+-  // Note: GET /v1/<networkId>/account/<address>/tokens is forward-compat
+-  // for the Ethereum slice. The salmon-api backend does NOT yet expose
+-  // this endpoint — getSalmonApiTokenBalances falls back to Ethplorer in
+-  // production. The mock-based cases below cover the FE mapping logic
+-  // for the day the BE ships the route.
+-  it('should fetch tokens from Salmon API successfully', async () => {
+-    // Mock successful Salmon API response
+-    vi.spyOn(clientModule, 'get').mockResolvedValue(MOCK_SALMON_API_RESPONSE);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    expect(result).toHaveLength(2);
+-    expect(result[0]).toMatchObject({
+-      address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+-      name: 'USD Coin',
+-      symbol: 'USDC',
+-      decimals: 6,
+-      balance: '1000000000',
+-      uiAmount: 1000,
+-      logoUri: 'https://example.com/usdc.png',
+-      coingeckoId: 'usd-coin',
+-    });
+-    expect(result[1]).toMatchObject({
+-      symbol: 'USDT',
+-      uiAmount: 500,
+-    });
+-  });
+-
+-  it('should fallback to Ethplorer when Salmon API returns empty', async () => {
+-    // Mock Salmon API returning empty array
+-    vi.spyOn(clientModule, 'get').mockResolvedValue([]);
+-
+-    // Mock successful Ethplorer fetch
+-    global.fetch = vi.fn().mockResolvedValue({
+-      ok: true,
+-      json: async () => MOCK_ETHPLORER_RESPONSE,
+-    } as Response);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    expect(result).toHaveLength(2); // WETH and DAI
+-    expect(result[0]).toMatchObject({
+-      symbol: 'WETH',
+-      name: 'Wrapped Ether',
+-      decimals: 18,
+-      uiAmount: 2.0,
+-    });
+-    expect(result[1]).toMatchObject({
+-      symbol: 'DAI',
+-      name: 'Dai Stablecoin',
+-      decimals: 18,
+-      uiAmount: 100.0,
+-    });
+-
+-    // Verify logoUri is prefixed with ethplorer domain
+-    expect(result[0].logoUri).toBe('https://ethplorer.io/token/weth.png');
+-  });
+-
+-  it('should fallback to Ethplorer when Salmon API throws error', async () => {
+-    // Mock Salmon API throwing error
+-    vi.spyOn(clientModule, 'get').mockRejectedValue(new Error('API not available'));
+-
+-    // Mock successful Ethplorer fetch
+-    global.fetch = vi.fn().mockResolvedValue({
+-      ok: true,
+-      json: async () => MOCK_ETHPLORER_RESPONSE,
+-    } as Response);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    expect(result).toHaveLength(2);
+-    expect(result[0].symbol).toBe('WETH');
+-  });
+-
+-  it('should return empty array for non-mainnet when Salmon API fails', async () => {
+-    // Mock Salmon API error
+-    vi.spyOn(clientModule, 'get').mockRejectedValue(new Error('API not available'));
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, 'ethereum-sepolia');
+-
+-    // Should not fallback to Ethplorer for testnets
+-    expect(result).toEqual([]);
+-  });
+-
+-  it('should filter out tokens with zero balance', async () => {
+-    const responseWithZeroBalance = [
+-      ...MOCK_SALMON_API_RESPONSE,
+-      {
+-        address: '0x0000000000000000000000000000000000000000',
+-        name: 'Zero Token',
+-        symbol: 'ZERO',
+-        decimals: 18,
+-        amount: '0',
+-        logoURI: 'https://example.com/zero.png',
+-      },
+-    ];
+-
+-    vi.spyOn(clientModule, 'get').mockResolvedValue(responseWithZeroBalance);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    // Should only include non-zero balances
+-    expect(result).toHaveLength(2);
+-    expect(result.every((token) => token.uiAmount > 0)).toBe(true);
+-  });
+-
+-  it('should handle Ethplorer API errors gracefully', async () => {
+-    // Mock Salmon API returning empty
+-    vi.spyOn(clientModule, 'get').mockResolvedValue([]);
+-
+-    // Mock Ethplorer fetch error
+-    global.fetch = vi.fn().mockResolvedValue({
+-      ok: false,
+-      status: 500,
+-    } as Response);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    // Should return empty array on Ethplorer error
+-    expect(result).toEqual([]);
+-  });
+-
+-  it('should calculate uiAmount correctly for various decimals', async () => {
+-    const tokensWithVariousDecimals = [
+-      {
+-        address: '0x1111111111111111111111111111111111111111',
+-        name: 'Token 6 Decimals',
+-        symbol: 'T6D',
+-        decimals: 6,
+-        amount: '1234567890', // 1234.56789 with 6 decimals
+-      },
+-      {
+-        address: '0x2222222222222222222222222222222222222222',
+-        name: 'Token 18 Decimals',
+-        symbol: 'T18D',
+-        decimals: 18,
+-        amount: '1234567890000000000000', // 1234.56789 with 18 decimals
+-      },
+-    ];
+-
+-    vi.spyOn(clientModule, 'get').mockResolvedValue(tokensWithVariousDecimals);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    expect(result[0].uiAmount).toBeCloseTo(1234.56789, 5);
+-    expect(result[1].uiAmount).toBeCloseTo(1234.56789, 5);
+-  });
+-
+-  it('should lookup coingeckoId from known tokens', async () => {
+-    const knownTokenResponse = [
+-      {
+-        address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', // USDC (lowercase)
+-        name: 'USD Coin',
+-        symbol: 'USDC',
+-        decimals: 6,
+-        amount: '1000000',
+-        // No coingeckoId in response
+-      },
+-    ];
+-
+-    vi.spyOn(clientModule, 'get').mockResolvedValue(knownTokenResponse);
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    // Should have coingeckoId from internal lookup
+-    expect(result[0].coingeckoId).toBe('usd-coin');
+-  });
+-
+-  it('should handle Ethplorer response with string decimals', async () => {
+-    vi.spyOn(clientModule, 'get').mockResolvedValue([]);
+-
+-    const ethplorerWithStringDecimals = {
+-      ...MOCK_ETHPLORER_RESPONSE,
+-      tokens: [
+-        {
+-          address: '0x1234',
+-          name: 'Test Token',
+-          symbol: 'TEST',
+-          decimals: '18', // String instead of number
+-          balance: 100,
+-          rawBalance: '100000000000000000000',
+-        },
+-      ],
+-    };
+-
+-    const fetchMock = vi.fn().mockResolvedValue({
+-      ok: true,
+-      json: async () => ethplorerWithStringDecimals,
+-    } as Response);
+-    global.fetch = fetchMock;
+-
+-    const result = await getERC20TokenBalances(MOCK_WALLET_ADDRESS, MOCK_NETWORK_ID);
+-
+-    expect(result[0].decimals).toBe(18); // Should be converted to number
+-  });
+-});
+-
+-// ============================================================================
+-// getTokenMetadataBatch Tests
+-// ============================================================================
++describe('unavailable optional indexers cannot fall back to a different provider', () => {
++  for (const network of ['ethereum-mainnet', 'ethereum-sepolia', 'unknown', undefined]) {
++    it.each([MOCK_WALLET_ADDRESS, '0x0000000000000000000000000000000000000000', ''])(
++      'refuses indexing on ' + network + ' for %s',
++      async (owner) => {
++        await expect(getERC20TokenBalances(owner, network)).rejects.toThrow(
++          'Ethereum indexing is unavailable in direct RPC mode'
++        );
++      }
++    );
++  }
++});
+ 
+ describe('getTokenMetadataBatch', () => {
+   beforeEach(() => {
+diff --git a/packages/shared/src/api/services/exchangeRates.test.ts b/packages/shared/src/api/services/exchangeRates.test.ts
+--- a/packages/shared/src/api/services/exchangeRates.test.ts
++++ b/packages/shared/src/api/services/exchangeRates.test.ts
+@@ -1,115 +1,21 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import type { ExchangeRates } from '../../types/currency';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      get: vi.fn(),
+-    },
+-  };
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { getExchangeRates } from './exchangeRates';
++import { endpoints, initialPolicy } from '../../direct/endpoints';
++offline();
++describe('fiat rates while offline', () => {
++  for (const prices of ['off', 'coingecko', 'jupiter'] as const) {
++    it(prices + ' gives only the USD identity with an explicit stale timestamp', async () => {
++      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
++    });
++  }
++  it.each(['off', 'jupiter'] as const)(
++    'never calls CoinGecko when selected provider is %s',
++    async (prices) => {
++      await endpoints.save({ ...initialPolicy(), prices });
++      expect(await getExchangeRates()).toEqual({ base: 'usd', rates: { usd: 1 }, timestamp: 0 });
++    }
++  );
+ });
+-
+-import type { apiClient as apiClientType } from '../client';
+-import type { getExchangeRates as getExchangeRatesType } from './exchangeRates';
+-
+-let apiClient: typeof apiClientType;
+-let getExchangeRates: typeof getExchangeRatesType;
+-let mockApiClientGet: ReturnType<typeof vi.mocked<typeof apiClientType.get>>;
+-
+-const MOCK_RATES: ExchangeRates = {
+-  base: 'usd',
+-  timestamp: 1710000000,
+-  rates: {
+-    usd: 1,
+-    eur: 0.92,
+-    gbp: 0.79,
+-    jpy: 151.2,
+-    cny: 7.23,
+-    krw: 1342,
+-    inr: 83.1,
+-    cad: 1.36,
+-    aud: 1.52,
+-    brl: 5.03,
+-    mxn: 16.78,
+-    chf: 0.9,
+-    sgd: 1.35,
+-    hkd: 7.81,
+-    try: 32.1,
+-  } as ExchangeRates['rates'],
+-};
+-
+-const FALLBACK_RATES: ExchangeRates = {
+-  base: 'usd',
+-  timestamp: 0,
+-  rates: { usd: 1 } as ExchangeRates['rates'],
+-};
+-
+-describe('exchange rates service', () => {
+-  beforeEach(async () => {
+-    vi.clearAllMocks();
+-    vi.resetModules();
+-    ({ apiClient } = await import('../client'));
+-    ({ getExchangeRates } = await import('./exchangeRates'));
+-    mockApiClientGet = vi.mocked(apiClient.get);
+-  });
+-
+-  it('fetches exchange rates from the backend endpoint', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({ data: MOCK_RATES });
+-
+-    const result = await getExchangeRates();
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith('/v1/exchange-rates');
+-    expect(result).toEqual(MOCK_RATES);
+-  });
+-
+-  it('caches exchange rates for subsequent calls', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({ data: MOCK_RATES });
+-
+-    const first = await getExchangeRates();
+-    const second = await getExchangeRates();
+-
+-    expect(first).toBe(second);
+-    expect(mockApiClientGet).toHaveBeenCalledTimes(1);
+-  });
+-
+-  it('returns fallback rates when the payload is missing rates', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        base: 'usd',
+-        timestamp: 1710000000,
+-      },
+-    });
+-
+-    const result = await getExchangeRates();
+-
+-    expect(result).toEqual(FALLBACK_RATES);
+-  });
+-
+-  it('returns fallback rates when the backend request fails', async () => {
+-    mockApiClientGet.mockRejectedValueOnce(new Error('backend unavailable'));
+-
+-    const result = await getExchangeRates();
+-
+-    expect(result).toEqual(FALLBACK_RATES);
+-  });
+-
+-  it('reports an unreachable backend as a warning, not a console error', async () => {
+-    // An unreachable backend is handled (the caller gets FALLBACK_RATES), so it
+-    // must not reach console.error — React Native's LogBox turns that into a
+-    // full-screen red overlay on top of whatever the user is looking at.
+-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+-    mockApiClientGet.mockRejectedValueOnce(new Error('backend unavailable'));
+-
+-    await getExchangeRates();
+-
+-    expect(warnSpy).toHaveBeenCalledTimes(1);
+-    expect(errorSpy).not.toHaveBeenCalled();
+-
+-    warnSpy.mockRestore();
+-    errorSpy.mockRestore();
+-  });
+-});
+diff --git a/packages/shared/src/api/services/network.test.ts b/packages/shared/src/api/services/network.test.ts
+--- a/packages/shared/src/api/services/network.test.ts
++++ b/packages/shared/src/api/services/network.test.ts
+@@ -1,393 +1,52 @@
+-/**
+- * Tests for Network Service
+- * Migrated from api/client.test.ts
+- */
+-
+-import { describe, it, expect, vi, beforeEach } from 'vitest';
+-
+-// Mock axios BEFORE importing the service module
+-vi.mock('axios', () => {
+-  const mockCreate = vi.fn(() => ({
+-    interceptors: {
+-      request: { use: vi.fn() },
+-      response: { use: vi.fn() },
+-    },
+-    get: vi.fn(),
+-    post: vi.fn(),
+-    put: vi.fn(),
+-    patch: vi.fn(),
+-    delete: vi.fn(),
+-  }));
+-
+-  return {
+-    default: {
+-      create: mockCreate,
+-      get: vi.fn(),
+-      post: vi.fn(),
+-      put: vi.fn(),
+-      patch: vi.fn(),
+-      delete: vi.fn(),
+-      interceptors: {
+-        request: { use: vi.fn() },
+-        response: { use: vi.fn() },
+-      },
+-    },
+-    create: mockCreate,
+-    get: vi.fn(),
+-  };
+-});
+-
+-import type { apiClient as apiClientType } from '../client';
+-import { getReachableBackendBaseUrl } from '../test-backend';
+-import type {
+-  getNetworks as getNetworksType,
+-  getNetwork as getNetworkType,
+-  getEnabledNetworkIds as getEnabledNetworkIdsType,
+-  isBackendNetworkEnabled as isBackendNetworkEnabledType,
+-} from './network';
+-import type { NetworkCatalogEntry } from '../../types/blockchain';
+-
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-
+-let apiClient: typeof apiClientType;
+-let getNetworks: typeof getNetworksType;
+-let getNetwork: typeof getNetworkType;
+-let getEnabledNetworkIds: typeof getEnabledNetworkIdsType;
+-let isBackendNetworkEnabled: typeof isBackendNetworkEnabledType;
+-
+-async function fetchWithRetry(url: string, attempts = 2): Promise<Response> {
+-  let lastError: unknown;
+-
+-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+-    try {
+-      const response = await fetch(url, {
+-        method: 'GET',
+-        signal: AbortSignal.timeout(15000),
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { getNetwork, getNetworks, getEnabledNetworkIds, isBackendNetworkEnabled } from './network';
++offline();
++describe('device-owned network catalogue', () => {
++  const networks = [
++    'solana-mainnet',
++    'solana-devnet',
++    'solana-testnet',
++    'bitcoin-mainnet',
++    'bitcoin-testnet',
++  ];
++  it('contains only the five enabled public networks without local nodes', async () => {
++    expect((await getNetworks()).map((n) => n.id).sort()).toEqual([...networks].sort());
++    expect((await getEnabledNetworkIds()).sort()).toEqual([...networks].sort());
++  });
++  it.each(networks)('looks up %s without revealing configured credentials', async (id) => {
++    const n = await getNetwork(id);
++    expect(n).toMatchObject({
++      id,
++      blockchain: id.split('-')[0],
++      environment: id.split('-')[1],
++      enabled: true,
++    });
++    if (id.startsWith('solana-')) {
++      const cluster = id === 'solana-mainnet' ? 'mainnet-beta' : id.split('-')[1];
++      expect(n?.config).toEqual({
++        nodeUrl: 'https://api.' + cluster + '.solana.com',
++        commitment: 'confirmed',
+       });
+-
+-      if (response.ok || response.status < 500 || attempt === attempts) {
+-        return response;
+-      }
+-    } catch (error) {
+-      lastError = error;
+-
+-      if (attempt === attempts) {
+-        throw error;
+-      }
++    } else {
++      expect(n?.config).toEqual({});
+     }
+-  }
+-
+-  throw lastError ?? new Error(`Unable to fetch ${url}`);
+-}
+-
+-async function reloadNetworkModule() {
+-  vi.resetModules();
+-  ({ apiClient } = await import('../client'));
+-  ({ getNetworks, getNetwork, getEnabledNetworkIds, isBackendNetworkEnabled } =
+-    await import('./network'));
+-}
+-
+-beforeEach(async () => {
+-  vi.clearAllMocks();
+-  await reloadNetworkModule();
+-});
+-
+-describe('Network Service', () => {
+-  describe('getNetworks()', () => {
+-    it('should return array of networks', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://api.mainnet-beta.solana.com' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-        {
+-          id: 'ethereum-mainnet',
+-          name: 'Ethereum Mainnet',
+-          blockchain: 'ethereum',
+-          environment: 'mainnet',
+-          config: { rpcUrl: 'https://eth.llamarpc.com', chainId: 1 },
+-          enabled: false,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      const networks = await getNetworks();
+-
+-      expect(Array.isArray(networks)).toBe(true);
+-      expect(networks.length).toBeGreaterThan(0);
+-      expect(apiClient.get).toHaveBeenCalledWith('/v1/networks');
+-      expect(networks).toEqual(mockNetworks);
+-    });
+-
+-    it('should cache networks data on subsequent calls', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://api.mainnet-beta.solana.com' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      const networks1 = await getNetworks();
+-      const networks2 = await getNetworks();
+-
+-      expect(networks1).toBe(networks2);
+-      expect(apiClient.get).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it('should clear cache and retry on error', async () => {
+-      apiClient.get = vi
+-        .fn()
+-        .mockRejectedValueOnce(new Error('Network error'))
+-        .mockResolvedValueOnce({
+-          data: [
+-            {
+-              id: 'bitcoin-testnet',
+-              name: 'Test Network',
+-              blockchain: 'bitcoin',
+-              environment: 'testnet',
+-              config: {},
+-              enabled: false,
+-              sections: {} as never,
+-            },
+-          ],
+-        });
+-
+-      await expect(getNetworks()).rejects.toThrow('Network error');
+-
+-      const networks = await getNetworks();
+-      expect(networks).toHaveLength(1);
+-      expect(apiClient.get).toHaveBeenCalledTimes(2);
+-    });
+-
+-    it('should handle empty networks array', async () => {
+-      apiClient.get = vi.fn().mockResolvedValue({ data: [] });
+-
+-      const networks = await getNetworks();
+-
+-      expect(Array.isArray(networks)).toBe(true);
+-      expect(networks).toHaveLength(0);
++    expect(n?.config).not.toHaveProperty('websocketUrl');
++    expect(await isBackendNetworkEnabled(id)).toBe(true);
++  });
++  it.each(networks)('exposes only locally implemented capabilities on %s', async (id) => {
++    expect((await getNetwork(id))?.sections).toMatchObject({
++      overview: { active: true, features: { send: true, receive: true, list_tokens: true } },
++      transactions: { active: true },
++      exchange: { active: false },
++      collectibles: { active: id.startsWith('solana-') },
+     });
+   });
+-
+-  describe('getNetwork()', () => {
+-    it('should return specific network by id', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://api.mainnet-beta.solana.com' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-        {
+-          id: 'ethereum-mainnet',
+-          name: 'Ethereum Mainnet',
+-          blockchain: 'ethereum',
+-          environment: 'mainnet',
+-          config: { rpcUrl: 'https://eth.llamarpc.com', chainId: 1 },
+-          enabled: false,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      const network = await getNetwork('solana-mainnet');
+-
+-      expect(network).toBeDefined();
+-      expect(network?.id).toBe('solana-mainnet');
+-      expect(network?.name).toBe('Solana Mainnet');
+-    });
+-
+-    it('should return undefined for non-existent network', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://api.mainnet-beta.solana.com' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      const network = await getNetwork('non-existent-network');
+-
+-      expect(network).toBeUndefined();
+-    });
+-
+-    it('should use cached networks data', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'bitcoin-testnet',
+-          name: 'Test Network',
+-          blockchain: 'bitcoin',
+-          environment: 'testnet',
+-          config: {},
+-          enabled: false,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      await getNetwork('test-network');
+-      await getNetwork('test-network');
+-
+-      expect(apiClient.get).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it('should return undefined for network ids not present in the cached catalog', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://rpc.solana.example' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      const network1 = await getNetwork('solana-mainnet');
+-      const network2 = await getNetwork('bitcoin-mainnet');
+-
+-      expect(network1).toBeDefined();
+-      expect(network2).toBeUndefined();
+-    });
+-  });
+-
+-  describe('backend capability helpers', () => {
+-    it('returns enabled network ids from the catalog', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://rpc.solana.example' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-        {
+-          id: 'ethereum-mainnet',
+-          name: 'Ethereum Mainnet',
+-          blockchain: 'ethereum',
+-          environment: 'mainnet',
+-          config: { rpcUrl: 'https://eth.example', chainId: 1 },
+-          enabled: false,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      await expect(getEnabledNetworkIds()).resolves.toEqual(['solana-mainnet']);
+-    });
+-
+-    it('checks whether a specific backend network is enabled', async () => {
+-      const mockNetworks: NetworkCatalogEntry[] = [
+-        {
+-          id: 'solana-mainnet',
+-          name: 'Solana Mainnet',
+-          blockchain: 'solana',
+-          environment: 'mainnet',
+-          config: { nodeUrl: 'https://rpc.solana.example' },
+-          enabled: true,
+-          sections: {} as never,
+-        },
+-        {
+-          id: 'ethereum-mainnet',
+-          name: 'Ethereum Mainnet',
+-          blockchain: 'ethereum',
+-          environment: 'mainnet',
+-          config: { rpcUrl: 'https://eth.example', chainId: 1 },
+-          enabled: false,
+-          sections: {} as never,
+-        },
+-      ];
+-
+-      apiClient.get = vi.fn().mockResolvedValue({ data: mockNetworks });
+-
+-      await expect(isBackendNetworkEnabled('solana-mainnet')).resolves.toBe(true);
+-      await expect(isBackendNetworkEnabled('ethereum-mainnet')).resolves.toBe(false);
+-      await expect(isBackendNetworkEnabled('missing-network')).resolves.toBe(false);
+-    });
+-  });
++  it.each(['solana-localnet', 'bitcoin-regtest', 'ethereum-mainnet', 'wrong', '__proto__'])(
++    'does not discover %s',
++    async (id) => {
++      expect(await getNetwork(id)).toBeUndefined();
++      expect(await isBackendNetworkEnabled(id)).toBe(false);
++    }
++  );
+ });
+-
+-describe('Network Service integration', () => {
+-  it('reads live network catalog from salmon-api and preserves contract invariants', async () => {
+-    const liveBackendBaseUrl = backendBaseUrl ?? (await getReachableBackendBaseUrl());
+-    if (!liveBackendBaseUrl) {
+-      console.log('Skipping live network catalog assertions: backend not reachable');
+-      return;
+-    }
+-
+-    apiClient.get = vi.fn().mockImplementation(async (path) => {
+-      const response = await fetchWithRetry(`${liveBackendBaseUrl}${path as string}`);
+-
+-      if (!response.ok) {
+-        throw new Error(`HTTP ${response.status}`);
+-      }
+-
+-      return {
+-        data: await response.json(),
+-      } as { data: NetworkCatalogEntry[] };
+-    });
+-
+-    const result = await getNetworks();
+-
+-    expect(Array.isArray(result)).toBe(true);
+-    expect(result.length).toBeGreaterThan(0);
+-    result.forEach((network) => {
+-      expect(network).toEqual(
+-        expect.objectContaining({
+-          id: expect.any(String),
+-          blockchain: expect.any(String),
+-          environment: expect.any(String),
+-          name: expect.any(String),
+-          config: expect.any(Object),
+-          enabled: expect.any(Boolean),
+-          sections: expect.any(Object),
+-        })
+-      );
+-    });
+-
+-    const solanaMainnet = result.find((network) => network.id === 'solana-mainnet');
+-    expect(solanaMainnet).toEqual(
+-      expect.objectContaining({
+-        blockchain: 'solana',
+-        config: expect.objectContaining({
+-          nodeUrl: expect.any(String),
+-        }),
+-        sections: expect.objectContaining({
+-          overview: expect.any(Object),
+-          transactions: expect.any(Object),
+-        }),
+-      })
+-    );
+-  }, 20000);
+-});
+diff --git a/packages/shared/src/api/services/nft-burn.test.ts b/packages/shared/src/api/services/nft-burn.test.ts
+--- a/packages/shared/src/api/services/nft-burn.test.ts
++++ b/packages/shared/src/api/services/nft-burn.test.ts
+@@ -1,88 +1,25 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import type { PreparedNftTransactionResponse } from '../../types/nft';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      post: vi.fn(),
+-    },
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { createBurnTransaction } from './nft-burn';
++offline();
++describe('local NFT burn requires owner and mint verification', () => {
++  const params = {
++    ownerAddress: '11111111111111111111111111111111',
++    mintAddress: 'So11111111111111111111111111111111111111112',
+   };
+-});
+-
+-import { apiClient } from '../client';
+-import { createBurnTransaction } from './nft-burn';
+-
+-const mockApiClientPost = vi.mocked(apiClient.post);
+-
+-const MOCK_TRANSACTION: PreparedNftTransactionResponse = {
+-  transaction: 'base64-serialized-transaction',
+-  message: 'ready',
+-};
+-
+-const MOCK_MULTI_STEP_TRANSACTION: PreparedNftTransactionResponse = {
+-  transactions: [
+-    {
+-      transaction: 'base64-step-1',
+-      step: 'createLookupTable',
+-    },
+-  ],
+-  lookupTable: {
+-    required: true,
+-    estimatedRentLamports: 1000,
+-    estimatedRentSol: 0.000001,
+-    addressCount: 32,
+-    extendTransactionCount: 1,
+-  },
+-};
+-
+-describe('NFT burn service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-  });
+-
+-  it('posts burn params and accepts single transaction responses', async () => {
+-    mockApiClientPost.mockResolvedValueOnce({ data: MOCK_TRANSACTION });
+-
+-    const result = await createBurnTransaction({
+-      mintAddress: 'mint-1',
+-      ownerAddress: 'owner-1',
++  for (const id of [
++    'solana-mainnet',
++    'solana-devnet',
++    'solana-testnet',
++    'solana-localnet',
++  ] as const) {
++    it('does not construct a burn without account data on ' + id, async () => {
++      await expect(createBurnTransaction(params, id)).rejects.toThrow('RPC restricted');
+     });
+-
+-    expect(mockApiClientPost).toHaveBeenCalledWith('/v1/solana-mainnet/nft/mint-1', undefined, {
+-      params: {
+-        owner: 'owner-1',
+-      },
+-    });
+-    expect(result).toEqual(MOCK_TRANSACTION);
+-  });
+-
+-  it('accepts multi-step burn transaction responses', async () => {
+-    mockApiClientPost.mockResolvedValueOnce({ data: MOCK_MULTI_STEP_TRANSACTION });
+-
+-    const result = await createBurnTransaction({
+-      mintAddress: 'mint-2',
+-      ownerAddress: 'owner-2',
+-    });
+-
+-    expect(mockApiClientPost).toHaveBeenCalledWith('/v1/solana-mainnet/nft/mint-2', undefined, {
+-      params: {
+-        owner: 'owner-2',
+-      },
+-    });
+-    expect(result).toEqual(MOCK_MULTI_STEP_TRANSACTION);
+-  });
+-
+-  it('throws when burn response does not contain any transaction payload', async () => {
+-    mockApiClientPost.mockResolvedValueOnce({ data: { message: 'missing tx' } });
+-
+-    await expect(
+-      createBurnTransaction({
+-        mintAddress: 'mint-3',
+-        ownerAddress: 'owner-3',
+-      })
+-    ).rejects.toThrow('Burn transaction was not returned by the API');
++  }
++  it.each(['ownerAddress', 'mintAddress'])('refuses invalid %s before preparing', async (key) => {
++    await expect(createBurnTransaction({ ...params, [key]: '' })).rejects.toThrow(
++      /address|base[ -]?58|bytes/i
++    );
+   });
+ });
+diff --git a/packages/shared/src/api/services/price.test.ts b/packages/shared/src/api/services/price.test.ts
+--- a/packages/shared/src/api/services/price.test.ts
++++ b/packages/shared/src/api/services/price.test.ts
+@@ -1,715 +1,68 @@
+-/**
+- * Price Service Tests
+- * Tests for price service functions including cache behavior
+- */
+-
+-import { describe, it, expect, beforeEach, vi } from 'vitest';
+-import { getReachableBackendBaseUrl } from '../test-backend';
+-
+-// Mock modules BEFORE importing the functions
+-vi.mock('axios', () => {
+-  return {
+-    default: {
+-      get: vi.fn(),
+-      create: vi.fn(() => ({
+-        get: vi.fn(),
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      })),
+-    },
+-  };
+-});
+-
+-vi.mock('../client', () => {
+-  return {
+-    apiClient: {
+-      get: vi.fn(),
+-    },
+-    staticApiClient: {
+-      get: vi.fn(),
+-    },
+-    ApiError: class ApiError extends Error {
+-      status: number;
+-      code?: string;
+-      details?: Record<string, unknown>;
+-      originalError?: unknown;
+-
+-      constructor(
+-        message: string,
+-        status: number,
+-        code?: string,
+-        details?: Record<string, unknown>,
+-        originalError?: unknown
+-      ) {
+-        super(message);
+-        this.name = 'ApiError';
+-        this.status = status;
+-        this.code = code;
+-        this.details = details;
+-        this.originalError = originalError;
+-      }
+-
+-      isNotFound(): boolean {
+-        return this.status === 404;
+-      }
+-    },
+-  };
+-});
+-
+-// Now import the functions AFTER mocking
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { endpoints, initialPolicy } from '../../direct/endpoints';
+ import {
+   getMarketChart,
+-  getContractMarketChart,
+-  getTokenMarketChart,
+   getCoinInfo,
+   getContractCoinInfo,
++  getContractMarketChart,
++  clearResolvedCoinIdCache,
++  getTokenMarketChart,
+   getTokenCoinInfo,
+-  clearResolvedCoinIdCache,
+ } from './price';
+-import type { MarketChartData, CoinInfo } from '../../types/price';
+-import { apiClient, staticApiClient, ApiError } from '../client';
+-
+-// Get access to the mocked functions
+-const mockApiClientGet = vi.mocked(apiClient.get);
+-const mockStaticApiClientGet = vi.mocked(staticApiClient.get);
+-
+-// ============================================================================
+-// Test Data
+-// ============================================================================
+-
+-/**
+- * Mock MarketChartData
+- */
+-const MOCK_MARKET_CHART: MarketChartData = {
+-  prices: [
+-    [1704067200000, 100.5],
+-    [1704153600000, 102.3],
+-    [1704240000000, 101.8],
+-    [1704326400000, 103.5],
+-    [1704412800000, 105.2],
+-  ],
+-  marketCaps: [
+-    [1704067200000, 45000000000],
+-    [1704153600000, 45800000000],
+-    [1704240000000, 45600000000],
+-    [1704326400000, 46300000000],
+-    [1704412800000, 47100000000],
+-  ],
+-  totalVolumes: [
+-    [1704067200000, 2500000000],
+-    [1704153600000, 2600000000],
+-    [1704240000000, 2550000000],
+-    [1704326400000, 2700000000],
+-    [1704412800000, 2800000000],
+-  ],
+-};
+-
+-/**
+- * Mock CoinInfo data
+- */
+-const MOCK_COIN_INFO: CoinInfo = {
+-  id: 'solana',
+-  symbol: 'sol',
+-  name: 'Solana',
+-  description:
+-    'Solana is a highly functional open source project that banks on blockchain technology.',
+-  image: 'https://assets.coingecko.com/coins/images/4128/large/solana.png',
+-  marketData: {
+-    currentPrice: 100.5,
+-    marketCap: 45000000000,
+-    totalVolume: 2500000000,
+-    high24h: 105.2,
+-    low24h: 95.8,
+-    priceChange24h: 4.95,
+-    priceChangePercentage24h: 5.2,
+-    circulatingSupply: 447615274,
+-    totalSupply: 550000000,
+-    maxSupply: null,
+-    ath: 260.06,
+-    athChangePercentage: -61.35,
+-    athDate: '2021-11-06T21:54:35.825Z',
+-    atl: 0.500801,
+-    atlChangePercentage: 19961.42,
+-    atlDate: '2020-05-11T19:35:23.449Z',
+-  },
+-  links: {
+-    homepage: 'https://solana.com',
+-    twitter: 'solana',
+-  },
+-};
+-
+-// ============================================================================
+-// Helper Functions
+-// ============================================================================
+-
+-/**
+- * Check if backend is available
+- */
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-const hasExplicitStaticApi =
+-  !!process.env.EXPO_PUBLIC_STATIC_API_URL || !!process.env.VITE_STATIC_API_URL;
+-
+-async function fetchBackendJson<T>(path: string): Promise<T> {
+-  if (!backendBaseUrl) {
+-    throw new Error('Backend not available');
+-  }
+-
+-  const response = await fetch(`${backendBaseUrl}${path}`, {
+-    method: 'GET',
+-    signal: AbortSignal.timeout(5000),
+-  });
+-
+-  if (!response.ok) {
+-    throw new Error(`Backend request failed: ${response.status}`);
+-  }
+-
+-  return response.json() as Promise<T>;
+-}
+-
+-// ============================================================================
+-// Tests
+-// ============================================================================
+-
+-describe('Price Service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-    clearResolvedCoinIdCache();
+-  });
+-
+-  // ==========================================================================
+-  // getMarketChart Tests
+-  // ==========================================================================
+-
+-  describe('getMarketChart', () => {
+-    it('should fetch market chart for a coin', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getMarketChart('solana');
+-
+-      expect(result).toEqual(MOCK_MARKET_CHART);
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/solana', {
+-        params: { days: 7, currency: 'usd' },
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++offline();
++describe('historical and current prices do not disclose wallets or unknown assets', () => {
++  const mint = USDC_MINT_BY_NETWORK['solana-mainnet']!;
++  for (const prices of ['coingecko', 'jupiter', 'off'] as const) {
++    for (const days of [1, 7, 30, 90, 365] as const) {
++      it(
++        prices +
++          ' custom-only has no ' +
++          days +
++          ' day prices or contracts, including after invalidation',
++        async () => {
++          await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++          expect(await getMarketChart('solana', days)).toBeNull();
++          expect(await getContractMarketChart('solana', mint, days)).toBeNull();
++          clearResolvedCoinIdCache();
++          expect(await getContractCoinInfo('solana', mint)).toBeNull();
++          expect(await getCoinInfo('usd-coin')).toBeNull();
++        }
++      );
++    }
++    for (const id of ['unlisted', '../other', 'user?wallet', '', mint]) {
++      it(prices + ' must not send arbitrary identifiers ' + id, async () => {
++        await endpoints.save({ ...initialPolicy(), prices });
++        expect(await getMarketChart(id)).toBeNull();
++        expect(await getCoinInfo(id)).toBeNull();
++        expect(await getContractCoinInfo('ethereum', id)).toBeNull();
++        expect(await getContractMarketChart('unlisted', id)).toBeNull();
+       });
+-    });
+-
+-    it('should use default days (7) and currency (usd)', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      await getMarketChart('bitcoin');
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/bitcoin', {
+-        params: { days: 7, currency: 'usd' },
+-      });
+-    });
+-
+-    it('should accept custom days parameter', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      await getMarketChart('ethereum', 30);
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/ethereum', {
+-        params: { days: 30, currency: 'usd' },
+-      });
+-    });
+-
+-    it('should accept custom currency parameter', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      await getMarketChart('solana', 7, 'eur');
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/solana', {
+-        params: { days: 7, currency: 'eur' },
+-      });
+-    });
+-
+-    it('should support all valid days values', async () => {
+-      const validDays: Array<1 | 7 | 30 | 90 | 365> = [1, 7, 30, 90, 365];
+-
+-      for (const days of validDays) {
+-        mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-        await getMarketChart('solana', days);
+-        expect(mockApiClientGet).toHaveBeenLastCalledWith('/v1/chart/solana', {
+-          params: { days, currency: 'usd' },
+-        });
++    }
++    it.each(['btc', 'eur', 'usd/../', ''])(
++      'no unsupported currency %s when ' + prices + ' selected',
++      async (currency) => {
++        await endpoints.save({ ...initialPolicy(), prices });
++        expect(await getMarketChart('solana', 7, currency)).toBeNull();
++        expect(await getCoinInfo('bitcoin', currency)).toBeNull();
++        expect(await getContractCoinInfo('solana', mint, currency)).toBeNull();
++      }
++    );
++    it('no identity, contract, or alternate lookup with custom-only ' + prices, async () => {
++      await endpoints.save({ ...initialPolicy(), customOnly: true, prices });
++      for (const token of [{ coingeckoId: 'solana' }, { address: mint }, {}]) {
++        const item = {
++          ...token,
++          name: 'Token',
++          symbol: 'TOKEN',
++          decimals: 6,
++          amount: 1,
++          uiAmount: 0.000001,
++        };
++        expect(await getTokenCoinInfo(item)).toBeNull();
++        expect(await getTokenMarketChart(item)).toBeNull();
+       }
+     });
+-
+-    it('should return null on API error', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new Error('API error'));
+-
+-      const result = await getMarketChart('solana');
+-
+-      expect(result).toBeNull();
+-    });
+-
+-    it('should verify chart data structure', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getMarketChart('solana');
+-
+-      expect(result).not.toBeNull();
+-      expect(result).toHaveProperty('prices');
+-      expect(result).toHaveProperty('marketCaps');
+-      expect(result).toHaveProperty('totalVolumes');
+-      expect(Array.isArray(result!.prices)).toBe(true);
+-      expect(Array.isArray(result!.marketCaps)).toBe(true);
+-      expect(Array.isArray(result!.totalVolumes)).toBe(true);
+-    });
+-
+-    it('should verify data point structure', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getMarketChart('solana');
+-
+-      expect(result!.prices.length).toBeGreaterThan(0);
+-      expect(result!.prices[0]).toHaveLength(2);
+-      expect(typeof result!.prices[0][0]).toBe('number'); // timestamp
+-      expect(typeof result!.prices[0][1]).toBe('number'); // price
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // getContractMarketChart Tests
+-  // ==========================================================================
+-
+-  describe('getContractMarketChart', () => {
+-    const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-    it('should fetch contract chart and return camelCase shape', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getContractMarketChart('solana', USDC_MINT, 7);
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith(`/v1/chart/solana/contract/${USDC_MINT}`, {
+-        params: { days: 7, currency: 'usd' },
+-      });
+-      expect(result).toEqual(MOCK_MARKET_CHART);
+-      expect(result).toHaveProperty('marketCaps');
+-      expect(result).toHaveProperty('totalVolumes');
+-      expect(Array.isArray(result!.prices)).toBe(true);
+-    });
+-
+-    it('should return null on 404 (chart_not_found is an expected outcome)', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(
+-        new ApiError('No CoinGecko chart for contract', 404, 'chart_not_found')
+-      );
+-
+-      const result = await getContractMarketChart('solana', USDC_MINT);
+-
+-      expect(result).toBeNull();
+-    });
+-
+-    it('should throw on server errors (5xx)', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new ApiError('Internal error', 500));
+-
+-      await expect(getContractMarketChart('solana', USDC_MINT)).rejects.toThrow('Internal error');
+-    });
+-
+-    it('should throw on network errors', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new Error('Network Error'));
+-
+-      await expect(getContractMarketChart('solana', USDC_MINT)).rejects.toThrow('Network Error');
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // getTokenMarketChart Tests (dispatch)
+-  // ==========================================================================
+-
+-  describe('getTokenMarketChart', () => {
+-    const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-    it('should use the classic endpoint when coingeckoId is present', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getTokenMarketChart({ coingeckoId: 'solana', address: USDC_MINT }, 7);
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/chart/solana', {
+-        params: { days: 7, currency: 'usd' },
+-      });
+-      expect(result).toEqual(MOCK_MARKET_CHART);
+-    });
+-
+-    it('should fall back to the contract endpoint when coingeckoId is missing', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-
+-      const result = await getTokenMarketChart({ address: USDC_MINT }, 30);
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith(`/v1/chart/solana/contract/${USDC_MINT}`, {
+-        params: { days: 30, currency: 'usd' },
+-      });
+-      expect(result).toEqual(MOCK_MARKET_CHART);
+-    });
+-
+-    it('should return null without calling the API when neither identifier exists', async () => {
+-      const result = await getTokenMarketChart({});
+-
+-      expect(result).toBeNull();
+-      expect(mockApiClientGet).not.toHaveBeenCalled();
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // getCoinInfo Tests
+-  // ==========================================================================
+-
+-  describe('getCoinInfo', () => {
+-    it('should fetch coin info for a coin', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getCoinInfo('solana');
+-
+-      expect(result).toEqual(MOCK_COIN_INFO);
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/coin/solana', {
+-        params: { currency: 'usd' },
+-      });
+-    });
+-
+-    it('should use default currency (usd)', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      await getCoinInfo('bitcoin');
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/coin/bitcoin', {
+-        params: { currency: 'usd' },
+-      });
+-    });
+-
+-    it('should accept custom currency parameter', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      await getCoinInfo('ethereum', 'eur');
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/coin/ethereum', {
+-        params: { currency: 'eur' },
+-      });
+-    });
+-
+-    it('should return null on API error', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new Error('API error'));
+-
+-      const result = await getCoinInfo('solana');
+-
+-      expect(result).toBeNull();
+-    });
+-
+-    it('should verify coin info structure', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getCoinInfo('solana');
+-
+-      expect(result).not.toBeNull();
+-      expect(result).toHaveProperty('id');
+-      expect(result).toHaveProperty('symbol');
+-      expect(result).toHaveProperty('name');
+-      expect(result).toHaveProperty('marketData');
+-      expect(result).toHaveProperty('image');
+-    });
+-
+-    it('should verify market data structure', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getCoinInfo('solana');
+-
+-      expect(result!.marketData).toBeDefined();
+-      expect(result!.marketData?.currentPrice).toBeDefined();
+-      expect(result!.marketData?.marketCap).toBeDefined();
+-      expect(result!.marketData?.totalVolume).toBeDefined();
+-    });
+-
+-    it('should handle coin without optional fields', async () => {
+-      const minimalCoinInfo: CoinInfo = {
+-        id: 'minimal-coin',
+-        symbol: 'min',
+-        name: 'Minimal Coin',
+-      };
+-
+-      mockApiClientGet.mockResolvedValueOnce({ data: minimalCoinInfo });
+-
+-      const result = await getCoinInfo('minimal-coin');
+-
+-      expect(result).toEqual(minimalCoinInfo);
+-      expect(result!.description).toBeUndefined();
+-      expect(result!.image).toBeUndefined();
+-      expect(result!.marketData).toBeUndefined();
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // getContractCoinInfo Tests
+-  // ==========================================================================
+-
+-  describe('getContractCoinInfo', () => {
+-    const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-    it('should fetch contract coin info', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getContractCoinInfo('solana', USDC_MINT);
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith(`/v1/coin/solana/contract/${USDC_MINT}`, {
+-        params: { currency: 'usd' },
+-      });
+-      expect(result).toEqual(MOCK_COIN_INFO);
+-      expect(result).toHaveProperty('id');
+-      expect(result).toHaveProperty('marketData');
+-    });
+-
+-    it('should return null on 404 (unlisted contract is an expected outcome)', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(
+-        new ApiError('No CoinGecko info for contract', 404, 'info_not_found')
+-      );
+-
+-      const result = await getContractCoinInfo('solana', USDC_MINT);
+-
+-      expect(result).toBeNull();
+-    });
+-
+-    it('should return null on a route-level 404 with non-JSON body (backend predates the endpoint)', async () => {
+-      // The apiClient interceptor maps error responses to ApiError even when
+-      // the body is not JSON ("Cannot GET ..." HTML/text): data fields are
+-      // undefined, so message falls back to the generic axios message and
+-      // code is undefined — but the 404 status survives.
+-      mockApiClientGet.mockRejectedValueOnce(
+-        new ApiError('Request failed with status code 404', 404)
+-      );
+-
+-      const result = await getContractCoinInfo('solana', USDC_MINT);
+-
+-      expect(result).toBeNull();
+-    });
+-
+-    it('should throw on server errors (5xx)', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new ApiError('Internal error', 500));
+-
+-      await expect(getContractCoinInfo('solana', USDC_MINT)).rejects.toThrow('Internal error');
+-    });
+-
+-    it('should throw on network errors', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new Error('Network Error'));
+-
+-      await expect(getContractCoinInfo('solana', USDC_MINT)).rejects.toThrow('Network Error');
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // getTokenCoinInfo Tests (dispatch)
+-  // ==========================================================================
+-
+-  describe('getTokenCoinInfo', () => {
+-    const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-    it('should use the classic endpoint when coingeckoId is present', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getTokenCoinInfo({ coingeckoId: 'solana', address: USDC_MINT });
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith('/v1/coin/solana', {
+-        params: { currency: 'usd' },
+-      });
+-      expect(result).toEqual(MOCK_COIN_INFO);
+-    });
+-
+-    it('should fall back to the contract endpoint when coingeckoId is missing', async () => {
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-
+-      const result = await getTokenCoinInfo({ address: USDC_MINT }, 'eur');
+-
+-      expect(mockApiClientGet).toHaveBeenCalledWith(`/v1/coin/solana/contract/${USDC_MINT}`, {
+-        params: { currency: 'eur' },
+-      });
+-      expect(result).toEqual(MOCK_COIN_INFO);
+-    });
+-
+-    it('should return null without calling the API when neither identifier exists', async () => {
+-      const result = await getTokenCoinInfo({});
+-
+-      expect(result).toBeNull();
+-      expect(mockApiClientGet).not.toHaveBeenCalled();
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // Resolved coin-id cache Tests
+-  // ==========================================================================
+-
+-  describe('resolved coin-id cache', () => {
+-    const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-    it('routes subsequent calls through the classic endpoints once the contract info resolved the coin id', async () => {
+-      // First info call: no coingeckoId -> contract endpoint, which returns
+-      // the resolved id.
+-      mockApiClientGet.mockResolvedValueOnce({ data: { ...MOCK_COIN_INFO, id: 'usd-coin' } });
+-      await getTokenCoinInfo({ address: USDC_MINT });
+-      expect(mockApiClientGet).toHaveBeenLastCalledWith(`/v1/coin/solana/contract/${USDC_MINT}`, {
+-        params: { currency: 'usd' },
+-      });
+-
+-      // Chart for the same mint now goes classic by the cached id.
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-      await getTokenMarketChart({ address: USDC_MINT }, 30);
+-      expect(mockApiClientGet).toHaveBeenLastCalledWith('/v1/chart/usd-coin', {
+-        params: { days: 30, currency: 'usd' },
+-      });
+-
+-      // Info for the same mint also goes classic.
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_COIN_INFO });
+-      await getTokenCoinInfo({ address: USDC_MINT });
+-      expect(mockApiClientGet).toHaveBeenLastCalledWith('/v1/coin/usd-coin', {
+-        params: { currency: 'usd' },
+-      });
+-    });
+-
+-    it('does not cache anything when the contract info 404s', async () => {
+-      mockApiClientGet.mockRejectedValueOnce(new ApiError('not found', 404, 'info_not_found'));
+-      await getTokenCoinInfo({ address: USDC_MINT });
+-
+-      mockApiClientGet.mockResolvedValueOnce({ data: MOCK_MARKET_CHART });
+-      await getTokenMarketChart({ address: USDC_MINT });
+-      expect(mockApiClientGet).toHaveBeenLastCalledWith(`/v1/chart/solana/contract/${USDC_MINT}`, {
+-        params: { days: 7, currency: 'usd' },
+-      });
+-    });
+-  });
+-
+-  // ==========================================================================
+-  // Cache Management Tests
+-  // ==========================================================================
+-
+-  // ==========================================================================
+-  // Integration Tests (with real backend if available)
+-  // ==========================================================================
+-
+-  describe('Integration with backend (if available)', () => {
+-    it('should fetch real market chart from backend', async () => {
+-      if (!backendBaseUrl) {
+-        console.log('Skipping backend integration test - backend not available');
+-        return;
+-      }
+-      if (!hasExplicitStaticApi) {
+-        console.log('Skipping price integration test - static API URL is not configured');
+-        return;
+-      }
+-
+-      mockStaticApiClientGet.mockImplementation(async (path) => ({
+-        data: await fetchBackendJson(path as string),
+-      }));
+-
+-      const result = await getMarketChart('solana', 7);
+-
+-      expect(result).not.toBeNull();
+-      expect(result).toHaveProperty('prices');
+-      expect(Array.isArray(result!.prices)).toBe(true);
+-      expect(result!.prices.length).toBeGreaterThan(0);
+-    }, 10000);
+-
+-    it('should fetch real contract chart for USDC from backend', async () => {
+-      if (!backendBaseUrl) {
+-        console.log('Skipping backend integration test - backend not available');
+-        return;
+-      }
+-
+-      const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-
+-      // Proxy the mocked apiClient to the live backend, preserving params.
+-      mockApiClientGet.mockImplementation(async (path, config) => {
+-        const params =
+-          (config as { params?: Record<string, string | number> } | undefined)?.params ?? {};
+-        const qs = new URLSearchParams(
+-          Object.entries(params).map(([k, v]) => [k, String(v)])
+-        ).toString();
+-        return { data: await fetchBackendJson(`${path}${qs ? `?${qs}` : ''}`) };
+-      });
+-
+-      const result = await getContractMarketChart('solana', USDC_MINT, 7);
+-
+-      expect(result).not.toBeNull();
+-      expect(result).toHaveProperty('prices');
+-      expect(result).toHaveProperty('marketCaps');
+-      expect(result).toHaveProperty('totalVolumes');
+-      expect(Array.isArray(result!.prices)).toBe(true);
+-      expect(result!.prices.length).toBeGreaterThan(0);
+-      expect(typeof result!.prices[0][0]).toBe('number');
+-      expect(typeof result!.prices[0][1]).toBe('number');
+-    }, 10000);
+-
+-    it('should fetch real contract coin info for USDC from backend (arms itself when the route ships)', async () => {
+-      if (!backendBaseUrl) {
+-        console.log('Skipping backend integration test - backend not available');
+-        return;
+-      }
+-
+-      const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+-      const BOGUS_MINT = '11111111111111111111111111111111';
+-
+-      // Probe: a live backend that predates salmon-api PR #15 has no
+-      // /v1/coin/{platform}/contract/{address} route — express answers a
+-      // route-level 404 ("Cannot GET", no info_not_found shape). That is a
+-      // deploy-order gap, not a contract break: skip with a clear message.
+-      // Once the route exists, USDC must resolve (it is listed), so any
+-      // 404 shape for it falls through and fails the assertions below.
+-      const probe = await fetch(
+-        `${backendBaseUrl}/v1/coin/solana/contract/${USDC_MINT}?currency=usd`,
+-        { signal: AbortSignal.timeout(5000) }
+-      );
+-      if (probe.status === 404) {
+-        const body = await probe.json().catch(() => null);
+-        if (body?.error !== 'info_not_found') {
+-          console.log('Skipping - backend predates /v1/coin contract route (salmon-api PR #15)');
+-          return;
+-        }
+-      }
+-
+-      // Proxy the mocked apiClient to the live backend, mapping non-2xx to
+-      // ApiError so the 404 -> null semantics are exercised end to end.
+-      mockApiClientGet.mockImplementation(async (path, config) => {
+-        const params =
+-          (config as { params?: Record<string, string | number> } | undefined)?.params ?? {};
+-        const qs = new URLSearchParams(
+-          Object.entries(params).map(([k, v]) => [k, String(v)])
+-        ).toString();
+-        const response = await fetch(`${backendBaseUrl}${path}${qs ? `?${qs}` : ''}`, {
+-          signal: AbortSignal.timeout(5000),
+-        });
+-        if (!response.ok) {
+-          const body = (await response.json().catch(() => null)) as {
+-            error?: string;
+-            error_description?: string;
+-          } | null;
+-          throw new ApiError(
+-            body?.error_description ?? `Backend request failed: ${response.status}`,
+-            response.status,
+-            body?.error
+-          );
+-        }
+-        return { data: await response.json() };
+-      });
+-
+-      const info = await getContractCoinInfo('solana', USDC_MINT);
+-      expect(info).not.toBeNull();
+-      expect(info!.id).toBeTruthy();
+-      expect(info!.marketData).toBeDefined();
+-      expect(info!.description).toBeTruthy();
+-
+-      const bogus = await getContractCoinInfo('solana', BOGUS_MINT);
+-      expect(bogus).toBeNull();
+-    }, 15000);
+-  });
+-
+-  // ==========================================================================
+-  // Edge Cases and Error Handling
+-  // ==========================================================================
+-
+-  describe('Edge Cases', () => {
+-    it('should handle network timeout errors', async () => {
+-      const timeoutError = new Error('timeout of 30000ms exceeded');
+-      mockApiClientGet.mockRejectedValueOnce(timeoutError);
+-
+-      const result = await getMarketChart('solana');
+-
+-      expect(result).toBeNull();
+-    });
+-  });
++  }
+ });
+diff --git a/packages/shared/src/api/services/solana-nft.test.ts b/packages/shared/src/api/services/solana-nft.test.ts
+--- a/packages/shared/src/api/services/solana-nft.test.ts
++++ b/packages/shared/src/api/services/solana-nft.test.ts
+@@ -1,238 +1,22 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import { createApiClient } from '../client';
+-import { getReachableBackendBaseUrl } from '../test-backend';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      get: vi.fn(),
+-    },
+-  };
+-});
+-
+-import { apiClient } from '../client';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
+ import { getSolanaNfts } from './solana-nft';
+-
+-const mockApiClientGet = vi.mocked(apiClient.get);
+-
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-
+-describe('solana-nft service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-  });
+-
+-  it('forwards the noCache flag to the backend owner NFT endpoint', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [
+-          {
+-            mint: 'Mint111',
+-            owner: 'Owner111',
+-            name: 'Alpha',
+-            symbol: 'ALPHA',
+-            media: 'https://example.com/alpha.png',
+-            collection: { name: 'Collection', key: 'collection-key', verified: true },
+-          },
+-        ],
+-      },
+-    });
+-
+-    const { nfts: result } = await getSolanaNfts('solana-mainnet', 'Owner111', true);
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith('/v1/solana-mainnet/nft', {
+-      params: { publicKey: 'Owner111', noCache: true, limit: 100, offset: 0 },
+-      timeout: 15000,
+-    });
+-    expect(result).toEqual([
+-      expect.objectContaining({
+-        mint: { address: 'Mint111' },
+-        owner: 'Owner111',
+-        name: 'Alpha',
+-        media: 'https://example.com/alpha.png',
+-      }),
+-    ]);
+-  });
+-
+-  // The Seeker Genesis Token: its issuer froze the holder's token, so the
+-  // wallet must not offer to send or burn it.
+-  it('keeps the frozen flag the backend reports', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [
+-          { mint: 'Sgt111', name: 'Seeker Genesis Token', media: 'https://x/s.png', frozen: true },
+-          { mint: 'Plain111', name: 'Plain', media: 'https://x/p.png' },
+-        ],
+-      },
+-    });
+-
+-    const { nfts } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
+-
+-    expect(nfts.map((n) => [n.mint.address, n.frozen])).toEqual([
+-      ['Sgt111', true],
+-      ['Plain111', false],
+-    ]);
+-  });
+-
+-  // An NFT without usable art is still the user's. Dropping it hid assets
+-  // they could then neither see, send nor burn.
+-  it('keeps NFTs that have no usable media, with no image', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [
+-          {
+-            mint: 'Mint111',
+-            owner: 'Owner111',
+-            name: 'Visible NFT',
+-            media: 'https://example.com/visible.png',
+-          },
+-          {
+-            mint: 'Mint222',
+-            owner: 'Owner111',
+-            name: 'Imageless NFT',
+-            media: null,
+-          },
+-        ],
+-      },
+-    });
+-
+-    const { nfts: result } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
+-
+-    expect(result).toHaveLength(2);
+-    expect(result[0]?.mint.address).toBe('Mint111');
+-    expect(result[1]?.mint.address).toBe('Mint222');
+-    expect(result[1]?.media).toBeNull();
+-  });
+-
+-  const page = (mints: string[], pagination: Record<string, unknown>) => ({
+-    data: {
+-      data: mints.map((mint) => ({
+-        mint,
+-        owner: 'Owner111',
+-        media: `https://example.com/${mint}.png`,
+-      })),
+-      pagination,
+-    },
+-  });
+-
+-  it('walks every page so wallets holding more than one page are not truncated', async () => {
+-    mockApiClientGet
+-      .mockResolvedValueOnce(
+-        page(['Mint111'], { total: 2, limit: 100, offset: 0, hasMore: true, nextOffset: 100 })
+-      )
+-      .mockResolvedValueOnce(
+-        page(['Mint222'], { total: 2, limit: 100, offset: 100, hasMore: false, nextOffset: null })
++offline();
++describe('NFT RPC access policy', () => {
++  const owner = '11111111111111111111111111111111';
++  for (const noCache of [false, true]) {
++    for (const includeSpam of [false, true]) {
++      it.each(['solana-mainnet', 'solana-testnet', 'solana-devnet'])(
++        'requires a permitted endpoint for %s, noCache=' + noCache + ', includeSpam=' + includeSpam,
++        async (id) => {
++          await expect(getSolanaNfts(id, owner, noCache, { includeSpam })).rejects.toThrow(
++            'RPC restricted'
++          );
++        }
+       );
+-
+-    const { nfts: result } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
+-
+-    expect(mockApiClientGet).toHaveBeenCalledTimes(2);
+-    expect(mockApiClientGet).toHaveBeenLastCalledWith('/v1/solana-mainnet/nft', {
+-      params: { publicKey: 'Owner111', noCache: false, limit: 100, offset: 100 },
+-      timeout: 15000,
+-    });
+-    expect(result.map((nft) => nft.mint.address)).toEqual(['Mint111', 'Mint222']);
+-  });
+-
+-  it('adds up what each page left out as spam', async () => {
+-    mockApiClientGet
+-      .mockResolvedValueOnce(
+-        page(['Mint111'], { hasMore: true, nextOffset: 100, hidden: { spam: 2, fungible: 1 } })
+-      )
+-      .mockResolvedValueOnce(
+-        page(['Mint222'], { hasMore: false, nextOffset: null, hidden: { spam: 1, fungible: 0 } })
+-      );
+-
+-    const { hiddenSpam } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
+-
+-    expect(hiddenSpam).toBe(3);
+-  });
+-
+-  it('keeps the pages that arrived when a later page fails', async () => {
+-    // The failure this pins: one 500 on page ten used to reject the whole walk,
+-    // so a wallet whose first nine pages loaded rendered zero NFTs.
+-    mockApiClientGet
+-      .mockResolvedValueOnce(
+-        page(['Mint111'], { total: 3, limit: 100, offset: 0, hasMore: true, nextOffset: 100 })
+-      )
+-      .mockResolvedValueOnce(
+-        page(['Mint222'], { total: 3, limit: 100, offset: 100, hasMore: true, nextOffset: 200 })
+-      )
+-      .mockRejectedValueOnce(new Error('server_error'));
+-
+-    const { nfts, partial } = await getSolanaNfts('solana-mainnet', 'Owner111', false);
+-
+-    expect(nfts.map((nft) => nft.mint.address)).toEqual(['Mint111', 'Mint222']);
+-    // Short, and it says so — a partial list must never pass for a complete one.
+-    expect(partial).toBe(true);
+-  });
+-
+-  it('throws when the very first page fails, instead of returning an empty list', async () => {
+-    // Nothing arrived, so there is nothing to show. An empty list here would
+-    // render as "you own no NFTs", which is the lie the error state exists to
+-    // prevent.
+-    mockApiClientGet.mockRejectedValueOnce(new Error('server_error'));
+-
+-    await expect(getSolanaNfts('solana-mainnet', 'Owner111', false)).rejects.toThrow(
+-      'server_error'
+-    );
++    }
++  }
++  it.each(['bitcoin-mainnet', '__proto__', 'unknown'])('rejects wrong network %s', async (id) => {
++    await expect(getSolanaNfts(id, owner, false)).rejects.toThrow('Unsupported network');
+   });
+ });
+-
+-describe.skipIf(!backendBaseUrl)('solana-nft service integration', () => {
+-  const testOwner = 'DYw8jCTfwHNRJhhmFcbXvVDTqWMEVFBX6ZKUmG5CNSKK';
+-
+-  it(
+-    'reads the live owner NFT endpoint contract from salmon-api and preserves normalization invariants',
+-    { timeout: 30000 },
+-    async () => {
+-      const client = createApiClient({
+-        baseUrl: backendBaseUrl!,
+-        timeout: 15000,
+-      });
+-
+-      const response = await client.get('/v1/solana-mainnet/nft', {
+-        params: { publicKey: testOwner, noCache: true },
+-      });
+-
+-      expect(response.status).toBe(200);
+-      expect(response.data).toEqual(
+-        expect.objectContaining({
+-          data: expect.any(Array),
+-          pagination: expect.any(Object),
+-        })
+-      );
+-
+-      mockApiClientGet.mockImplementation(async (path, config) => {
+-        const url = new URL(`${backendBaseUrl!}${path as string}`);
+-        const params = config?.params as Record<string, string | boolean> | undefined;
+-        if (params) {
+-          for (const [key, value] of Object.entries(params)) {
+-            url.searchParams.set(key, String(value));
+-          }
+-        }
+-
+-        const liveResponse = await fetch(url.toString(), {
+-          method: 'GET',
+-          signal: AbortSignal.timeout(15000),
+-        });
+-
+-        return {
+-          data: await liveResponse.json(),
+-        } as { data: unknown };
+-      });
+-
+-      const { nfts } = await getSolanaNfts('solana-mainnet', testOwner, true);
+-
+-      expect(Array.isArray(nfts)).toBe(true);
+-      for (const nft of nfts) {
+-        expect(nft.owner).toBeTruthy();
+-        expect(nft.mint.address).toBeTruthy();
+-        expect(nft.media).toBeTruthy();
+-      }
+-    }
+-  );
+-});
+diff --git a/packages/shared/src/api/services/solana.test.ts b/packages/shared/src/api/services/solana.test.ts
+--- a/packages/shared/src/api/services/solana.test.ts
++++ b/packages/shared/src/api/services/solana.test.ts
+@@ -1,385 +1,30 @@
+-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+-import type { SolanaBalanceItem } from '../../types/transfer';
+-import type { SolanaTransaction } from '../../types/transaction';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-
+-  return {
+-    ...actual,
+-    apiClient: {
+-      get: vi.fn(),
+-      post: vi.fn(),
+-    },
+-    get: vi.fn(),
+-  };
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { fetchSolanaAccountBalance, getSolanaTransactions, solanaApiFunctions } from './solana';
++offline();
++describe('Solana cannot fall back to a server with no permitted endpoint', () => {
++  const owner = '11111111111111111111111111111111';
++  for (const id of [
++    'solana-mainnet',
++    'solana-devnet',
++    'solana-testnet',
++    'solana-localnet',
++  ] as const) {
++    it(id + ' refuses unavailable balances rather than showing a zero account', async () => {
++      await expect(fetchSolanaAccountBalance(id, owner)).rejects.toThrow('RPC restricted');
++    });
++    it(id + ' has no implicit history server, even with paging', async () => {
++      await expect(getSolanaTransactions(id, owner, { limit: 5 })).rejects.toThrow(
++        'RPC restricted'
++      );
++    });
++    it(id + ' rejects a malformed owner before lookup', async () => {
++      await expect(solanaApiFunctions.fetchBalance(id, 'invalid')).rejects.toThrow(
++        /address|base[ -]?58|bytes/i
++      );
++    });
++    it(id + ' never silently empties the collection', async () => {
++      await expect(solanaApiFunctions.fetchNfts(id, owner, true)).rejects.toThrow('RPC restricted');
++    });
++  }
+ });
+-
+-vi.mock('./solana-nft', () => ({
+-  getSolanaNfts: vi.fn(),
+-}));
+-
+-import { ApiError, apiClient, get } from '../client';
+-import { getReachableBackendBaseUrl } from '../test-backend';
+-import { getSolanaNfts } from './solana-nft';
+-import { fetchSolanaAccountBalance, getSolanaTransactions, solanaApiFunctions } from './solana';
+-
+-const mockApiClientGet = vi.mocked(apiClient.get);
+-const mockGet = vi.mocked(get);
+-const mockGetSolanaNfts = vi.mocked(getSolanaNfts);
+-const backendBaseUrl = await getReachableBackendBaseUrl();
+-
+-const MOCK_SOLANA_TRANSACTION = {
+-  id: 'sig-1',
+-  signature: 'sig-1',
+-  timestamp: 1710000000,
+-  status: 'completed',
+-  type: 'interaction',
+-  inputs: [],
+-  outputs: [],
+-} as SolanaTransaction;
+-
+-async function fetchWithRetry(url: string, attempts = 2): Promise<Response> {
+-  let lastError: unknown;
+-
+-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+-    try {
+-      const response = await fetch(url, {
+-        method: 'GET',
+-        signal: AbortSignal.timeout(15000),
+-      });
+-
+-      if (response.ok || response.status < 500 || attempt === attempts) {
+-        return response;
+-      }
+-    } catch (error) {
+-      lastError = error;
+-
+-      if (attempt === attempts) {
+-        throw error;
+-      }
+-    }
+-  }
+-
+-  throw lastError ?? new Error(`Unable to fetch ${url}`);
+-}
+-
+-describe('solana service', () => {
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-  });
+-
+-  it('forwards solana transaction pagination and type params', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [MOCK_SOLANA_TRANSACTION],
+-        meta: { nextPageToken: 'cursor-1' },
+-      },
+-    });
+-
+-    const result = await getSolanaTransactions('solana-mainnet', 'wallet-1', {
+-      pageToken: 'cursor-0',
+-      pageSize: 5,
+-      type: 'UNKNOWN',
+-    });
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith(
+-      '/v1/solana-mainnet/account/wallet-1/transactions',
+-      {
+-        params: {
+-          pageToken: 'cursor-0',
+-          pageSize: 5,
+-          type: 'UNKNOWN',
+-        },
+-      }
+-    );
+-    expect(result).toEqual({
+-      transactions: [MOCK_SOLANA_TRANSACTION],
+-      oldestSignature: 'cursor-1',
+-      hasMore: true,
+-    });
+-  });
+-
+-  it('supports legacy before/limit paging aliases', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [MOCK_SOLANA_TRANSACTION],
+-      },
+-    });
+-
+-    await getSolanaTransactions('solana-mainnet', 'wallet-1', {
+-      before: 'legacy-cursor',
+-      limit: 3,
+-    });
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith(
+-      '/v1/solana-mainnet/account/wallet-1/transactions',
+-      {
+-        params: {
+-          pageToken: 'legacy-cursor',
+-          pageSize: 3,
+-        },
+-      }
+-    );
+-  });
+-
+-  it('opts the BE into including unverified-token-only transfers via includeSpam, and surfaces meta.hidden', async () => {
+-    mockApiClientGet.mockResolvedValueOnce({
+-      data: {
+-        data: [MOCK_SOLANA_TRANSACTION],
+-        meta: { nextPageToken: 'cursor-1', hidden: 2 },
+-      },
+-    });
+-
+-    const result = await getSolanaTransactions('solana-mainnet', 'wallet-1', {
+-      includeSpam: true,
+-    });
+-
+-    expect(mockApiClientGet).toHaveBeenCalledWith(
+-      '/v1/solana-mainnet/account/wallet-1/transactions',
+-      {
+-        params: { includeSpam: 'true' },
+-      }
+-    );
+-    expect(result).toEqual({
+-      transactions: [MOCK_SOLANA_TRANSACTION],
+-      oldestSignature: 'cursor-1',
+-      hasMore: true,
+-      hidden: 2,
+-    });
+-  });
+-
+-  it('returns empty transaction history on 404', async () => {
+-    mockApiClientGet.mockRejectedValueOnce(new ApiError('Not found', 404, 'not_found'));
+-
+-    const result = await getSolanaTransactions('solana-mainnet', 'missing-wallet');
+-
+-    expect(result).toEqual({
+-      transactions: [],
+-      oldestSignature: null,
+-      hasMore: false,
+-    });
+-  });
+-
+-  // A Token-2022 mint with a scaled UI amount carries a multiplier the raw
+-  // amount knows nothing about. The backend applies it; recomputing from
+-  // amount / 10 ** decimals threw it away and showed the wrong balance.
+-  it('keeps the scaled uiAmount the backend sent rather than recomputing it', async () => {
+-    mockGet.mockResolvedValueOnce([
+-      {
+-        amount: 1000000,
+-        decimals: 6,
+-        mint: 'scaled-mint',
+-        symbol: 'SCALED',
+-        name: 'Scaled Token',
+-        uiAmount: 10,
+-      },
+-    ]);
+-
+-    const [token] = await fetchSolanaAccountBalance('solana-mainnet', 'wallet');
+-
+-    expect(token.uiAmount).toBe(10);
+-  });
+-
+-  it('passes BE balance items through, computing only uiAmount', async () => {
+-    mockGet.mockResolvedValueOnce([
+-      {
+-        amount: 1000000000,
+-        decimals: 9,
+-        symbol: 'SOL',
+-        name: 'Solana',
+-        logo: 'sol-logo',
+-      },
+-      {
+-        amount: 2500000,
+-        decimals: 6,
+-        mint: 'mint-1',
+-        symbol: 'NEW',
+-        name: 'New Token',
+-        logo: 'new-logo',
+-        coingeckoId: 'new-token',
+-        tags: ['verified'],
+-      },
+-    ] as SolanaBalanceItem[]);
+-
+-    const result = await fetchSolanaAccountBalance('solana-mainnet', 'wallet-1');
+-
+-    expect(mockGet).toHaveBeenCalledWith('/v1/solana-mainnet/account/wallet-1/balance', {
+-      params: { include: 'logo' },
+-    });
+-    expect(result).toEqual([
+-      expect.objectContaining({
+-        symbol: 'SOL',
+-        uiAmount: 1,
+-      }),
+-      expect.objectContaining({
+-        mint: 'mint-1',
+-        symbol: 'NEW',
+-        name: 'New Token',
+-        logo: 'new-logo',
+-        coingeckoId: 'new-token',
+-        tags: ['verified'],
+-        uiAmount: 2.5,
+-      }),
+-    ]);
+-  });
+-
+-  it('opts the BE into surfacing unknown-only-tagged tokens via includeSpam', async () => {
+-    mockGet.mockResolvedValueOnce([] as SolanaBalanceItem[]);
+-
+-    await fetchSolanaAccountBalance('solana-mainnet', 'wallet-1', { includeSpam: true });
+-
+-    expect(mockGet).toHaveBeenCalledWith('/v1/solana-mainnet/account/wallet-1/balance', {
+-      params: { include: 'logo', includeSpam: 'true' },
+-    });
+-  });
+-
+-  it('wires solana api functions to the expected dependencies', async () => {
+-    // getSolanaNfts reports whether the page walk finished; this wiring drops
+-    // that flag, because the account-level callers have nowhere to show it.
+-    mockGetSolanaNfts.mockResolvedValueOnce({
+-      nfts: [{ mint: { address: 'nft-1' } }],
+-      partial: false,
+-      hiddenSpam: 0,
+-    } as never);
+-
+-    await expect(
+-      solanaApiFunctions.fetchNfts('solana-mainnet', 'wallet-1', false)
+-    ).resolves.toEqual([{ mint: { address: 'nft-1' } }]);
+-
+-    expect(mockGetSolanaNfts).toHaveBeenCalledWith('solana-mainnet', 'wallet-1', false, {});
+-  });
+-});
+-
+-describe('solana service integration', () => {
+-  // Live integration wallet — set SALMON_TEST_LIVE_WALLET to a Solana address
+-  // with on-chain balance/history. Tests skip when unset.
+-  const walletAddress = process.env.SALMON_TEST_LIVE_WALLET ?? '';
+-
+-  it('reads live solana balance data from salmon-api and preserves adapter invariants', async () => {
+-    if (!walletAddress) {
+-      console.log('Skipping live solana balance integration: SALMON_TEST_LIVE_WALLET not set');
+-      return;
+-    }
+-    const liveBackendBaseUrl = backendBaseUrl ?? (await getReachableBackendBaseUrl());
+-    if (!liveBackendBaseUrl) {
+-      console.log('Skipping live solana balance integration assertions: backend not reachable');
+-      return;
+-    }
+-
+-    mockGet.mockImplementation(async (path, config) => {
+-      const url = new URL(`${liveBackendBaseUrl}${path as string}`);
+-      const params = config?.params as Record<string, string | number> | undefined;
+-      if (params) {
+-        for (const [key, value] of Object.entries(params)) {
+-          url.searchParams.set(key, String(value));
+-        }
+-      }
+-
+-      const response = await fetchWithRetry(url.toString());
+-
+-      if (!response.ok) {
+-        throw new ApiError(`HTTP ${response.status}`, response.status);
+-      }
+-
+-      return (await response.json()) as SolanaBalanceItem[];
+-    });
+-
+-    const result = await fetchSolanaAccountBalance('solana-mainnet', walletAddress);
+-
+-    expect(Array.isArray(result)).toBe(true);
+-    expect(result.length).toBeGreaterThan(0);
+-    expect(result[0]).toEqual(
+-      expect.objectContaining({
+-        amount: expect.anything(),
+-        decimals: expect.any(Number),
+-        symbol: expect.any(String),
+-        uiAmount: expect.any(Number),
+-      })
+-    );
+-
+-    const nativeSol = result.find((item) => !item.mint);
+-    expect(nativeSol).toEqual(
+-      expect.objectContaining({
+-        symbol: 'SOL',
+-        coingeckoId: 'solana',
+-      })
+-    );
+-  }, 20000);
+-
+-  it('reads live solana transaction history from salmon-api', async () => {
+-    if (!walletAddress) {
+-      console.log('Skipping live solana transaction integration: SALMON_TEST_LIVE_WALLET not set');
+-      return;
+-    }
+-    const liveBackendBaseUrl = backendBaseUrl ?? (await getReachableBackendBaseUrl());
+-    if (!liveBackendBaseUrl) {
+-      console.log('Skipping live solana transaction integration assertions: backend not reachable');
+-      return;
+-    }
+-
+-    mockApiClientGet.mockImplementation(async (path, config) => {
+-      const url = new URL(`${liveBackendBaseUrl}${path as string}`);
+-      const params = config?.params as Record<string, string | number> | undefined;
+-      if (params) {
+-        for (const [key, value] of Object.entries(params)) {
+-          url.searchParams.set(key, String(value));
+-        }
+-      }
+-
+-      const response = await fetchWithRetry(url.toString());
+-
+-      if (!response.ok) {
+-        throw new ApiError(`HTTP ${response.status}`, response.status);
+-      }
+-
+-      return {
+-        data: await response.json(),
+-      } as { data: { data: SolanaTransaction[]; meta?: { nextPageToken?: string } } };
+-    });
+-
+-    const result = await getSolanaTransactions('solana-mainnet', walletAddress, { pageSize: 1 });
+-
+-    expect(Array.isArray(result.transactions)).toBe(true);
+-    expect(result.transactions.length).toBeGreaterThan(0);
+-    expect(result.transactions[0]).toEqual(
+-      expect.objectContaining({
+-        id: expect.any(String),
+-        signature: expect.any(String),
+-        timestamp: expect.any(Number),
+-        status: expect.any(String),
+-        inputs: expect.any(Array),
+-        outputs: expect.any(Array),
+-      })
+-    );
+-  }, 20000);
+-});
+-
+-describe('solana service error reporting', () => {
+-  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+-
+-  afterEach(() => {
+-    consoleError.mockClear();
+-  });
+-
+-  it('stays quiet on a dropped connection, and still throws', async () => {
+-    // The caller owns this one: react-query turns the throw into an error
+-    // state. Logging it too opens a LogBox over whatever the user was doing,
+-    // for a background refresh they never asked for.
+-    mockApiClientGet.mockRejectedValueOnce(
+-      new ApiError('Network error: Unable to reach the server', 0, 'NETWORK_ERROR')
+-    );
+-
+-    await expect(getSolanaTransactions('solana-mainnet', 'Owner111')).rejects.toThrow(
+-      'Unable to reach the server'
+-    );
+-    expect(consoleError).not.toHaveBeenCalled();
+-  });
+-
+-  it('still reports an error nobody expects', async () => {
+-    mockApiClientGet.mockRejectedValueOnce(new ApiError('Boom', 500, 'SERVER_ERROR'));
+-
+-    await expect(getSolanaTransactions('solana-mainnet', 'Owner111')).rejects.toThrow('Boom');
+-    expect(consoleError).toHaveBeenCalled();
+-  });
+-});
+diff --git a/packages/shared/src/api/services/staking.test.ts b/packages/shared/src/api/services/staking.test.ts
+--- a/packages/shared/src/api/services/staking.test.ts
++++ b/packages/shared/src/api/services/staking.test.ts
+@@ -1,39 +1,19 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-
+-vi.mock('../client', async () => {
+-  const actual = await vi.importActual<typeof import('../client')>('../client');
+-  return { ...actual, apiClient: { get: vi.fn() } };
+-});
+-
+-import { apiClient } from '../client';
+-import { getSkrStake, getStakeAccounts } from './staking';
+-
+-const get = vi.mocked(apiClient.get);
+-const WALLET = 'CzNRNm6vbDiJ2MG96Lw4gSZW1gSjeV6DgSEAjCULxXcJ';
+-
+-beforeEach(() => vi.clearAllMocks());
+-
+-describe('getStakeAccounts', () => {
+-  it("reads the wallet's stake accounts on the network", async () => {
+-    const body = { epoch: 1052, usdPrice: 108.2, data: [] };
+-    get.mockResolvedValueOnce({ data: body });
+-
+-    await expect(getStakeAccounts('solana-mainnet', WALLET)).resolves.toEqual(body);
+-    expect(get).toHaveBeenCalledWith(`/v1/solana-mainnet/account/${WALLET}/stakes`, {
+-      timeout: 15000,
+-    });
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { getStakeAccounts, getSkrStake } from './staking';
++offline();
++describe('stake reads need permitted nodes', () => {
++  const owner = '11111111111111111111111111111111';
++  it.each(['solana-mainnet', 'solana-devnet', 'solana-testnet'])(
++    'never invents a position on %s',
++    async (id) => {
++      await expect(getStakeAccounts(id, owner)).rejects.toThrow('RPC restricted');
++    }
++  );
++  it('SKR requires a mainnet node', async () => {
++    await expect(getSkrStake(owner)).rejects.toThrow('RPC restricted');
++  });
++  it('rejects an unrelated chain', async () => {
++    await expect(getStakeAccounts('bitcoin-mainnet', owner)).rejects.toThrow('Unsupported network');
+   });
+ });
+-
+-describe('getSkrStake', () => {
+-  it('reads the SKR position on mainnet', async () => {
+-    const body = { mint: 'SKR', decimals: 6, positions: [] };
+-    get.mockResolvedValueOnce({ data: body });
+-
+-    await expect(getSkrStake(WALLET)).resolves.toEqual(body);
+-    expect(get).toHaveBeenCalledWith('/v1/solana-mainnet/skr/stake', {
+-      params: { owner: WALLET },
+-      timeout: 15000,
+-    });
+-  });
+-});
+diff --git a/packages/shared/src/api/services/tokens.test.ts b/packages/shared/src/api/services/tokens.test.ts
+--- a/packages/shared/src/api/services/tokens.test.ts
++++ b/packages/shared/src/api/services/tokens.test.ts
+@@ -1,52 +1,10 @@
+-/**
+- * Token Service Tests
+- * Tests for pure normalization functions and async service functions
+- */
+-
+-import { describe, it, expect, beforeEach, vi } from 'vitest';
+-
+-// Mock modules BEFORE importing the functions
+-vi.mock('axios', () => {
+-  return {
+-    default: {
+-      get: vi.fn(),
+-      create: vi.fn(() => ({
+-        get: vi.fn(),
+-        interceptors: {
+-          request: { use: vi.fn() },
+-          response: { use: vi.fn() },
+-        },
+-      })),
+-    },
+-  };
+-});
+-
+-vi.mock('../client', () => {
+-  return {
+-    apiClient: {
+-      get: vi.fn(),
+-    },
+-  };
+-});
+-
+-// Now import the functions AFTER mocking
+-import { normalizeBackendTokens } from './tokens';
+-import type { getTokenList as getTokenListType, searchTokens as searchTokensType } from './tokens';
++import { describe, it, expect } from 'vitest';
++import { offline } from '../../direct/offline.test-utils';
++import { normalizeBackendTokens, getTokenList, searchTokens } from './tokens';
+ import { normalizeIpfsUrl } from '../../utils/url';
+-import type { apiClient as apiClientType } from '../client';
+-
+-let apiClient: typeof apiClientType;
+-let getTokenList: typeof getTokenListType;
+-let searchTokens: typeof searchTokensType;
+-let mockApiClientGet: ReturnType<typeof vi.mocked<typeof apiClientType.get>>;
+-
+-// ============================================================================
+-// Test Data
+-// ============================================================================
+-
+-/**
+- * Sample BackendToken data for testing
+- */
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++offline();
++
+ const mockBackendTokens = [
+   {
+     symbol: 'SOL',
+@@ -283,182 +241,38 @@
+   // Async Service Functions Tests
+   // ==========================================================================
+ 
+-  describe('Async Service Functions', () => {
+-    beforeEach(async () => {
+-      // Fresh module instances before each test so the in-memory token list
+-      // cache starts empty — resetModules re-evaluates the SmartCache instance.
+-      vi.clearAllMocks();
+-      vi.resetModules();
+-      ({ apiClient } = await import('../client'));
+-      ({ getTokenList, searchTokens } = await import('./tokens'));
+-      mockApiClientGet = vi.mocked(apiClient.get);
+-    });
+-
+-    // ========================================================================
+-    // getTokenList() Tests
+-    // ========================================================================
+-    describe('getTokenList', () => {
+-      it('should return array of TokenMetadata from backend', async () => {
+-        mockApiClientGet.mockResolvedValueOnce({ data: mockBackendTokens });
+-
+-        const result = await getTokenList('solana-mainnet');
+-
+-        expect(Array.isArray(result)).toBe(true);
+-        expect(result.length).toBeGreaterThan(0);
+-        expect(result[0]).toHaveProperty('symbol');
+-        expect(result[0]).toHaveProperty('name');
+-        expect(result[0]).toHaveProperty('decimals');
+-        expect(result[0]).toHaveProperty('address');
+-        expect(result[0]).toHaveProperty('logo');
+-      });
+-
+-      it('should verify structure of returned tokens', async () => {
+-        mockApiClientGet.mockResolvedValueOnce({ data: mockBackendTokens });
+-
+-        const result = await getTokenList('solana-mainnet');
+-
+-        expect(result.length).toBeGreaterThan(0);
+-        const token = result[0];
+-        expect(typeof token.symbol).toBe('string');
+-        expect(typeof token.name).toBe('string');
+-        expect(typeof token.decimals).toBe('number');
+-        expect(typeof token.address).toBe('string');
+-        expect(token.logo === undefined || typeof token.logo === 'string').toBe(true);
+-      });
+-
+-      it('should deduplicate tokens by symbol prioritizing verified', async () => {
+-        const duplicateTokens = [
+-          {
+-            symbol: 'TEST',
+-            name: 'Test Token Verified',
+-            decimals: 9,
+-            address: 'Test1',
+-            tags: ['verified'],
+-          },
+-          {
+-            symbol: 'TEST',
+-            name: 'Test Token Community',
+-            decimals: 9,
+-            address: 'Test2',
+-            tags: ['community'],
+-          },
+-          {
+-            symbol: 'TEST',
+-            name: 'Test Token Unknown',
+-            decimals: 9,
+-            address: 'Test3',
+-            tags: [],
+-          },
+-        ];
+-
+-        mockApiClientGet.mockResolvedValueOnce({ data: duplicateTokens });
+-
+-        const result = await getTokenList('solana-mainnet');
+-
+-        const testTokens = result.filter((t) => t.symbol === 'TEST');
+-        expect(testTokens.length).toBe(1);
+-        expect(testTokens[0].name).toBe('Test Token Verified');
+-        expect(testTokens[0].tags).toContain('verified');
+-      });
+-
+-      it('should propagate the error when the backend verified endpoint fails', async () => {
+-        mockApiClientGet.mockRejectedValueOnce(new Error('Backend unavailable'));
+-
+-        await expect(getTokenList('solana-mainnet')).rejects.toThrow('Backend unavailable');
+-      });
+-
+-      it('should cache results and return from cache on second call', async () => {
+-        mockApiClientGet.mockResolvedValueOnce({ data: mockBackendTokens });
+-
+-        const result1 = await getTokenList('solana-mainnet');
+-        const result2 = await getTokenList('solana-mainnet');
+-
+-        expect(result1).toEqual(result2);
+-        // apiClient.get should only be called once due to caching
+-        expect(mockApiClientGet).toHaveBeenCalledTimes(1);
+-      });
+-    });
+-
+-    // ========================================================================
+-    // searchTokens() Tests
+-    // ========================================================================
+-    describe('searchTokens', () => {
+-      it('should return empty array for query < 3 chars', async () => {
+-        const result1 = await searchTokens('');
+-        const result2 = await searchTokens('SO');
+-
+-        expect(result1).toEqual([]);
+-        expect(result2).toEqual([]);
+-      });
+-
+-      it('should search for SOL token', async () => {
+-        const query = 'SOL';
+-        const searchResults = [mockBackendTokens[0]];
+-        mockApiClientGet.mockResolvedValueOnce({ data: searchResults });
+-
+-        const result = await searchTokens(query, 'solana-mainnet');
+-
+-        expect(Array.isArray(result)).toBe(true);
+-        expect(result.length).toBeGreaterThan(0);
+-        expect(result[0].symbol).toContain('SOL');
+-      });
+-
+-      it('should search for USDC token', async () => {
+-        const query = 'USDC';
+-        const searchResults = [mockBackendTokens[1]];
+-        mockApiClientGet.mockResolvedValueOnce({ data: searchResults });
+-
+-        const result = await searchTokens(query, 'solana-mainnet');
+-
+-        expect(Array.isArray(result)).toBe(true);
+-        expect(result.length).toBeGreaterThan(0);
+-      });
+-
+-      it('should pass the query through axios params (not raw URL)', async () => {
+-        const query = 'test token';
+-
+-        mockApiClientGet.mockImplementation((_url: unknown, config?: any) => {
+-          expect(config?.params?.query).toBe(query);
+-          return Promise.resolve({ data: [] });
++  describe('device-owned list and on-chain token search', () => {
++    for (const network of ['solana-devnet', 'solana-mainnet'] as const) {
++      it('pins the USDC mint on ' + network, async () => {
++        const records = await getTokenList(network);
++        expect(records).toHaveLength(1);
++        expect(records[0]).toMatchObject({
++          address: USDC_MINT_BY_NETWORK[network],
++          decimals: 6,
++          symbol: 'USDC',
+         });
+-
+-        await searchTokens(query, 'solana-mainnet');
+-
+-        expect(mockApiClientGet).toHaveBeenCalled();
+-      });
+-
+-      it('should match tokens by name, symbol, or address', async () => {
+-        const query = 'Solana';
+-        const searchResults = [mockBackendTokens[0]];
+-        mockApiClientGet.mockResolvedValueOnce({ data: searchResults });
+-
+-        const result = await searchTokens(query, 'solana-mainnet');
+-
+-        expect(Array.isArray(result)).toBe(true);
+-      });
+-
+-      it('returns an empty array when the search endpoint fails', async () => {
+-        mockApiClientGet.mockRejectedValueOnce(new Error('Search error'));
+-
+-        const result = await searchTokens('SOL', 'solana-mainnet');
+-
+-        expect(result).toEqual([]);
+-      });
+-    });
+-
+-    // ========================================================================
+-    // Cache Management Tests
+-    // ========================================================================
+-    describe('Cache Management', () => {
+-      it('should cache results for 5 minutes', async () => {
+-        mockApiClientGet.mockResolvedValueOnce({ data: mockBackendTokens });
+-
+-        const result1 = await getTokenList('solana-mainnet');
+-        const result2 = await getTokenList('solana-mainnet');
+-
+-        expect(result1).toEqual(result2);
+-        expect(mockApiClientGet).toHaveBeenCalledTimes(1);
+-      });
++      });
++      it('isolates changes to the returned list on ' + network, async () => {
++        const old = await getTokenList(network);
++        old.pop();
++        expect(await getTokenList(network)).toHaveLength(1);
++      });
++      it.each(['usdc', ' USD ', 'Dc'])(
++        'matches locally by symbol on ' + network + ' for %s',
++        async (query) => {
++          expect(await searchTokens(query, network)).toEqual(await getTokenList(network));
++        }
++      );
++      it('does not send unknown search text and never invents a match on ' + network, async () => {
++        expect(await searchTokens('not-a-token', network)).toEqual([]);
++        await expect(searchTokens(USDC_MINT_BY_NETWORK[network]!, network)).rejects.toThrow(
++          'RPC restricted'
++        );
++      });
++    }
++    it('never reuses a mainnet mint on another network', async () => {
++      expect(await getTokenList('solana-testnet')).toEqual([]);
++      expect(await getTokenList('solana-localnet')).toEqual([]);
+     });
+   });
+ });
+diff --git a/packages/shared/src/blockchain/solana/networks.test.ts b/packages/shared/src/blockchain/solana/networks.test.ts
+--- a/packages/shared/src/blockchain/solana/networks.test.ts
++++ b/packages/shared/src/blockchain/solana/networks.test.ts
+@@ -76,8 +76,15 @@
+   // both activated SIMD-0296 (v1, 4096-byte transactions). A cluster's entry
+   // and this pin move together — nothing else moves.
+   it('sends v1 on devnet and on mainnet', () => {
+-    expect(SOLANA_TRANSACTION_VERSION).toEqual({ 'solana-devnet': 1, 'solana-mainnet': 1 });
++    expect(SOLANA_TRANSACTION_VERSION).toEqual({
++      'solana-devnet': 1,
++      'solana-mainnet': 1,
++      'solana-testnet': 0,
++      'solana-localnet': 0,
++    });
+     expect(transactionVersionFor('solana-devnet')).toBe(1);
+     expect(transactionVersionFor('solana-mainnet')).toBe(1);
++    expect(transactionVersionFor('solana-testnet')).toBe(0);
++    expect(transactionVersionFor('solana-localnet')).toBe(0);
+   });
+ });
+diff --git a/packages/shared/src/blockchain/solana/prepared-transactions.test.ts b/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
+--- a/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
++++ b/packages/shared/src/blockchain/solana/prepared-transactions.test.ts
+@@ -9,6 +9,7 @@
+   getCompiledTransactionMessageDecoder,
+   getCompiledTransactionMessageEncoder,
+   getTransactionDecoder,
++  getSignatureFromTransaction,
+   getTransactionEncoder,
+   setTransactionMessageFeePayer,
+   setTransactionMessageLifetimeUsingBlockhash,
+@@ -216,7 +217,13 @@
+       BURN_NFT
+     );
+ 
+-    expect(signatures).toEqual(['signature-1']);
++    expect(signatures).toHaveLength(1);
++    expect(signatures).toEqual(
++      rpc.sendTransaction.mock.calls.map(([wire]) =>
++        getSignatureFromTransaction(decodeSent(wire as string).transaction)
++      )
++    );
++    expect(signatures).not.toEqual(['signature-1']);
+     expect(rpc.getLatestBlockhash).toHaveBeenCalledWith({ commitment: 'confirmed' });
+     expect(rpc.sendTransaction).toHaveBeenCalledWith(expect.any(String), {
+       encoding: 'base64',
+@@ -305,7 +312,13 @@
+       ...BURN_NFT,
+     });
+ 
+-    expect(signatures).toEqual(['signature-extend', 'signature-burn']);
++    expect(signatures).toHaveLength(2);
++    expect(signatures).toEqual(
++      rpc.sendTransaction.mock.calls.map(([wire]) =>
++        getSignatureFromTransaction(decodeSent(wire as string).transaction)
++      )
++    );
++    expect(signatures).not.toEqual(['signature-extend', 'signature-burn']);
+     // Two polls: the first sees the warm-up slot, the second clears it.
+     expect(getAccountInfo).toHaveBeenCalledTimes(2);
+     expect(getAccountInfo).toHaveBeenCalledWith(LOOKUP_TABLE_ADDRESS, {
+diff --git a/packages/shared/src/config/explorers.test.ts b/packages/shared/src/config/explorers.test.ts
+--- a/packages/shared/src/config/explorers.test.ts
++++ b/packages/shared/src/config/explorers.test.ts
+@@ -28,13 +28,21 @@
+     }
+   });
+ 
+-  it('every default explorer key exists in each network of its blockchain', () => {
++  it('public networks have a default or an explicit Testnet-only explorer without mainnet fallback', () => {
+     for (const [blockchain, defaultKey] of Object.entries(DEFAULT_EXPLORERS)) {
+       const networks = EXPLORERS[blockchain as keyof typeof EXPLORERS];
+ 
+       expect(Object.keys(networks).length).toBeGreaterThan(0);
+ 
+-      for (const networkExplorers of Object.values(networks)) {
++      for (const [network, networkExplorers] of Object.entries(networks)) {
++        if (network === 'solana-testnet') {
++          expect(networkExplorers[defaultKey]).toBeUndefined();
++          expect(getTransactionUrl('SOLANA', 'solana-testnet', 'SOLANA', '5abc')).toBe(
++            'https://explorer.solana.com/tx/5abc?cluster=testnet'
++          );
++          expect(getDefaultTransactionUrl('solana-testnet', '5abc')).toBeNull();
++          continue;
++        }
+         expect(networkExplorers[defaultKey]).toBeDefined();
+       }
+     }
+diff --git a/packages/shared/src/core/broadcast/solana.test.ts b/packages/shared/src/core/broadcast/solana.test.ts
+--- a/packages/shared/src/core/broadcast/solana.test.ts
++++ b/packages/shared/src/core/broadcast/solana.test.ts
+@@ -3,6 +3,7 @@
+   createKeyPairSignerFromPrivateKeyBytes,
+   getCompiledTransactionMessageDecoder,
+   getTransactionDecoder,
++  getSignatureFromTransaction,
+   isSolanaError,
+   SOLANA_ERROR__BLOCK_HEIGHT_EXCEEDED,
+ } from '@solana/kit';
+@@ -76,7 +77,11 @@
+ 
+     const signature = await signAndSendSolanaTransaction(account, FIXTURE_B64, UNVERIFIED);
+ 
+-    expect(signature).toBe('signature-1');
++    const submitted = getTransactionDecoder().decode(
++      new Uint8Array(Buffer.from(rpc.sendTransaction.mock.calls[0][0] as string, 'base64'))
++    );
++    expect(signature).toBe(getSignatureFromTransaction(submitted));
++    expect(signature).not.toBe('signature-1');
+     const [wire, config] = rpc.sendTransaction.mock.calls[0];
+     expect(config).toMatchObject({
+       encoding: 'base64',
+@@ -192,6 +197,10 @@
+       allowedPrograms: [SYSTEM_PROGRAM],
+     });
+ 
+-    expect(signature).toBe('signature-1');
++    const submitted = getTransactionDecoder().decode(
++      new Uint8Array(Buffer.from(rpc.sendTransaction.mock.calls[0][0] as string, 'base64'))
++    );
++    expect(signature).toBe(getSignatureFromTransaction(submitted));
++    expect(signature).not.toBe('signature-1');
+   });
+ });
+diff --git a/packages/shared/src/hooks/useDataAttribution.test.tsx b/packages/shared/src/hooks/useDataAttribution.test.tsx
+--- a/packages/shared/src/hooks/useDataAttribution.test.tsx
++++ b/packages/shared/src/hooks/useDataAttribution.test.tsx
+@@ -1,63 +1,64 @@
+ /**
+  * @vitest-environment jsdom
+  */
+-import { renderHook, waitFor } from '@testing-library/react';
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-
+-const getNetworks = vi.fn();
+-vi.mock('../api/services/network', () => ({ getNetworks: () => getNetworks() }));
+-
++import { act, renderHook } from '@testing-library/react';
++import { beforeEach, describe, expect, it } from 'vitest';
++import { endpoints, initialPolicy } from '../direct/endpoints';
+ import { useDataAttribution } from './useDataAttribution';
+ 
+ const COINGECKO = { text: 'Data provided by CoinGecko', url: 'https://www.coingecko.com/en/api' };
+-const CATALOGUE = [
+-  { id: 'solana-mainnet', attribution: COINGECKO },
+-  { id: 'solana-devnet', attribution: null },
+-  { id: 'bitcoin-mainnet' },
+-];
++const JUPITER = { text: 'Data provided by Jupiter', url: 'https://jup.ag/' };
+ 
+ describe('useDataAttribution', () => {
+-  beforeEach(() => {
+-    getNetworks.mockReset();
+-    getNetworks.mockResolvedValue(CATALOGUE);
++  beforeEach(async () => {
++    localStorage.clear();
++    await endpoints.init(
++      {
++        read: async (key) => localStorage.getItem(key),
++        write: async (key, value) => localStorage.setItem(key, value),
++        remove: async (key) => localStorage.removeItem(key),
++      },
++      globalThis.fetch
++    );
++    expect(endpoints.current).toEqual(initialPolicy());
+   });
+ 
+-  it('returns the credit the catalogue publishes for the network', async () => {
++  it('updates with the chosen price source without a server catalogue', async () => {
+     const { result } = renderHook(() => useDataAttribution('solana-mainnet'));
+-
+     expect(result.current).toBeNull();
+-    await waitFor(() => expect(result.current).toEqual(COINGECKO));
++    await act(() => endpoints.save({ ...initialPolicy(), prices: 'coingecko' }));
++    expect(result.current).toEqual(COINGECKO);
++    await act(() => endpoints.save({ ...initialPolicy(), prices: 'jupiter' }));
++    expect(result.current).toEqual(JUPITER);
+   });
+ 
+-  it('returns null for a network that owes none, explicitly or by omission', async () => {
+-    const devnet = renderHook(() => useDataAttribution('solana-devnet'));
+-    const bitcoin = renderHook(() => useDataAttribution('bitcoin-mainnet'));
+-    const unknown = renderHook(() => useDataAttribution('ethereum-mainnet'));
+-
+-    await waitFor(() => expect(getNetworks).toHaveBeenCalledTimes(3));
+-    expect(devnet.result.current).toBeNull();
+-    expect(bitcoin.result.current).toBeNull();
+-    expect(unknown.result.current).toBeNull();
++  it('does not attribute Jupiter prices to Bitcoin or a test network', async () => {
++    await endpoints.save({ ...initialPolicy(), prices: 'jupiter' });
++    for (const id of ['solana-devnet', 'solana-testnet', 'bitcoin-mainnet', 'ethereum-mainnet']) {
++      expect(renderHook(() => useDataAttribution(id)).result.current).toBeNull();
++    }
+   });
+ 
+-  it('does not read the catalogue without a network and stays null when it fails', async () => {
+-    const none = renderHook(() => useDataAttribution(null));
+-    expect(getNetworks).not.toHaveBeenCalled();
+-    expect(none.result.current).toBeNull();
+-
+-    getNetworks.mockRejectedValue(new Error('offline'));
+-    const failed = renderHook(() => useDataAttribution('solana-mainnet'));
+-    await waitFor(() => expect(getNetworks).toHaveBeenCalledTimes(1));
+-    expect(failed.result.current).toBeNull();
++  it('has no credit without a network or with third parties prohibited', async () => {
++    await endpoints.save({ ...initialPolicy(), prices: 'coingecko' });
++    expect(renderHook(() => useDataAttribution(null)).result.current).toBeNull();
++    const { result } = renderHook(() => useDataAttribution('bitcoin-mainnet'));
++    expect(result.current).toEqual(COINGECKO);
++    await act(() => endpoints.save({ ...initialPolicy(), customOnly: true, prices: 'coingecko' }));
++    expect(result.current).toBeNull();
+   });
+ 
+-  it('drops the credit when the network changes to one that owes none', async () => {
++  it('drops credit when changing network and when opting out', async () => {
++    await endpoints.save({ ...initialPolicy(), prices: 'coingecko' });
+     const { result, rerender } = renderHook((id: string) => useDataAttribution(id), {
+       initialProps: 'solana-mainnet',
+     });
+-    await waitFor(() => expect(result.current).toEqual(COINGECKO));
+-
++    expect(result.current).toEqual(COINGECKO);
+     rerender('solana-devnet');
+-    await waitFor(() => expect(result.current).toBeNull());
++    expect(result.current).toBeNull();
++    rerender('solana-mainnet');
++    expect(result.current).toEqual(COINGECKO);
++    await act(() => endpoints.save(initialPolicy()));
++    expect(result.current).toBeNull();
+   });
+ });
+diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx b/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
+--- a/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
++++ b/packages/shared/src/hooks/useEnsureMirrorNetworks.test.tsx
+@@ -54,6 +54,7 @@
+     await waitFor(() => expect(mockEditAccount).toHaveBeenCalledTimes(1));
+     expect(mockEnsureMirrorNetworks).toHaveBeenCalledWith(accountState.activeAccount, [
+       'solana-devnet',
++      'solana-testnet',
+     ]);
+     expect(mockEditAccount).toHaveBeenCalledWith('account-1', {
+       newDerivedAccounts: [{ id: 'devnet-account' }],
+@@ -82,6 +83,7 @@
+     accountState.activeAccount = walletHolding({
+       'solana-mainnet': [{}],
+       'solana-devnet': [{}],
++      'solana-testnet': [{}],
+     });
+     renderHook(() => useEnsureMirrorNetworks(true));
+     expect(mockEnsureMirrorNetworks).not.toHaveBeenCalled();
