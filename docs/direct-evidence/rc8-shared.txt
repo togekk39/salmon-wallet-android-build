@@ -1,0 +1,20 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906309182/job/157139301566
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+da5c2b419119498bf2d2d7604cf0c68cd784000660bcef2bbe732bee662a371a  package.json
+c24000281a8e8c5ae532438b37b8683bc64b74f08a6ed22c14a4f8e87272897b  pnpm-lock.yaml
+PASS shared types including direct contract tests
+PASS official reporter file list and all bytes except expected version references
+PASS coverage tools vitest 4.1.12
+PASS coverage tools @vitest/coverage-v8 4.1.12
+PASS coverage tools @vitest/utils 4.1.12
+Test Files 282 passed | 2 skipped (284)
+Tests 4219 passed | 4 skipped (4223)
+Coverage % statements, branches, functions, lines 87.68 81.86 86.83 89.4
+Observed integration file local
+Observed integration file esplora
+Observed integration file market
+Observed integration file privacy
+Observed integration file derivation
+Observed integration file skr
+Observed NetworkError

@@ -1,6 +1,6 @@
 # MWA Android 直接連線版
 
-此專案保留上游原始碼與授權，另在固定提交上套用可檢閱的差異檔。Android 身分為 `io.github.togekk39.salmonwallet.mwatest`，目前驗收固定為 1.5.0，實驗版號為 c7 與 c8。這是測試分支，與商店版以及其他社群包名分開。正式排程不會自動採用這份分支。
+此專案保留上游原始碼與授權，另在固定提交上套用可檢閱的差異檔。Android 身分為 `io.github.togekk39.salmonwallet.mwatest`，第三輪採用 [staging 的 7400656](https://github.com/Salmon-HQ/salmon-wallet-frontend/tree/7400656b72a9a9bd58364e3165eb5b5c24dd8bcb)，版本名稱 1.5.0，實驗版號為 c7 與 c8。這是測試分支，與商店版以及其他社群包名分開。正式排程不會自動採用這份分支。
 
 ## 給使用者
 
@@ -54,9 +54,10 @@ flowchart TD
 ### 附加功能
 
 - Memo 以裝置上的 Solana Kit 和不可升級的 SPL Memo v3 組裝，僅允許一條 Memo 指令。公開文字不得包含金鑰或私人資料。限制為 256 UTF-8 位元組，確認前核對程式及付款人。
-- 原生質押透過 Stake Program 讀取提領權限、餘額及 epoch。SKR 使用已公開的 Anchor 介面核對程式、mint、池、使用者及 PDA，使用同一批 RPC 查詢重新取得設定及部位。只讀取現有部位和冷卻狀態，顯示的是鏈上紀錄下的佣金前估值。沒有歷史索引時不補造 APY 或每日收益。見 [SKR 欄位核對](direct-evidence/skr-idl.txt)。
-- 直接從鏈上讀取支援的藏品格式。傳送與銷毀只對可確認持有人及類型的資產使用受限的本機建構路徑。複合規則、可編程或壓縮資產不保證可用。
-- 快照按錢包、網路和是否顯示未驗證資產分開。本機 Solana 快照另外綁定創世雜湊。使用加密儲存及有序的刪除佇列，刪除帳戶與重設會清除舊快照。付款預覽必須重新取得鏈上資訊。
+- 原生質押透過 Stake Program 讀取提領權限、餘額及 epoch。SKR 使用已公開的 Anchor 介面核對程式、mint、池、使用者及 PDA。設定、部位及 Clock 時鐘來自同一次 RPC 查詢，並比對 slot。見 [SKR 欄位核對](direct-evidence/skr-idl.txt)。
+- `direct/skr-history.ts` 用裝置安全儲存記錄最多 32 個觀察點，同一 UTC 日保留首個基準及最後一筆。只有股數、成本基礎不變且守護者持續啟用的相鄰紀錄才計算佣金前增量。至少七天才估算年化收益率，資料缺失或部位間估計值不一致時留空。移除帳戶清除所有快照。新裝置無法從單次查詢還原過去每天的分配，畫面使用觀察時間。
+- `direct/collectibles.ts` 支援經驗證的傳統 SPL 原版藏品，以及沒有自訂規則、權杖紀錄未鎖定且沒有委託的可編程原版藏品。核對 Metadata、Master Edition、持有人、原始帳戶和雙方 Token Record 地址。本機組裝 TransferV1 或 BurnV1，再模擬交易。
+- `direct/compressed.ts` 僅對使用者設定的 Solana 節點呼叫選用的 DAS 方法 `getAssetsByOwner`、`getAsset`、`getAssetProof`。最多四頁，每頁 100 筆，未查到的資產可能仍在鏈上。只顯示資產識別碼，不自動存取未驗證的 URI。支援 Bubblegum V1 無委託的持有者。簽署前依樹、索引與持有人重算資產地址、葉節點和 Merkle 根，對照 SPL Account Compression 的當前根、權限和樹冠長度。拒絕過期證明。未開啟 DAS 的標準 Solana RPC 仍可使用 SOL、SPL 和傳統藏品功能。Bitcoin 使用獨立的 Esplora 連線。
 
 交易先取得 blockhash 和費用，再模擬未簽署訊息。只在收款地址、金額文字、代幣、鏈、備註、參考鍵、版本、節點策略及簽署者相符且 blockhash 有效時，消耗一次待確認訊息。模擬失敗不得確認。送出後追蹤本機算出的簽章。確認器會查詢 signatureSubscribe 及 getSignatureStatuses，重試前先查原簽章，只能重送完全相同的已簽位元組。一般付款路徑與外部 dApp 授權路徑不同，後者仍須自行核對請求。
 
@@ -72,5 +73,5 @@ Electrum 需要長連線、TLS、scripthash 查詢與自己的同步協定。Bit
 - 價格預設關閉。啟用時只查固定清單，不包含錢包或實際持倉地址。成功或失敗皆快取一分鐘，兩秒逾時，失敗保留原幣數量，不補造美元價格。
 - [Jupiter 設定](https://dev.jup.ag/docs/api-setup) 與[速率](https://dev.jup.ag/docs/api-rate-limit)載明免 Key 0.5 RPS、每分鐘 30 次，免費有 Key 為每分鐘 60 次。[授權條款](https://dev.jup.ag/docs/legal/sdk-api-license-agreement)另載有限、不可轉授和金鑰使用限制。已實測免 Key 現價。上架或商業散布前仍應確認適用權利，不能由端點能回應推定授權。
 - [CoinGecko 認證](https://docs.coingecko.com/reference/authentication)及[限流](https://docs.coingecko.com/reference/common-errors-rate-limit)顯示 Demo 用 x-cg-demo-api-key，每分鐘 100 次，免 Key 依共用 IP 限流。實測免 Key 的 simple/price 能取得美元報價。[官方索引](https://docs.coingecko.com/llms-full.txt) 指向[標示指南](https://brand.coingecko.com/resources/attribution-guide)。該指南、[API 條款](https://www.coingecko.com/en/api_terms)和方案頁在查核時回傳 HTTP 403，授權範圍尚未核實。
-- 開啟 Swap 會把詢價資料傳給 Jupiter。`direct/whirlpool.ts` 僅接受主網 SOL 與 USDC 間的單一 Orca Whirlpool 路徑。驗證路由程式、池、PDA、vault、兩端 mint、輸入、最低輸出、滑價、簽署人及費用。拒絕額外授權、代管或未識別的轉帳指令，在裝置上組裝交易並走原有確認流程。讀取真實報價並組裝未簽署交易後即停止主網驗收。路由不存在時顯示無法交換。
+- 開啟 Swap 會把詢價資料傳給 Jupiter。`direct/whirlpool.ts` 接受主網 SOL 與標準 SPL 代幣，以及兩個標準 SPL 代幣之間的單一 Orca Whirlpool 路徑。以 mint 公鑰位元組決定順序，用同一次 RPC 核對兩端 mint 與 ATA。限一般 SPL 程式、精度最多九位。使用 SOL 時，已有包裝 SOL 的 ATA 就拒絕，以免關閉既有帳戶。Swap 目前排除 Token-2022、多跳、拆單和未核實費率的池。這不影響符合轉帳條件的 Token-2022 資產。驗證路由程式、池、PDA、vault、兩端 mint、輸入、最低輸出、滑價、簽署人及費用。拒絕額外授權、代管或未識別的轉帳指令，在裝置上組裝交易並走原有確認流程。讀取真實報價並組裝未簽署交易後即停止主網驗收。路由不存在時顯示無法交換。
 - 手動開啟的 Solana Explorer、Solscan、Bitcoin 瀏覽器、官網、文件、條款及社群連結會交由外部瀏覽器。圖片可來自 GitHub、IPFS、Arweave 或商家指定主機。MWA 本機連線不等於已核實 dApp 身分。

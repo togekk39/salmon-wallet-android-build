@@ -1,5 +1,20 @@
 # Android MWA 後端依賴稽核
 
+## 第三輪 staging 再稽核
+
+本輪固定 `7400656b72a9a9bd58364e3165eb5b5c24dd8bcb`。新版的檔名和服務位置請查閱[上游逐檔索引](backend-source-index-3.md)與[套用修補後的逐檔索引](direct-source-index-3.md)。兩份索引均涵蓋行動端和共用程式，列出命中的群組與行號。註解、宣告及使用者自行開啟的連結也會命中。對照[第三輪驗收](direct-validation-3.md)的實際流量紀錄判讀。
+
+| 重新檢查的路徑 | 依賴與處置 |
+|---|---|
+| `packages/shared/src/api`、`apps/mobile/.env.example` | 既有 API 和 CDN 傳輸入口繼續封鎖。舊 CloudFront 網址仍出現在範例註解。目錄、功能開關和版本檢查無需呼叫 Salmon。 |
+| `packages/shared/src/api/services/index.ts`、`apps/mobile/src/updates` | 上游新增的商店最低版本查詢經由共用匯出被打包，先前 APK 檢查因 `mobile-release.json` 拒絕了該版。將讀取程式移到未掛載的舊商店模組，移除共用匯出。保留原商店測試，另在預建置及 APK 驗證兩處防止回歸。 |
+| `packages/shared/src/direct/{collectibles,compressed}.ts` | 移除對伺服器藏品交易的需求。自訂 Solana 節點可以提供選用的 DAS 索引和證明。僅傳送公開持有者地址或資產 ID。證明或支援不足時不建構壓縮資產交易。 |
+| `packages/shared/src/direct/{skr,skr-history,snapshots}.ts` | 移除對質押歷史服務的需求，以鏈上資料及本機觀察計算。舊服務保管的歷史明細不會被搬到新裝置。 |
+| `packages/shared/src/direct/whirlpool.ts`、`powerups/swap/api.ts` | Jupiter 只在啟用服務後取得詢價和建構參數。使用者的 RPC 檢查帳戶和交易池。在本機重建受限指令，拒絕無法解釋的路由。 |
+| `patches/mwa/06-reviewed-lock.patch`、`scripts/audit-mwa-lock.py` | 鎖定開發工具所需的 plist 與 XML 解析器。保留全依賴及正式依賴兩道稽核，沒有放寬舊版例外。 |
+
+## 前版的依賴和替代
+
 基準為版號 6，Salmon-HQ/salmon-wallet-frontend 固定於 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1。建置端為 e11cb75。以下路徑相對上游，S 代表 packages/shared/src，M 代表 apps/mobile。附錄 [逐檔行號](backend-source-index.md) 由 scripts/inventory-direct.py 讀取 git 追蹤的行動端、共用、素材、UI、擴充套件程式產生，含註解及非執行期字串。擴充套件不進 Android APK。另查核建置專案、原生插件、環境變數與舊 APK。靜態盤點無法證明動態流量。
 
 未找到 api.salmonwallet.io 的直接字面引用。真正的正式入口為 te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod 及 d1fh2pwo7kzely.cloudfront.net，測試環境另有 vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging 與同名 CDN 的 staging 路徑。只封一個域名仍會連外。

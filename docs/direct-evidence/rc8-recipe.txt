@@ -1,0 +1,4 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906357397/job/157139462570
+PASS fresh onboarding: 24 words by default, 12 and 24 selectable
+Ran 72 tests in 41.354s
+OK

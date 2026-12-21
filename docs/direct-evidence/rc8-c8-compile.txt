@@ -1,0 +1,9 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906357397/job/157139463543
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+BUILD SUCCESSFUL in 3m 14s
+BUILD SUCCESSFUL in 19m 43s
+SHA256 digest of uploaded artifact is 12f42eb367c3d7f40cf332ad096584acedbb2e47bc358f7c62806fbe6ecd3497
+Artifact internal-mwa-test-7400656b72a9a9bd58364e3165eb5b5c24dd8bcb-50906357397-1 successfully finalized. Artifact ID 17485446378
+Artifact internal-mwa-test-7400656b72a9a9bd58364e3165eb5b5c24dd8bcb-50906357397-1 has been successfully uploaded! Final size is 141093051 bytes. Artifact ID is 17485446378
+{"abi":["arm64-v8a","armeabi-v7a","x86","x86_64"],"certificateSha256":null,"packageId":"io.github.togekk39.salmonwallet.mwatest","permissions":["android.permission.ACCESS_NETWORK_STATE","android.permission.CAMERA","android.permission.DETECT_SCREEN_CAPTURE","android.permission.INTERNET","android.permission.USE_BIOMETRIC","android.permission.USE_FINGERPRINT","android.permission.VIBRATE","com.solanamobile.seedvault.ACCESS_SEED_VAULT","io.github.togekk39.salmonwallet.mwatest.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"],"sha256":"b8d367e1fe1d18c9118aeeaf54d427a0a2e753f04e2572f11296bc8b3d7b080a","versionCode":8,"versionName":"1.5.0","warnings":["DEX contains endpoint marker devnet","DEX contains endpoint marker testnet","JS bundle contains endpoint marker debug","JS bundle contains endpoint marker devnet","JS bundle contains endpoint marker localhost","JS bundle contains endpoint marker testnet","other resources contains endpoint marker debug"]}

@@ -1,0 +1,6 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906309176/job/157139297622
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+Test Suites 4 passed 4 total
+Tests 87 passed 87 total
+Snapshots 0 total

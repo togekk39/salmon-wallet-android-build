@@ -1,0 +1,101 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906309284/job/157139298502
+PASS offline initial account, mirror creation, path index reload, same 6 addresses and exact Regtest fixture
+PASS real filesystem snapshots, remove and reset with stale and concurrent writers
+PASS TLS PNG byte comparison, redirect target never contacted, rejection of oversize / invalid content, cancellation on privacy change
+PASS isolated regtest, real UTXO, parent transaction, PSBT signing, fee 446 sat, mempool, broadcast, mining, receipt and confirmation
+PASS public Testnet Esplora, genesis, on-chain transaction, verified txid, status, UTXOs, history
+PASS Bitcoin Core 29 regtest isolated, no external interfaces
+PASS live Esplora HTTPS genesis matches Bitcoin Core block zero
+PASS real Esplora UTXO, parent txid, wallet PSBT, 446 sat fee, /tx broadcast and unconfirmed history
+PASS mined Esplora confirmation, exact amount received and correct change, no external network
+PASS Esplora unavailable with custom-only, wallet refused, no mempool payment and no POST
+PASS Esplora response lost, exactly one POST, only original txid mined, wallet result proved via txid
+PASS two real Regtest inputs, Bech32 output 600000 sat, change 129264 sat, 736 sat fee and confirmation
+PASS sendBitcoin real input, node removed before submission, failure with correct local txid, no POST
+PASS sendBitcoin two mined sends, 200000 and 300000 sat, spend both to Bech32, fee 736 sat, no duplicate
+PASS real failover after 429
+PASS real failover after 500
+PASS real failover after timeout
+PASS real failover after bad
+PASS real failover after redirect
+PASS real failover after malformed
+PASS local genesis pin, public-network isolation, loopback-only and mismatched fallback rejected
+PASS DNS failure, no automatic switch, custom-only, circuit breaker
+PASS wrong network and forbidden endpoints
+PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement
+PASS SOL, token program scans, multiple accounts and rent
+PASS on-device fee, SOL signing, one unique signed payload despite lost RPC response, confirmation, accountSubscribe and history
+PASS prevent replay, changed intent and failed simulation before signing
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination SPL plain
+PASS SPL plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 plain
+PASS Token-2022 plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 fee
+PASS Token-2022 fee ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS Token-2022 scaled ATA creation and exact rent, transfer checked, exact balance and history
+PASS on-chain NonTransferable refused before signing
+PASS token-only history missing from main address, exact delta and pagination
+PASS scaled 8-decimal transparent transfer with issuer controls, exact ATA rent, delegate disclosure and live pause refusal
+PASS Token-2022 stock ATA creation and exact rent, transfer checked, exact balance and history
+PASS on-chain active transfer hook refused before signing
+PASS independent wrapped SOL balance, checked SPL transfer, native balance unchanged
+PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe
+PASS real initialized stake account, withdrawer filter, balance and epoch read
+PASS Token-2022 collectible with on-chain metadata, supply one, revoked mint authority and wrong-owner refusal
+PASS both legacy REST clients rejected absolute URLs without network
+PASS pricing HTTP failures keep actual test balances intact without disclosing wallet addresses
+PASS policy change invalidates pending review and disables all optional providers
+PASS local catalogue exposes SKR only on mainnet with optional swap off
+PASS device-built UTF-8 Memo, exact content on Agave, only fee debited and oversized input refused
+PASS original classic SPL edition created on local Agave with the verified Metaplex program
+PASS wallet TransferV1, full local signature, ATA creation, receipt and change of owner
+PASS wallet BurnV1, stale owner refused, zero supply, closed edition and ATA, verified one-byte fee record
+PASS programmable edition CreateV1 and MintV1 with an actual frozen token account
+PASS wallet TransferV1, full local signature, ATA creation, receipt and change of owner
+PASS programmable edition TransferV1 and BurnV1, both token records closed
+PASS wallet BurnV1, stale owner refused, zero supply, closed edition and ATA, verified one-byte fee record
+PASS Bubblegum CreateTree and MintV1 on isolated Agave with SPL compression
+PASS Bubblegum V1 verified proof, wrong leaf, owner and stale proof refused, transfer and burn, empty final root
+PASS expired ledger blockhash refused without submission or replacement
+PASS exact public mint bytes on isolated genesis USDC 6 decimals SHA256 a8a5d465ae6884a58c5789f736ffcfc7e202489e542fd839eecc07d3f38b30b3
+PASS local genesis allocation USDC simulation, signing, finality, exact debit and receipt, ATA rent. Units 1002003
+PASS exact public mint bytes on isolated genesis Jupiter-listed AAPLx 8 decimals SHA256 eebfff23e27e00960ce8679e5442be0c70a65da2d4f4d126c4b7e53ff089dc29
+PASS local genesis allocation Jupiter-listed AAPLx simulation, signing, finality, exact debit and receipt, ATA rent. Units 12452652
+PASS real CoinGecko time series, samples 289
+PASS CoinGecko live SOL summary
+PASS CoinGecko current fiat exchange rates
+PASS Jupiter live SOL to USDC quote, input and slippage checks without a wallet
+PASS no calls for off, custom-only or unlisted assets
+PASS optional swap denied under custom-only, wrong network or excessive slippage
+PASS verified single Whirlpool, live pool and independent unsigned wire checks SOL to USDC 867 bytes
+PASS verified single Whirlpool, live pool and independent unsigned wire checks SOL to JUP 867 bytes
+PASS verified single Whirlpool, live pool and independent unsigned wire checks JUP to USDC 795 bytes
+PASS verified single Whirlpool, live pool and independent unsigned wire checks USDC to SOL 802 bytes
+PASS rejected live multi-leg route JUP to SOL 2
+PASS verified single Whirlpool, live pool and independent unsigned wire checks USDC to JUP 795 bytes
+PASS rejected live multi-leg route JUP to USDC 2
+PASS verified single Whirlpool, live pool and independent unsigned wire checks SOL to JUP 867 bytes
+Whirlpool verified 6 including JUP 4 multi-leg refused 2
+PASS SKR real clock snapshot saved, no unobserved yield
+PASS two SKR bank snapshots, removal and stale-write protection
+PASS SKR arithmetic unit vectors only, seven-day boundary, deposits and guardian changes
+PASS SKR public position, guardian, program-derived addresses, liquid and staked units, no estimated APY or fake history
+PASS __tests__/app/password.test.tsx (21.386 s)
+PASS src/security/biometric-store.test.ts
+PASS src/mwa/MwaRequest.test.tsx
+PASS src/mwa/MwaRoot.test.tsx
+PASS __tests__/app/send-solana-pay.test.tsx
+PASS src/components/QRScanner/QRScanner.test.tsx
+PASS src/components/SolanaPayRequestSheet/SolanaPayRequestSheet.test.tsx
+PASS src/seed-vault/bridge.test.ts
+PASS src/mwa/useMwaSession.test.ts
+PASS src/mwa/MwaRequestDetails.test.tsx
+PASS src/seed-vault/useDeviceCapabilities.test.ts
+PASS src/components/QRCode/QRCode.test.tsx
+PASS src/mwa/session-open.test.ts
+Test Suites: 13 passed, 13 total
+Tests:       162 passed, 162 total

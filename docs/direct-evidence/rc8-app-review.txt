@@ -1,0 +1,22 @@
+Reviewed upstream 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+Source tree d348d66b407e342cddad07e112ec9e61bddf8259
+PASS 2899 prebuild files identical to export
+2f0e75d9d36ab97483c2a4143e2ff67ed56949f131813137c3b0e6d6f82d5faa patches/mwa/04-seed-length.patch
+bb475998b6b506509a852a58d4d0638a47893eae7a80906b74d340a6cac97786 patches/mwa/05-direct-rpc.patch
+655164c6b5ab782370653b295b0d87a125a805787d140ebdbf77d3f541cb85af patches/mwa/06-reviewed-lock.patch
+509f5f128c862570457ad99afcda460fa74c2de544cc93dcfeb00d1579ae44fe patches/mwa/07-direct-recovery.patch
+pnpm audit {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0}
+pnpm prod {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0}
+Gitleaks 8.30.1
+9:44PM INF scanned ~15862898 bytes (15.86 MB) in 1.34s
+9:44PM WRN leaks found: 10
+Upstream test line apps/mobile/__tests__/app/send-screens.test.tsx 415 generic-api-key unchanged file
+Upstream test line packages/shared/src/core/verify/solana-transaction.test.ts 556 generic-api-key unchanged file
+Upstream test line packages/shared/src/blockchain/solana/solana-transfer.test.ts 773 generic-api-key same line in modified test file
+Upstream test line packages/shared/src/core/verify/swap-effects.test.ts 57 generic-api-key unchanged file
+Upstream test line packages/shared/src/hooks/useSolanaTransactionApproval.test.ts 18 generic-api-key unchanged file
+Upstream test line packages/shared/src/hooks/useSendTransaction.test.tsx 45 generic-api-key same line in modified test file
+Upstream test line packages/shared/src/powerups/skr/skr-view.test.ts 64 generic-api-key unchanged file
+Upstream test line packages/shared/src/powerups/payments/usePaymentsScreenLogic.test.ts 282 generic-api-key unchanged file
+Upstream test line packages/shared/src/utils/staking.test.ts 145 generic-api-key unchanged file
+Upstream test line packages/ui/src/components/TransactionEffectsCard/TransactionEffectsCard.test.tsx 34 generic-api-key unchanged file

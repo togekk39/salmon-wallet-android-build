@@ -1,0 +1,41 @@
+7400656b72a9a9bd58364e3165eb5b5c24dd8bcb 2885 tracked paths, file policy accepted
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1 2798 tracked paths, file policy accepted
+Changed 1048 added 293 removed 206 paths-sha256 249f42e99a9561bb616aa046f0ef1b074dfe7e24557ce7fd3c35e3f71a8a8f62
+Checked pnpm policy. Android 1.5.0 code 7
+PASS patches/mwa/06-reviewed-lock.patch
+PASS patches/01-community.patch
+PASS patches/mwa/04-seed-length.patch
+PASS patches/mwa/05-direct-rpc.patch
+PASS patches/mwa/07-direct-recovery.patch
+PASS tests/mwa/identity.patch
+PASS prebuild patch sequence. No APK, runtime or release claim.
+7400656b72a9a9bd58364e3165eb5b5c24dd8bcb 2885 tracked paths, file policy accepted
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1 2798 tracked paths, file policy accepted
+Changed 1048 added 293 removed 206 paths-sha256 249f42e99a9561bb616aa046f0ef1b074dfe7e24557ce7fd3c35e3f71a8a8f62
+Checked pnpm policy. Android 1.5.0 code 8
+PASS patches/mwa/06-reviewed-lock.patch
+PASS patches/01-community.patch
+PASS patches/mwa/04-seed-length.patch
+PASS patches/mwa/05-direct-rpc.patch
+PASS patches/mwa/07-direct-recovery.patch
+PASS tests/mwa/identity.patch
+PASS prebuild patch sequence. No APK, runtime or release claim.
+PASS reviewed lock applied before any other changes
+PASS one extra byte on package input rejected
+PASS patch replay and license verification
+da5c2b419119498bf2d2d7604cf0c68cd784000660bcef2bbe732bee662a371a package.json
+c24000281a8e8c5ae532438b37b8683bc64b74f08a6ed22c14a4f8e87272897b pnpm-lock.yaml
+112 changed application, dependency and test paths
+Source tree d348d66b407e342cddad07e112ec9e61bddf8259
+73c9b503b6a65e751f5509effd2a9eea17e6cf3d0a5748f219535dde00520669 source archive
+Upstream 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+PASS crypto and vault storage 14 unchanged files a18d010ebe6f77f0ced2f161958dc7e40dd883b30f9249f4a0a20baee83c15bd
+PASS hardware bridge and signer 7 unchanged files 1ee6d60c24b3383f04e835a34b038aeea5d8cf0d8d7561a8d92b10f60de5eae0
+PASS secure storage and biometric 3 unchanged files 8e8c7b1fc180a3ec8f33c8d2081f7442d2fc81572ad0fe6018ebdaae5fce95ee
+PASS mobile wallet adapter 8 unchanged files b8339fb381ee17d8fc8afd2453511d880d279e99ea790f21ed9c817cf5f3c61c
+PASS payment and QR views 11 unchanged files e2d24b0e55c3074cdb82dec0f879bc6ac0a696a542291195a1c8e9e59f0d0d56
+PASS licenses 2 unchanged files 29add74ad9fb4e5d12e2b4aaeb5175d1ee18fbe969a040720ef8a6e98061d35f
+Static file comparison only. External callers, compiled APK and hardware behavior require separate tests.
+Local Android Metro minified module check. Full APK is evaluated separately.
+9378017 31a7b9c10995c8b308c09d226ccfaa305588fd1c9f941f240744ff3578952d73
+PASS expected 5 retired markers absent 7
