@@ -1,4 +1,5 @@
 """Replay the pinned c7 recipe without running code from the upstream application."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -17,6 +18,9 @@ def check(condition, reason):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-zip", type=Path, help="Export the reviewed prebuild source and test adjustments to a new file")
+    args = parser.parse_args()
     os.environ.update(CHANNEL="mwa-test", MWA_AUTOMATIC="true", CODE="7")
     with tempfile.TemporaryDirectory(prefix="direct-replay-") as directory:
         checkout = Path(directory)
@@ -58,6 +62,17 @@ def main():
         diff = git("diff", "--name-status", "HEAD").decode().strip().splitlines()
         print(len(diff), "changed application, dependency and test paths")
         print("\n".join(diff))
+        if args.source_zip is not None:
+            # The checkout has never executed an install or prebuild. Use the
+            # index of this private clone so neither .git nor host files ship.
+            git("add", "-A", "--", ".")
+            check(git("diff", "--cached", "--name-status", "HEAD").decode().strip().splitlines() == diff,
+                  "Unexpected staged source delta")
+            tree = git("write-tree").decode().strip()
+            with args.source_zip.expanduser().open("xb") as target:
+                subprocess.run(["git", "archive", "--format=zip", "--prefix=salmon-direct-source/", tree],
+                               cwd=checkout, stdout=target, check=True)
+            print("Source tree", tree)
 
 
 if __name__ == "__main__":

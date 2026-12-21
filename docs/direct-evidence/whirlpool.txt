@@ -1,0 +1,7 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50847126321/job/156934179572
+PASS CoinGecko live SOL summary
+PASS CoinGecko current fiat exchange rates
+PASS Jupiter live SOL to USDC quote, input and slippage checks without a wallet
+PASS optional swap denied under custom-only, wrong network or excessive slippage
+PASS verified single Whirlpool, live quote and pool, exact locally assembled unsigned transaction 867 bytes
+UNAVAILABLE or refused Whirlpool proposal Error 1122/1163

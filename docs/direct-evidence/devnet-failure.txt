@@ -1,0 +1,10 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50846352942/job/156931537295
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed
+PASS disposable wallet created, reached Home offline
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+Requested Devnet switch from the verified test screen
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+Devnet faucet or confirmation unavailable 410
+MWA check failed: Devnet prepare unavailable. No automatic resubmission

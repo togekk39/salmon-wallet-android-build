@@ -1,6 +1,6 @@
 # MWA Android 直接連線版
 
-此專案保留上游原始碼與授權，另在固定提交上套用可檢閱的差異檔。Android 身分為 `io.github.togekk39.salmonwallet.mwatest`，本次版本為 1.5.0，versionCode 為 7。這是測試分支，與商店版以及其他社群包名分開。正式排程不會自動採用這份分支。
+此專案保留上游原始碼與授權，另在固定提交上套用可檢閱的差異檔。Android 身分為 `io.github.togekk39.salmonwallet.mwatest`，目前驗收固定為 1.5.0，實驗版號為 c7 與 c8。這是測試分支，與商店版以及其他社群包名分開。正式排程不會自動採用這份分支。
 
 ## 給使用者
 
@@ -10,6 +10,12 @@
 4. 啟用 Only my nodes 後，沒有自訂節點的網路會停止連線。此時也禁止查價、外部圖片及商家請求。若關閉僅限自有節點並刪除最後一筆設定，該網路回到初始公開清單。變更設定會取消進行中的舊網路工作。已經送出的請求無法收回。
 5. 餘額下方顯示最後一筆成功讀取的時間，離線資料標為快取。確認付款仍需要連線。若交易結果不明，先查原簽章或 txid，避免再建立付款。
 6. 公開節點知道使用者 IP、公開地址、交易及查詢時機。只輸入可信任的網址。若供應者把 API Key 放在 URL，該網址視同機密，不應分享或提供給問題回報。助記詞、錢包私鑰和 APK 簽署金鑰都不屬於節點設定。
+
+## 本機開發網路
+
+只有開發者需要 Localnet 和 Regtest。兩者預設沒有節點。Solana Localnet 僅接受 `https://127.0.0.1` 和使用者提供的 32 位元組創世雜湊，備援必須屬於同一條鏈，禁止把已知主網或測試網指定為本機帳本。Bitcoin Regtest 則核對 Bitcoin Core 的 Regtest 第 0 區塊。這些設定與三條公開 Solana 網路及兩條公開 Bitcoin 網路分開。一般使用者不需要在自己的手機安裝測試憑證或啟動測試服務。
+
+設定開發節點後，在設定頁開啟 Developer Networks。沿用原本的助記詞衍生規則，Bitcoin 另須啟用該鏈。開發者應只使用無資產的測試錢包。HTTPS 驗證及 genesis 檢查不能證明一個惡意節點的所有回覆正確。
 
 ## 資料流
 
@@ -35,15 +41,22 @@ flowchart TD
 
 - 保留共用層的 `SolanaAccountApiFunctions` 和 `BitcoinAccountApiFunctions` 注入介面。沒有合併兩條鏈不同的交易格式。Solana Kit 從 `direct/rpc.ts` 取得 HTTP 與訂閱 transport，Bitcoin 的 `BitcoinProvider` 在 `direct/bitcoin.ts` 實作。交易建構器、廣播器和簽署器沿用原專案的鏈別模組。
 - `direct/endpoints.ts` 控制每條鏈最多八筆節點、速率限制、退避及熔斷。預設單次 HTTP 逾時九秒，讀取最多三輪，開始下一次嘗試前檢查時間預算。429 遵守 Retry-After，重複失敗冷卻三十秒，錯網冷卻五分鐘。廣播送出後不由管理器重送。身分核對快取六十秒，設定變更時清除。HTTPS 驗證創世值，WS 限同主機，沒有獨立證明 WS 路徑或回覆有效性。鏈識別不能防止有意說謊的 RPC。
-- `apps/mobile/src/providers/AppProviders.tsx` 在錢包及 MWA 根元件共用初始化，未讀到可用策略時拒絕傳輸。讀取失敗不恢復預設。Expo SecureStore 分開儲存連線設定與餘額快照。快照依帳戶、鏈與顯示設定分隔，不用來建立或簽署交易。既有金鑰格式、備份、密碼、生物辨識與助記詞流程沒有搬到服務端。清除錢包後是否清除每個快照尚需單獨測試。
-- `WalletHeader` 等圖片來源經 `PrivateImage` 檢查。舊官方頭像拒載。使用者開啟外部圖片後，第三方仍可記錄來源 IP，原生圖片庫的重導和快取也需另查。商家 HTTPS 會另傳使用者同意交易的公開地址，直接掃碼的轉帳請求不必開啟商家取交易功能。
+- `apps/mobile/src/providers/AppProviders.tsx` 在錢包及 MWA 根元件共用初始化，未讀到可用策略時拒絕傳輸。讀取失敗不恢復預設。Expo SecureStore 分開儲存連線設定與餘額快照。快照依帳戶、鏈與顯示設定分隔，不用來建立或簽署交易。既有金鑰格式、備份、密碼、生物辨識與助記詞流程沒有搬到服務端。檔案系統實測已驗證刪除、重設和並行寫入的順序。尚未在實體手機上逐一驗證原生儲存空間的清除。
+- `WalletHeader` 等圖片來源經 `PrivateImage` 檢查。舊官方頭像拒載。使用者開啟外部圖片後，第三方仍可記錄來源 IP，下載時要求拒絕重導、不帶憑證、不快取，檢查 MIME、檔頭和 2 MiB 大小上限。原生系統內部快取及所有第三方元件仍有稽核邊界。商家 HTTPS 會另傳使用者同意交易的公開地址，直接掃碼的轉帳請求不必開啟商家取交易功能。
 - 舊 REST 和 CDN client 在送出前回報錯誤。歷史功能的舊原始碼和使用者主動開啟的外部連結仍存在。開機不讀取官方最低版本，沒有啟用遠端 Expo 更新。追蹤器不初始化，不傳送事件。
 
 ### Solana
 
-`direct/solana.ts` 查詢 SOL 和兩種代幣程式下的帳戶。只對本機已知的網路、mint 及精度組合標示 USDC。其他代幣用 mint 識別，避免單憑名稱或標誌信任資產。歷史對主地址和目前所有可見 Token Account 各自分頁，以簽章去重，依 slot 合併。每次最多並行三個歷史查詢。已關閉的代幣帳戶或節點刪除的歷史可能不完整。原介面將 wrapped SOL mint 保留為原生 SOL 的識別，為避免送錯資產，現階段沒有獨立的 wrapped SOL 付款列。彙總含非 ATA 部位時，轉帳仍只使用來源 ATA。
+`direct/solana.ts` 查詢 SOL 和兩種代幣程式下的帳戶。只對本機已知的網路、mint 及精度組合標示 USDC。其他代幣用 mint 識別，避免單憑名稱或標誌信任資產。歷史對主地址和目前所有可見 Token Account 各自分頁，以簽章去重，依 slot 合併。每次最多並行三個歷史查詢。在主地址可見的建立、關閉及其他交易中，使用前後代幣餘額資料找回已關閉的帳戶，並保留分頁游標。已被裁剪或無法從使用者交易發現的紀錄可能不完整。wrapped SOL 透過獨立的代幣識別與 SOL 分開。轉帳可彙整同一持有者的多個來源，一筆原子交易完成，依每筆來源的扣費規則計算到帳量。
 
-一般付款使用本機建立的 SOL 或 TransferChecked 指令，必要時同筆建立收款 ATA。使用者可看到完整地址、網路、資產數量、mint、原始單位、代幣扣費、估計開戶租金和網路費。Token-2022 先查 mint、來源和目的帳戶，處理轉帳費、顯示倍率、利息與必要 memo。凍結、不可轉讓、需額外程式的 Transfer Hook、保密轉帳及未知限制拒絕操作。支援顯示倍率不代表支援每種股票代幣。
+一般付款使用本機建立的 SOL 或 TransferChecked 指令，必要時同筆建立收款 ATA。使用者可看到完整地址、網路、資產數量、mint、原始單位、代幣扣費、估計開戶租金和網路費。Token-2022 先查 mint、來源和目的帳戶，處理轉帳費、顯示倍率、利息與必要 memo。凍結、不可轉讓、需額外程式的 Transfer Hook、保密轉帳及未知限制拒絕操作。遇到含機密擴充的 mint，只允許符合規則的公開餘額轉帳。拒絕暫停、凍結、啟用 Transfer Hook 或未知限制。會顯示永久代理資訊。實測涵蓋指定時間點的 AAPLx 帳戶格式，發行人日後可以更新限制。
+
+### 附加功能
+
+- Memo 以裝置上的 Solana Kit 和不可升級的 SPL Memo v3 組裝，僅允許一條 Memo 指令。公開文字不得包含金鑰或私人資料。限制為 256 UTF-8 位元組，確認前核對程式及付款人。
+- 原生質押透過 Stake Program 讀取提領權限、餘額及 epoch。SKR 使用已公開的 Anchor 介面核對程式、mint、池、使用者及 PDA，使用同一批 RPC 查詢重新取得設定及部位。只讀取現有部位和冷卻狀態，顯示的是鏈上紀錄下的佣金前估值。沒有歷史索引時不補造 APY 或每日收益。見 [SKR 欄位核對](direct-evidence/skr-idl.txt)。
+- 直接從鏈上讀取支援的藏品格式。傳送與銷毀只對可確認持有人及類型的資產使用受限的本機建構路徑。複合規則、可編程或壓縮資產不保證可用。
+- 快照按錢包、網路和是否顯示未驗證資產分開。本機 Solana 快照另外綁定創世雜湊。使用加密儲存及有序的刪除佇列，刪除帳戶與重設會清除舊快照。付款預覽必須重新取得鏈上資訊。
 
 交易先取得 blockhash 和費用，再模擬未簽署訊息。只在收款地址、金額文字、代幣、鏈、備註、參考鍵、版本、節點策略及簽署者相符且 blockhash 有效時，消耗一次待確認訊息。模擬失敗不得確認。送出後追蹤本機算出的簽章。確認器會查詢 signatureSubscribe 及 getSignatureStatuses，重試前先查原簽章，只能重送完全相同的已簽位元組。一般付款路徑與外部 dApp 授權路徑不同，後者仍須自行核對請求。
 
@@ -58,6 +71,6 @@ Electrum 需要長連線、TLS、scripthash 查詢與自己的同步協定。Bit
 - 內建公開 Solana 節點為 `api.mainnet-beta.solana.com`、`api.devnet.solana.com`、`api.testnet.solana.com`。Esplora 使用 `blockstream.info`、`mempool.space` 下的 `/api` 或 `/testnet/api`。均有頻率及可用性限制，無保證服務水準。
 - 價格預設關閉。啟用時只查固定清單，不包含錢包或實際持倉地址。成功或失敗皆快取一分鐘，兩秒逾時，失敗保留原幣數量，不補造美元價格。
 - [Jupiter 設定](https://dev.jup.ag/docs/api-setup) 與[速率](https://dev.jup.ag/docs/api-rate-limit)載明免 Key 0.5 RPS、每分鐘 30 次，免費有 Key 為每分鐘 60 次。[授權條款](https://dev.jup.ag/docs/legal/sdk-api-license-agreement)另載有限、不可轉授和金鑰使用限制。已實測免 Key 現價。上架或商業散布前仍應確認適用權利，不能由端點能回應推定授權。
-- [CoinGecko 認證](https://docs.coingecko.com/reference/authentication)及[限流](https://docs.coingecko.com/reference/common-errors-rate-limit)顯示 Demo 用 x-cg-demo-api-key，每分鐘 100 次，免 Key 依共用 IP 限流。實測免 Key 的 simple/price 能取得美元報價。價格和商業條款頁拒絕存取，完整授權尚未核實。
-- `powerups/swap/api.ts` 有唯讀 Jupiter 詢價介面。缺少完整驗證 Program ID、收款、費用、授權和資產異動的解碼器，因此拒絕取用外部未簽交易。Swap 目前不可執行。原有 NFT 索引、NFT 建構、質押及圖表也沒有等價替代。
+- [CoinGecko 認證](https://docs.coingecko.com/reference/authentication)及[限流](https://docs.coingecko.com/reference/common-errors-rate-limit)顯示 Demo 用 x-cg-demo-api-key，每分鐘 100 次，免 Key 依共用 IP 限流。實測免 Key 的 simple/price 能取得美元報價。[官方索引](https://docs.coingecko.com/llms-full.txt) 指向[標示指南](https://brand.coingecko.com/resources/attribution-guide)。該指南、[API 條款](https://www.coingecko.com/en/api_terms)和方案頁在查核時回傳 HTTP 403，授權範圍尚未核實。
+- 開啟 Swap 會把詢價資料傳給 Jupiter。`direct/whirlpool.ts` 僅接受主網 SOL 與 USDC 間的單一 Orca Whirlpool 路徑。驗證路由程式、池、PDA、vault、兩端 mint、輸入、最低輸出、滑價、簽署人及費用。拒絕額外授權、代管或未識別的轉帳指令，在裝置上組裝交易並走原有確認流程。讀取真實報價並組裝未簽署交易後即停止主網驗收。路由不存在時顯示無法交換。
 - 手動開啟的 Solana Explorer、Solscan、Bitcoin 瀏覽器、官網、文件、條款及社群連結會交由外部瀏覽器。圖片可來自 GitHub、IPFS、Arweave 或商家指定主機。MWA 本機連線不等於已核實 dApp 身分。

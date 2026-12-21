@@ -1,0 +1,24 @@
+Failed shared test file src/analytics/client.test.ts
+Failed shared test file src/analytics/transport.test.ts
+Failed shared test file src/api/client.test.ts
+Failed shared test file src/api/config.test.ts
+Failed shared test file src/api/services/bitcoin.test.ts
+Failed shared test file src/api/services/dapp.test.ts
+Failed shared test file src/api/services/ethereum.test.ts
+Failed shared test file src/api/services/exchangeRates.test.ts
+Failed shared test file src/api/services/network.test.ts
+Failed shared test file src/api/services/nft-burn.test.ts
+Failed shared test file src/api/services/price.test.ts
+Failed shared test file src/api/services/solana-nft.test.ts
+Failed shared test file src/api/services/solana.test.ts
+Failed shared test file src/api/services/staking.test.ts
+Failed shared test file src/api/services/tokens.test.ts
+Failed shared test file src/blockchain/solana/networks.test.ts
+Failed shared test file src/blockchain/solana/prepared-transactions.test.ts
+Failed shared test file src/config/explorers.test.ts
+Failed shared test file src/core/broadcast/solana.test.ts
+Failed shared test file src/hooks/useDataAttribution.test.tsx
+Failed shared test file src/hooks/useEnsureMirrorNetworks.test.tsx
+Test Files 21 failed | 244 passed | 3 skipped (268)
+Tests 191 failed | 3793 passed | 14 skipped (3998)
+Observed Vitest and V8 plugin version mismatch

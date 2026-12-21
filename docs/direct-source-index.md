@@ -1,4 +1,4 @@
-# Direct RPC patch over 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+# Source references at 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
 
 Static references include comments, documentation strings, and external links. A match is not proof of network traffic.
 
@@ -45,7 +45,7 @@ Static references include comments, documentation strings, and external links. A
 | `apps/mobile/src/components/AccountAvatarPanel/AccountAvatarPanel.tsx` | media 134,165 |
 | `apps/mobile/src/components/DataAttribution/DataAttribution.tsx` | catalog 32 |
 | `apps/mobile/src/components/ExplorerLinkButton/ExplorerLinkButton.tsx` | transport 87 |
-| `apps/mobile/src/components/PrivateImage.tsx` | media 2 |
+| `apps/mobile/src/components/PrivateImage.tsx` | transport 4,18 · media 2,11,35 |
 | `apps/mobile/src/components/ReceiptScreen/ExchangeReceipt.tsx` | transport 118 |
 | `apps/mobile/src/components/ReceiptScreen/TransferReceipt.tsx` | transport 92 |
 | `apps/mobile/src/components/TokenList/TokenList.tsx` | transport 29,101 |
@@ -58,9 +58,9 @@ Static references include comments, documentation strings, and external links. A
 | `apps/mobile/src/mwa/MwaRoot.tsx` | transport 251 · metrics 21 |
 | `apps/mobile/src/powerups/index.off.ts` | env 3 |
 | `apps/mobile/src/powerups/index.ts` | env 3 |
-| `apps/mobile/src/providers/AppProviders.tsx` | transport 14,17,29,40 |
+| `apps/mobile/src/providers/AppProviders.tsx` | transport 15,18,30,42 |
 | `apps/mobile/src/seed-vault/useDeviceCapabilities.ts` | metrics 11 |
-| `apps/mobile/src/settings/RpcSettings.tsx` | transport 194 |
+| `apps/mobile/src/settings/RpcSettings.tsx` | transport 217 |
 | `apps/mobile/src/updates/useMandatoryUpdate.ts` | transport 4,7,75 · updates/background 4,24,56,66 |
 | `apps/mobile/src/updates/useStoreUpdateGate.ts` | salmon 33 · transport 17,33,37,38,55 · updates/background 4,30,41,60 |
 | `packages/shared/package.json` | transport 36 |
@@ -77,17 +77,12 @@ Static references include comments, documentation strings, and external links. A
 | `packages/shared/src/api/config.ts` | client 62,65,68,74,77 · env 26,40 · metrics 68,69 |
 | `packages/shared/src/api/index.ts` | client 9,10,29,30 · transport 40 |
 | `packages/shared/src/api/services/bitcoin.ts` | chain 20,52 |
-| `packages/shared/src/api/services/dapp.ts` | client 9,12,26,42 · transport 28,33,36,47 |
 | `packages/shared/src/api/services/ethereum.ts` | client 33,50,86,89 |
-| `packages/shared/src/api/services/exchangeRates.ts` | client 11,53 · transport 66 |
+| `packages/shared/src/api/services/exchangeRates.ts` | transport 57 |
 | `packages/shared/src/api/services/index.ts` | chain 68 |
-| `packages/shared/src/api/services/network.ts` | catalog 6,38,39,43,44,48,49 |
-| `packages/shared/src/api/services/nft-burn.ts` | client 7,10,20,32,33 |
-| `packages/shared/src/api/services/nft-transfer.ts` | client 7,19,49,50 |
-| `packages/shared/src/api/services/powerups.ts` | catalog 21 · client 6 |
-| `packages/shared/src/api/services/price.ts` | client 7,8,9,10,13,44,57,72,93,94,142,150,166,214,225 · transport 64,103,152,178,232 |
-| `packages/shared/src/api/services/solana-nft.ts` | client 11,153 · transport 191 · media 56 |
-| `packages/shared/src/api/services/staking.ts` | client 5,83,84,92 |
+| `packages/shared/src/api/services/network.ts` | catalog 7,47,48,52,53,57,58 |
+| `packages/shared/src/api/services/powerups.ts` | catalog 13 |
+| `packages/shared/src/api/services/price.ts` | transport 26 |
 | `packages/shared/src/api/test-backend.ts` | transport 25,26,27,28,29,45 · env 10,19,21,22 |
 | `packages/shared/src/blockchain/bitcoin/BitcoinAccount.ts` | transport 59,61,63,449 · chain 66,114,133,375 |
 | `packages/shared/src/blockchain/bitcoin/factory.ts` | transport 14 |
@@ -100,11 +95,11 @@ Static references include comments, documentation strings, and external links. A
 | `packages/shared/src/blockchain/ethereum/transfer.ts` | chain 275,404 |
 | `packages/shared/src/blockchain/ethereum/validation.ts` | transport 165 · chain 163,165 |
 | `packages/shared/src/blockchain/solana/SolanaAccount.ts` | transport 51,53,55 · chain 153,161,164,206 |
-| `packages/shared/src/blockchain/solana/SolanaReadAccount.ts` | transport 44,46,48,82,84,86 · chain 138,226,241,253,264,301,312 |
+| `packages/shared/src/blockchain/solana/SolanaReadAccount.ts` | transport 43,45,47,81,83,85 · chain 137,225,240,252,263,300,311 |
 | `packages/shared/src/blockchain/solana/WatchOnlySolanaAccount.ts` | transport 18,20,22 |
 | `packages/shared/src/blockchain/solana/factory.ts` | transport 20 |
 | `packages/shared/src/blockchain/solana/index.ts` | transport 46 · chain 25 |
-| `packages/shared/src/blockchain/solana/networks.ts` | transport 21,30,38,69,91 · chain 42 |
+| `packages/shared/src/blockchain/solana/networks.ts` | transport 21,30,44,76,98 · chain 48 |
 | `packages/shared/src/blockchain/solana/nft.ts` | transport 11 |
 | `packages/shared/src/blockchain/solana/offchain-message.ts` | transport 5 |
 | `packages/shared/src/blockchain/solana/prepared-transactions.ts` | transport 127 · chain 203 |
@@ -112,7 +107,7 @@ Static references include comments, documentation strings, and external links. A
 | `packages/shared/src/blockchain/solana/signature-status.ts` | chain 34,99 |
 | `packages/shared/src/blockchain/solana/simulation-decode.ts` | transport 27 |
 | `packages/shared/src/blockchain/solana/transaction-request.ts` | transport 165,168,170,172,179,271 |
-| `packages/shared/src/blockchain/solana/transfer.ts` | transport 738 · chain 855,878 |
+| `packages/shared/src/blockchain/solana/transfer.ts` | transport 827 · chain 907,930 |
 | `packages/shared/src/config/bitcoin-relays.ts` | transport 17,18 |
 | `packages/shared/src/config/blockchains.ts` | client 4 |
 | `packages/shared/src/config/explorers.ts` | transport 82,86,90,94,109,113,117,128,135,146,153,179,224 |
@@ -122,57 +117,59 @@ Static references include comments, documentation strings, and external links. A
 | `packages/shared/src/core/broadcast/solana.ts` | chain 99,129,139,187,202,213 |
 | `packages/shared/src/core/confirmation/SignatureRequestContext.tsx` | metrics 311 |
 | `packages/shared/src/crypto/mnemonic.ts` | transport 72 |
-| `packages/shared/src/direct/endpoints.ts` | salmon 51 · transport 25,26,27,29,30,33,34,96,115,184,223 |
+| `packages/shared/src/direct/collectibles.ts` | media 136 |
+| `packages/shared/src/direct/endpoints.ts` | salmon 61 · transport 31,32,33,35,36,39,40,120,139,208,247 |
+| `packages/shared/src/direct/images.ts` | transport 5 · media 5 |
 | `packages/shared/src/direct/market.ts` | transport 16,31 |
 | `packages/shared/src/direct/rpc.ts` | chain 2,3,136,169 |
+| `packages/shared/src/direct/whirlpool.ts` | transport 133 |
 | `packages/shared/src/hooks/index.ts` | metrics 236,237,238 |
 | `packages/shared/src/hooks/useAccountActivity.ts` | chain 63 |
 | `packages/shared/src/hooks/useAccountAddFlow.ts` | metrics 34,536 |
 | `packages/shared/src/hooks/useAccountsSelection.ts` | metrics 16,121,172 |
 | `packages/shared/src/hooks/useAddressbook.ts` | catalog 78 · metrics 11,183 |
 | `packages/shared/src/hooks/useAnalyticsConsent.ts` | metrics 2,4,5,8,12,14,15,29,36,62,69,73 |
-| `packages/shared/src/hooks/useAvailableNetworks.ts` | catalog 68,148,150,287,302,304 · client 83 · chain 80 |
+| `packages/shared/src/hooks/useAvailableNetworks.ts` | catalog 70,150,152,289,305,307 · client 85 · chain 82 |
 | `packages/shared/src/hooks/useAvatarNfts.ts` | transport 25,36 |
-| `packages/shared/src/hooks/useBalance.ts` | transport 88,166,210,255,423 |
+| `packages/shared/src/hooks/useBalance.ts` | transport 90,168,212,257,446 |
 | `packages/shared/src/hooks/useCoinMarketData.ts` | transport 50 |
 | `packages/shared/src/hooks/useDAppMetadata.ts` | metrics 3,18,24 |
-| `packages/shared/src/hooks/useDataAttribution.ts` | catalog 11,20 · client 3 |
+| `packages/shared/src/hooks/useDataAttribution.ts` | catalog 5 · transport 10,12 |
 | `packages/shared/src/hooks/useHomeShell.ts` | transport 425 |
 | `packages/shared/src/hooks/useImportPrivateKey.ts` | metrics 6 |
 | `packages/shared/src/hooks/useInstalledPowerups.ts` | metrics 21,63,69 |
-| `packages/shared/src/hooks/useNetworkPowerups.ts` | catalog 41 |
+| `packages/shared/src/hooks/useNetworkPowerups.ts` | catalog 25 |
 | `packages/shared/src/hooks/useNftFlowState.ts` | transport 187 |
 | `packages/shared/src/hooks/useNftTransfer.ts` | transport 124,180 · metrics 18,131,161 |
 | `packages/shared/src/hooks/useOpenLink.ts` | transport 21 |
 | `packages/shared/src/hooks/usePrefetchBalances.ts` | transport 19,71 |
 | `packages/shared/src/hooks/useSendContacts.ts` | catalog 35 |
 | `packages/shared/src/hooks/useSendFlowState.ts` | chain 224 |
-| `packages/shared/src/hooks/useSendTransaction.ts` | metrics 37,278,283,323 |
+| `packages/shared/src/hooks/useSendTransaction.ts` | metrics 37,281,286,326 |
 | `packages/shared/src/hooks/useSettingsPanelData.ts` | catalog 69 |
 | `packages/shared/src/hooks/useSolanaNfts.ts` | transport 39,55 |
 | `packages/shared/src/hooks/useSolanaPayTransactionRequest.ts` | transport 164,165,169 · chain 127,265 |
 | `packages/shared/src/hooks/useTransactions.ts` | transport 42,48,75,242,257 |
 | `packages/shared/src/index.ts` | metrics 1 |
-| `packages/shared/src/locales/en/translation.json` | metrics 322,323,324,325,326,327,328 |
-| `packages/shared/src/locales/es/translation.json` | metrics 322,323,324,325,326,327,328 |
+| `packages/shared/src/locales/en/translation.json` | metrics 334,335,336,337,338,339,340 |
+| `packages/shared/src/locales/es/translation.json` | metrics 334,335,336,337,338,339,340 |
 | `packages/shared/src/motion/crest.ts` | metrics 159,259 |
 | `packages/shared/src/motion/wavefront.ts` | metrics 32,33,63,216,219,272,275,281 |
-| `packages/shared/src/powerups/backend/api.ts` | client 3,7,15 |
 | `packages/shared/src/powerups/disclosure.ts` | transport 21 |
 | `packages/shared/src/powerups/index.off.ts` | env 5 |
 | `packages/shared/src/powerups/manifest.ts` | transport 55 |
 | `packages/shared/src/powerups/memo/useMemoScreenLogic.ts` | metrics 7,47 |
-| `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts` | chain 19,407 · metrics 17,351,427 · media 650 |
+| `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts` | chain 19,408 · metrics 17,352,428 · media 651 |
 | `packages/shared/src/powerups/skr/skrBlocks.ts` | media 463 |
-| `packages/shared/src/powerups/swap/api.ts` | client 2 · transport 85 |
-| `packages/shared/src/powerups/swap/useSwapScreenLogic.ts` | chain 17,606 · metrics 14,278 |
+| `packages/shared/src/powerups/swap/api.ts` | transport 80 |
+| `packages/shared/src/powerups/swap/useSwapScreenLogic.ts` | chain 17,605 · metrics 14,277 |
 | `packages/shared/src/settings/registry.ts` | metrics 37,129,132,133,134 |
 | `packages/shared/src/storage/types.ts` | metrics 221,222,223,224,225,226,228,230,232,234 |
 | `packages/shared/src/theme/brand.ts` | transport 63,83 |
 | `packages/shared/src/theme/onboardingGrid.ts` | metrics 22,119 |
 | `packages/shared/src/theme/spacing.ts` | transport 154 · metrics 368 |
 | `packages/shared/src/types/balance.ts` | transport 160,162 |
-| `packages/shared/src/types/blockchain.ts` | client 194 · transport 103 |
+| `packages/shared/src/types/blockchain.ts` | client 195 · transport 104 |
 | `packages/shared/src/types/icons.ts` | metrics 53 |
 | `packages/shared/src/types/nft.ts` | transport 154,207 · media 103 |
 | `packages/shared/src/types/settings.ts` | salmon 263,269,281 · client 483 · transport 263,269,275 · metrics 58,60,63,65,340,382 |
@@ -192,7 +189,7 @@ Static references include comments, documentation strings, and external links. A
 | `packages/shared/src/utils/storeRelease.ts` | salmon 6 · transport 6 |
 | `packages/shared/src/utils/transaction-errors.ts` | transport 363 |
 | `packages/shared/src/utils/transactions.ts` | transport 33,65 |
-| `packages/shared/src/utils/url.ts` | transport 63,68,115,118,121,124,226,243 · media 34 |
+| `packages/shared/src/utils/url.ts` | transport 63,68,115,118,121,124,227,245 · media 34 |
 | `packages/ui/src/components/AuthFlow/AnalyticsConsentPage.tsx` | metrics 2,4,6,29,36,39,63,71,72,80,92,101,107,108 |
 | `packages/ui/src/components/AuthFlow/PasswordPage.tsx` | salmon 372 · transport 372 |
 | `packages/ui/src/components/AuthFlow/SuccessPage.tsx` | metrics 6 |

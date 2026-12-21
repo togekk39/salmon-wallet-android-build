@@ -1,0 +1,18 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50878758797/job/157044529397
+PASS public Testnet Esplora, genesis, on-chain transaction, verified txid, status, UTXOs, history
+PASS Bitcoin Core 29 regtest isolated, no external interfaces
+PASS live Esplora HTTPS genesis matches Bitcoin Core block zero
+PASS real Esplora UTXO, parent txid, wallet PSBT, 446 sat fee, /tx broadcast and unconfirmed history
+PASS mined Esplora confirmation, exact amount received and correct change, no external network
+PASS Esplora unavailable with custom-only, wallet refused, no mempool payment and no POST
+PASS Esplora response lost, exactly one POST, only original txid mined, wallet result proved via txid
+PASS two real Regtest inputs, Bech32 output 600000 sat, change 129264 sat, 736 sat fee and confirmation
+PASS sendBitcoin real input, node removed before submission, failure with correct local txid, no POST
+PASS sendBitcoin two mined sends, 200000 and 300000 sat, spend both to Bech32, fee 736 sat, no duplicate
+PASS on-device fee, SOL signing, one unique signed payload despite lost RPC response, confirmation, accountSubscribe and history
+      Tests  8 passed (8)
+      Tests  371 passed | 7 skipped (378)
+      Tests  486 passed (486)
+      Tests  115 passed (115)
+Test Suites: 13 passed, 13 total
+Tests:       151 passed, 151 total

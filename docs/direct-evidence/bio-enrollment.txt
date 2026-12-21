@@ -1,0 +1,2 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50852530529/job/156953079236
+PASS Android 36 emulator Settings enrolled one virtual fingerprint

@@ -1,0 +1,4 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50850482785/job/156945877587
+server.pem: OK
+Initializing temporary AOSP system overlay
+PASS dedicated API 33 AOSP image prepared for a single loopback TLS service

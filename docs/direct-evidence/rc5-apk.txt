@@ -1,0 +1,29 @@
+PASS release 141060895 2f1ba3ad03d5fdffbd8edd6bc80a5522023591a6f7b6d67b861ade08bfa00bd1
+PASS debug 179500003 62e5f53a3f77e93660fa73736d51255105831e21f8fbfc41d0ab991616623a19
+PASS checksums for 14 public build fragments, both build-side digests, both APK ZIP CRCs
+{"abi": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], "certificateSha256": null, "packageId": "io.github.togekk39.salmonwallet.mwatest", "permissions": ["android.permission.ACCESS_NETWORK_STATE", "android.permission.CAMERA", "android.permission.DETECT_SCREEN_CAPTURE", "android.permission.INTERNET", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT", "android.permission.VIBRATE", "com.solanamobile.seedvault.ACCESS_SEED_VAULT", "io.github.togekk39.salmonwallet.mwatest.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"], "sha256": "2f1ba3ad03d5fdffbd8edd6bc80a5522023591a6f7b6d67b861ade08bfa00bd1", "versionCode": 7, "versionName": "1.5.0", "warnings": ["DEX contains endpoint marker devnet", "DEX contains endpoint marker testnet", "JS bundle contains endpoint marker debug", "JS bundle contains endpoint marker devnet", "JS bundle contains endpoint marker localhost", "JS bundle contains endpoint marker testnet", "other resources contains endpoint marker debug"]}
+package: name='io.github.togekk39.salmonwallet.mwatest' versionCode='7' versionName='1.5.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+application-debuggable
+native-code: 'arm64-v8a' 'x86_64'
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Public workflow artifacts checked against the Actions API by id, size and SHA-256
+debug-0-1	17464767492	22437629	sha256:b2a144804ef0d790f201323bbf053b9047b8738dbc007a5ea62b8172f1722512
+debug-1-1	17465151587	22437629	sha256:a1af2557d556bfa504ba9d1159d6c60b284fecea7e75c0cf2651f09fcc2e25a0
+debug-2-1	17464971955	22437629	sha256:fdaa8c0d5cb541e031ae4e1759ab98dd1d79817d277617195d3bbd1ee508133a
+debug-3-1	17465310463	22437628	sha256:ba33ec97346c7bbdeb95fd633481adc182ebe0f6787d10477130bb608776a4b6
+debug-4-1	17463759977	22437628	sha256:9aee377a441bdafe87f9064cfe244b40760775bb1b7db57038ab1096a32b0540
+debug-5-1	17464672808	22437628	sha256:3e8b1a983ff830b4d5d67041a423eda39b589cb34e9cd0a795a3c77cf8eeed0d
+debug-6-1	17463729825	22437628	sha256:a81cb752ca84806f5ac7a6e5496a639d10cc52da5616c246f5a554a1e166f17f
+debug-7-1	17462904800	22437628	sha256:20ca7931cf4f19915e3c1f6096828ea4443327db612a2e4d8ae2f15fd92fadfc
+release-0-1	17464901236	23510282	sha256:5efc631b78ae4e13b081420b4bd51fb36615fa30d6d8765b9eeb539bb9bd5ccf
+release-1-1	17464767458	23510281	sha256:a38faec803b6f41e677e83cef39da470e9ef146a63a931d08336a244d4277170
+release-2-1	17465405578	23510281	sha256:e080c4d9d56bd9251b7c2371eee9df43882fbc3292f309492b87fafc15ef6385
+release-3-1	17463759940	23510281	sha256:b9fb9ad071dab3b30529f4dc4b5bd6e0e707962c9310b2c92b41328ec542688d
+release-4-1	17464263546	23510281	sha256:0280e0c18cc6b8e88290d6d75014eb0d62612ee36d5f27fbff48069d2270b8b8
+release-5-1	17465006078	23510281	sha256:5be46f56263f3e177c53f6f4976d7575cedce064e0b172546c1e6d4c3d2468a8
+PASS same package and adjacent to c6, no backup, custom trust, cleartext setting, debug or test-only flags in the unsigned release manifest

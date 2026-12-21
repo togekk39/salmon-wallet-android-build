@@ -1,0 +1,47 @@
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1 2798 tracked paths, file policy accepted
+Checked pnpm policy. Android 1.5.0 code 7
+PASS patches/mwa/06-reviewed-lock.patch
+PASS patches/01-community.patch
+PASS patches/mwa/04-seed-length.patch
+PASS patches/mwa/05-direct-rpc.patch
+PASS patches/mwa/07-direct-recovery.patch
+PASS tests/mwa/identity.patch
+PASS prebuild patch sequence. No APK, runtime or release claim.
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1 2798 tracked paths, file policy accepted
+Checked pnpm policy. Android 1.5.0 code 8
+PASS patches/mwa/06-reviewed-lock.patch
+PASS patches/01-community.patch
+PASS patches/mwa/04-seed-length.patch
+PASS patches/mwa/05-direct-rpc.patch
+PASS patches/mwa/07-direct-recovery.patch
+PASS tests/mwa/identity.patch
+PASS prebuild patch sequence. No APK, runtime or release claim.
+d8ca47db6d9e4d16091184f1c94b98623c515765 2885 tracked paths, file policy accepted
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1 2798 tracked paths, file policy accepted
+Changed 1047 added 293 removed 206 paths-sha256 90506cefcaf5181d254eaaf7472a66a5b09ecba271197ccafc4981912c8658e0
+Checked pnpm policy. Android 1.5.0 code 7
+FAIL patches/mwa/06-reviewed-lock.patch applied but canonical dependency diff changed
+PASS patches/01-community.patch
+FAIL patches/mwa/04-seed-length.patch did not apply
+  "apps/mobile/app/(auth)/create.tsx: patch does not apply"
+FAIL patches/mwa/05-direct-rpc.patch did not apply
+  "apps/mobile/app/_layout.tsx: patch does not apply"
+  "apps/mobile/index.js: patch does not apply"
+  "packages/shared/src/analytics/transport.ts: patch does not apply"
+  "packages/shared/src/api/services/bitcoin.ts: patch does not apply"
+  "packages/shared/src/api/services/network.ts: patch does not apply"
+  "packages/shared/src/api/services/solana.ts: patch does not apply"
+  "packages/shared/src/api/services/tokens.ts: patch does not apply"
+  "packages/shared/src/blockchain/solana/SolanaAccount.ts: does not exist in index"
+  "packages/shared/src/blockchain/solana/SolanaReadAccount.ts: does not exist in index"
+  "packages/shared/src/blockchain/solana/known-mints.ts: patch does not apply"
+  "packages/shared/src/blockchain/solana/networks.ts: patch does not apply"
+  "packages/shared/src/hooks/useAccountActivity.ts: patch does not apply"
+  "packages/shared/src/hooks/useBalance.ts: patch does not apply"
+  "packages/shared/src/hooks/useSendFlowState.ts: patch does not apply"
+  "packages/shared/src/hooks/useSendTransaction.ts: patch does not apply"
+  "packages/shared/src/powerups/swap/api.ts: patch does not apply"
+  "packages/shared/src/utils/networkDisplay.ts: does not exist in index"
+BLOCKED by previous patch patches/mwa/07-direct-recovery.patch
+PASS tests/mwa/identity.patch
+STOP before installation. Incompatible with the reviewed recipe.

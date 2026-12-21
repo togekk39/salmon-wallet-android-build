@@ -1,0 +1,25 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50857931550/job/156971751885
+READ paused False
+READ transfer hook installed False
+DOCUMENT https://docs.coingecko.com/reference/authentication 187126 mints found []
+DOCUMENT https://docs.coingecko.com/llms.txt 51695 mints found []
+READ api.mainnet-beta.solana.com 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d 126 ms
+READ api.devnet.solana.com EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG 221 ms
+READ api.testnet.solana.com 4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY 205 ms
+READ blockstream.info/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 107 ms
+READ blockstream.info/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 75 ms
+READ mempool.space/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 686 ms
+READ mempool.space/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 572 ms
+DOCUMENT https://docs.coingecko.com/llms.txt 51685
+DOCUMENT https://docs.coingecko.com/llms-full.txt 660074
+  attribution ow Coingecko calculates price, volume, trust score, and more.  Attribution Guide(https//brand.coingecko.com/resources/attribution-guide)  Guidelines for using the Coingecko brand in your project.  Welcome to Coingecko AP
+DOC UNAVAILABLE https://support.coingecko.com/api/v2/help_center/en-us/articles/4538809413433.json HTTPError 403
+DOCUMENT https://dev.jup.ag/docs/api-setup 40497
+DOCUMENT https://dev.jup.ag/docs/api-rate-limit 52877
+DOCUMENT https://dev.jup.ag/docs/legal/sdk-api-license-agreement 98614
+DOCUMENT https://docs.coingecko.com/reference/authentication 59985
+DOCUMENT https://docs.coingecko.com/reference/common-errors-rate-limit 37012
+DOC UNAVAILABLE https://brand.coingecko.com/resources/attribution-guide HTTPError 403
+DOC UNAVAILABLE https://www.coingecko.com/en/api_terms HTTPError 403
+DOC UNAVAILABLE https://www.coingecko.com/en/api/pricing HTTPError 403
+DOC UNAVAILABLE https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license HTTPError 403

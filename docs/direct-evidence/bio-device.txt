@@ -1,0 +1,16 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50854758935/job/156960682063
+PASS built independent network UI inspector without Android permissions
+PASS emulator stayed offline for five samples before installation
+PASS Android 36 emulator Settings enrolled one virtual fingerprint
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed
+Android biometric prompt observed through session
+PASS Android biometric enrollment in the wallet
+PASS disposable wallet created, reached Home offline
+Android biometric prompt observed through systemui
+PASS offline cold unlock with Android Keystore and the enrolled virtual fingerprint, no typed password
+PASS on-device wallet UID log marker scan of retained main, system and crash buffers
+PASS offline receive QR view and public address control rendered
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'api.mainnet-beta.solana.com': 0, 'api.testnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
