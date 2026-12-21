@@ -31,8 +31,8 @@ jobs:
     env:
       OLD_CODE: '7'
       OLD_VERSION: '1.5.0'
-      PRIOR_RUN: '50867622315'
-      PRIOR_RECIPE: e67154d33308bb827c2383c4e47a86778627931c
+      PRIOR_RUN: '50869394747'
+      PRIOR_RECIPE: 87e04d2f521dd5310f2939a14783d3df11a7a5a7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
