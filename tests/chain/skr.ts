@@ -1,6 +1,7 @@
 // Check the production read path against current public program activity.
 // No wallet inputs, third-party index, signing, addresses or txids in logs.
 import { strict as assert } from 'node:assert';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import { address, getAddressDecoder } from '@solana/kit';
 import { endpoints } from '../../work/upstream/packages/shared/src/direct/endpoints';
@@ -33,6 +34,7 @@ async function main() {
           'getProgramAccounts',
         ].includes(method),
       );
+      await delay(1250);
       calls.add(method);
       return fetch(input, init);
     },
@@ -55,7 +57,10 @@ async function main() {
     if (!tx || tx.meta?.err !== null) continue;
     const keys = tx.transaction.message.accountKeys.filter((k) => k.writable).map((k) => k.pubkey);
     const { value } = await rpc
-      .getMultipleAccounts(keys, { encoding: 'base64', commitment: 'confirmed' })
+      .getMultipleAccounts(keys, {
+        encoding: 'base64',
+        commitment: 'confirmed',
+      })
       .send();
     const index = value.findIndex(
       (v) => v?.owner === program && Buffer.from(v.data[0], 'base64').length === 169,
@@ -75,7 +80,18 @@ async function main() {
         BigInt(result.totalStaked) > 0n,
     );
     assert(BigInt(position.staked) > 0n || BigInt(position.unstaking?.amount ?? '0') > 0n);
-    assert(result.historyAvailable === false && result.apy === null);
+    assert(result.historyAvailable === true && result.apy === null);
+    if (BigInt(position.staked) > 0n) {
+      assert(
+        result.historySince && result.historySince > 0 && result.historySince <= Date.now() + 60000,
+      );
+      const stored = JSON.parse(await readFile(dir + '/direct_snapshots_v1', 'utf8'));
+      assert(stored.length > 0);
+      const records = JSON.parse(await readFile(dir + '/' + stored[0], 'utf8'));
+      assert(records.length === 1 && records[0].at === result.historySince);
+      assert(position.history.length === 0);
+      console.log('PASS SKR real clock snapshot saved, no unobserved yield');
+    }
     assert(calls.has('getProgramAccounts') && calls.has('getTokenAccountsByOwner'));
     found = true;
     console.log(

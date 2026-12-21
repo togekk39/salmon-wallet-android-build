@@ -27,7 +27,11 @@ await endpoints.init(
     assert(['api.coingecko.com', 'api.jup.ag', 'api.mainnet-beta.solana.com'].includes(host));
     if (host === 'api.mainnet-beta.solana.com') {
       const method = JSON.parse(init.body).method;
-      assert(['getAccountInfo', 'getLatestBlockhash', 'getGenesisHash'].includes(method));
+      assert(
+        ['getAccountInfo', 'getMultipleAccounts', 'getLatestBlockhash', 'getGenesisHash'].includes(
+          method,
+        ),
+      );
     }
     hosts.add(host);
     return fetch(input, init);
@@ -69,7 +73,11 @@ try {
 }
 assert.deepEqual([...hosts].sort(), ['api.coingecko.com', 'api.jup.ag']);
 hosts.clear();
-await endpoints.save({ ...initialPolicy(), customOnly: true, prices: 'coingecko' });
+await endpoints.save({
+  ...initialPolicy(),
+  customOnly: true,
+  prices: 'coingecko',
+});
 assert.equal(await getMarketChart('bitcoin'), null);
 assert.equal((await getExchangeRates()).timestamp, 0);
 assert.equal(hosts.size, 0);
@@ -92,9 +100,17 @@ await assert.rejects(buildSwap('solana-devnet', params));
 assert.equal(hosts.size, 0);
 console.log('PASS optional swap denied under custom-only, wrong network or excessive slippage');
 const { setTimeout: sleep } = await import('node:timers/promises');
+const jup = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
 for (const candidate of [
   params,
-  { ...params, inputMint: params.outputMint, outputMint: params.inputMint, uiAmount: '1' },
+  { ...params, outputMint: jup },
+  { ...params, inputMint: jup, uiAmount: '5' },
+  {
+    ...params,
+    inputMint: params.outputMint,
+    outputMint: params.inputMint,
+    uiAmount: '1',
+  },
 ]) {
   await sleep(3100);
   try {
@@ -105,6 +121,13 @@ for (const candidate of [
     assert.equal(proposal.salmonFee, null);
     console.log(
       'PASS verified single Whirlpool, live quote and pool, exact locally assembled unsigned transaction',
+      candidate.inputMint === jup
+        ? 'JUP to USDC'
+        : candidate.outputMint === jup
+          ? 'SOL to JUP'
+          : candidate.inputMint === params.inputMint
+            ? 'SOL to USDC'
+            : 'USDC to SOL',
       Buffer.from(proposal.transaction, 'base64').length,
       'bytes',
     );

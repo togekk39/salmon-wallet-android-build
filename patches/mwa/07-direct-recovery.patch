@@ -2689,12 +2689,122 @@ index 0000000..343fa8b
 +    stop.abort();
 +  }
 +}
+diff --git a/packages/shared/src/direct/skr-history.ts b/packages/shared/src/direct/skr-history.ts
+new file mode 100644
+index 0000000..bec7d12
+--- /dev/null
++++ b/packages/shared/src/direct/skr-history.ts
+@@ -0,0 +1,104 @@
++/**
++ * Observations only, gross of commissions. A single RPC snapshot cannot
++ * recover the exact distribution dates or reconstruct historical balances.
++ * All dates come from the Clock sysvar in the same bank as the stake data.
++ */
++import { Buffer } from 'buffer';
++import { sha256 } from '@noble/hashes/sha256';
++import { snapshots } from './snapshots';
++import type { SkrPosition } from '../api/services/staking';
++
++type Sample = {
++  slot: number;
++  at: number;
++  price: string;
++  shares: string;
++  basis: string;
++  active: boolean;
++};
++const day = 86_400_000;
++const positive = (text: unknown) => typeof text === 'string' && /^[1-9]\d{0,38}$/.test(text);
++function check(ok: unknown): asserts ok {
++  if (!ok) throw Error('SKR observations unavailable');
++}
++function validSample(s: Sample) {
++  return (
++    s &&
++    Number.isSafeInteger(s.slot) &&
++    s.slot > 0 &&
++    Number.isSafeInteger(s.at) &&
++    s.at > 0 &&
++    positive(s.price) &&
++    positive(s.shares) &&
++    positive(s.basis) &&
++    BigInt(s.basis) <= BigInt(s.price) &&
++    typeof s.active === 'boolean'
++  );
++}
++let writes = Promise.resolve();
++export function recordStake(row: SkrPosition, sample: Sample, generation: number) {
++  const op = writes.then(async () => {
++    check(validSample(sample) && generation === snapshots.generation());
++    const key =
++      'balance_' + Buffer.from(sha256(Buffer.from('skr-v1:' + row.address))).toString('hex');
++    const raw = await snapshots.read(key, generation);
++    const list: Sample[] = raw === null ? [] : JSON.parse(raw);
++    check(Array.isArray(list) && list.length <= 32);
++    let last: Sample | undefined;
++    for (const s of list) {
++      check(validSample(s) && (!last || (s.slot > last.slot && s.at > last.at)));
++      last = s;
++    }
++    if (last) {
++      check(sample.slot >= last.slot && sample.at >= last.at);
++      check(sample.slot > last.slot || JSON.stringify(sample) === JSON.stringify(last));
++      // Keep the initial observation and the last close in a UTC day.
++      if (
++        sample.at === last.at ||
++        (list.length > 1 && Math.floor(last.at / day) === Math.floor(sample.at / day))
++      )
++        list.pop();
++    }
++    list.push(sample);
++    while (list.length > 32 || (list.length > 1 && sample.at - list[0].at > 32 * day)) list.shift();
++    check(generation === snapshots.generation());
++    await snapshots.write(key, JSON.stringify(list), generation);
++    check(generation === snapshots.generation());
++    const history: SkrPosition['history'] = [];
++    let start = sample;
++    for (let i = list.length - 1; i > 0; i--) {
++      const current = list[i],
++        previous = list[i - 1];
++      // Never classify a deposit, a change of basis, a withdrawal, or an
++      // inactive guardian as a distribution. Restart at the discontinuity.
++      if (
++        !current.active ||
++        !previous.active ||
++        current.basis !== previous.basis ||
++        current.shares !== previous.shares ||
++        BigInt(previous.price) > BigInt(current.price)
++      )
++        break;
++      const gained =
++        (BigInt(current.shares) * (BigInt(current.price) - BigInt(previous.price))) /
++        1_000_000_000n;
++      if (gained > 0n) history.push({ at: current.at, earned: String(gained) });
++      start = previous;
++    }
++    const elapsed = sample.at - start.at;
++    const rate =
++      elapsed >= 7 * day && list.length >= 2
++        ? Math.expm1((Math.log(Number(sample.price) / Number(start.price)) * 365 * day) / elapsed)
++        : null;
++    return {
++      history,
++      since: start.at,
++      apy: rate !== null && Number.isFinite(rate) && rate >= 0 ? rate : null,
++    };
++  });
++  writes = op.then(
++    () => undefined,
++    () => undefined
++  );
++  return op;
++}
 diff --git a/packages/shared/src/direct/skr.ts b/packages/shared/src/direct/skr.ts
 new file mode 100644
-index 0000000..ab8d71d
+index 0000000..3efa1ad
 --- /dev/null
 +++ b/packages/shared/src/direct/skr.ts
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,218 @@
 +/**
 + * Read only. Anchor IDL owned by SKRskrmtL83pcL4YqLWt6iPefDqwXQWHSw9S9vz94BZ
 + * at 4aAEUKCcju9iAEAgdeaNz4RC7sCPv63q5g714nw4QY68, SHA256 of the inflated JSON
@@ -2715,6 +2825,8 @@ index 0000000..ab8d71d
 +} from '@solana/kit';
 +import type { SkrPosition, SkrStakeResponse } from '../api/services/staking';
 +import { endpoints } from './endpoints';
++import { snapshots } from './snapshots';
++import { recordStake } from './skr-history';
 +import { directSolana } from './rpc';
 +
 +const program = address('SKRskrmtL83pcL4YqLWt6iPefDqwXQWHSw9S9vz94BZ');
@@ -2752,7 +2864,9 @@ index 0000000..ab8d71d
 +export async function readSkrStake(owner: string): Promise<SkrStakeResponse> {
 +  const wallet = address(owner),
 +    rpc = directSolana('solana-mainnet').rpc;
-+  const version = endpoints.version();
++  const version = endpoints.version(),
++    generation = snapshots.generation();
++  const clock = address('SysvarC1ock11111111111111111111111111111111');
 +  const [config, bump] = await pda('stake_config');
 +  const [vault] = await pda('stake_vault');
 +  const [accounts, tokens] = await Promise.all([
@@ -2786,20 +2900,29 @@ index 0000000..ab8d71d
 +    return pubkey;
 +  });
 +  // Pin config, pools and positions to a single bank after discovery.
-+  const { value } = await rpc
-+    .getMultipleAccounts([config, ...pools, ...positions], {
++  const { value, context } = await rpc
++    .getMultipleAccounts([config, ...pools, ...positions, clock], {
 +      encoding: 'base64',
 +      commitment: 'confirmed',
 +      minContextSlot: accounts.context.slot,
 +    })
 +    .send();
-+  check(value.length === 1 + positions.length * 2);
++  check(value.length === 2 + positions.length * 2);
++  const sys = value[value.length - 1];
++  check(sys && !sys.executable && sys.owner === 'Sysvar1111111111111111111111111111111111111');
++  const clockBytes = Buffer.from(sys.data[0], 'base64');
++  check(clockBytes.length === 40 && u64.decode(clockBytes) === context.slot);
++  const at = seconds(i64.decode(clockBytes, 32)) * 1000;
 +  const state = record(value[0], 193, 'ee972b030b973fb0');
 +  check(state[8] === bump && key.decode(state, 41) === mint && key.decode(state, 73) === vault);
 +  const cooldownSeconds = seconds(u64.decode(state, 113));
 +  const totalShares = u128.decode(state, 121),
 +    price = u128.decode(state, 137);
 +  check(price > 0n);
++  const samples = new Map<
++    string,
++    { shares: string; basis: string; active: boolean; price: string; at: number; slot: number }
++  >();
 +  const rows: SkrPosition[] = await Promise.all(
 +    positions.map(async (pubkey, i) => {
 +      const pool = pools[i],
@@ -2829,6 +2952,15 @@ index 0000000..ab8d71d
 +      check(
 +        current > 0n && (!shares || basis > 0n) && current <= price && (!shares || basis <= current)
 +      );
++      if (shares > 0n)
++        samples.set(pubkey, {
++          shares: String(shares),
++          basis: String(basis),
++          active,
++          price: String(current),
++          at,
++          slot: Number(context.slot),
++        });
 +      const amount = u64.decode(stake, 153);
 +      const expires = amount ? seconds(i64.decode(stake, 161) + BigInt(cooldownSeconds)) * 1000 : 0;
 +      return {
@@ -2859,16 +2991,35 @@ index 0000000..ab8d71d
 +    liquid += BigInt(data.info.tokenAmount.amount);
 +  }
 +  check(version === endpoints.version());
++  let historyAvailable = true,
++    historySince: number | null = null,
++    apy: number | null = null;
++  for (const row of rows) {
++    const input = samples.get(row.address);
++    if (!input) continue;
++    try {
++      const saved = await recordStake(row, input, generation);
++      historySince = historySince === null ? saved.since : Math.min(historySince, saved.since);
++      row.history = saved.history;
++      if (input.active && saved.apy !== null) apy = saved.apy;
++    } catch {
++      // Keep live holdings available when storage is locked or removed.
++      historyAvailable = false;
++    }
++  }
++  if (rows.some((row) => row.guardian.active !== true && BigInt(row.staked) > 0n)) apy = null;
++  check(version === endpoints.version() && generation === snapshots.generation());
 +  return {
 +    mint,
 +    decimals: 6,
 +    sharePrice: String(price),
 +    cooldownSeconds,
-+    apy: null,
++    apy,
 +    usdPrice: null,
 +    liquid: String(liquid),
 +    totalStaked: String((totalShares * price) / scale),
-+    historyAvailable: false,
++    historyAvailable,
++    historySince,
 +    positions: rows.filter((row) => row.unstaking || BigInt(row.staked) > 0n),
 +  };
 +}
@@ -3128,10 +3279,10 @@ index 9267168..6883159 100644
        owner,
 diff --git a/packages/shared/src/direct/whirlpool.ts b/packages/shared/src/direct/whirlpool.ts
 new file mode 100644
-index 0000000..189d195
+index 0000000..0695cef
 --- /dev/null
 +++ b/packages/shared/src/direct/whirlpool.ts
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,399 @@
 +import { Buffer } from 'buffer';
 +import {
 +  AccountRole,
@@ -3154,6 +3305,8 @@ index 0000000..189d195
 +import { getSetComputeUnitLimitInstruction } from '@solana-program/compute-budget';
 +import {
 +  findAssociatedTokenPda,
++  getMintDecoder,
++  getTokenDecoder,
 +  getCloseAccountInstruction,
 +  getCreateAssociatedTokenIdempotentInstruction,
 +  getSyncNativeInstruction,
@@ -3185,7 +3338,7 @@ index 0000000..189d195
 +function requireMatch(ok: unknown): asserts ok {
 +  if (!ok) throw Error('Unverified swap route');
 +}
-+const decimals = (mint: string) => (mint === sol ? 9 : 6);
++
 +const bytes = (value: string) => Buffer.from(value, 'utf8');
 +const max = 18446744073709551615n;
 +const parse = (value: string) => {
@@ -3241,28 +3394,62 @@ index 0000000..189d195
 +    uiAmount,
 +    slippageBps: bps = 50,
 +  } = params;
-+  const version = endpoints.version(),
-+    forward = input === sol;
-+  requireMatch(
-+    endpoints.optional?.swaps === true &&
-+      (forward ? output === usd : input === usd && output === sol)
-+  );
++  const version = endpoints.version();
++  requireMatch(endpoints.optional?.swaps === true && input !== output);
 +  requireMatch(Number.isInteger(bps) && bps >= 1 && bps <= 50);
 +  const wallet = address(publicKey),
-+    cost = units(uiAmount, decimals(input));
++    inMint = address(input),
++    outMint = address(output);
++  const forward =
++    Buffer.compare(Buffer.from(enc.encode(inMint)), Buffer.from(enc.encode(outMint))) < 0;
++  const [mintA, mintB] = forward ? [inMint, outMint] : [outMint, inMint];
 +  const rpc = directSolana('solana-mainnet').rpc;
-+  const [native, stable] = await Promise.all(
-+    [sol, usd].map(
++  const [accountA, accountB] = await Promise.all(
++    [mintA, mintB].map(
 +      async (mint) => (await findAssociatedTokenPda({ mint, tokenProgram: spl, owner: wallet }))[0]
 +    )
 +  );
-+  const from = forward ? native : stable,
-+    to = forward ? stable : native;
-+  const prior = await rpc
-+    .getAccountInfo(native, { commitment: 'confirmed', encoding: 'base64' })
++  const from = forward ? accountA : accountB,
++    to = forward ? accountB : accountA;
++  const native = input === sol ? from : output === sol ? to : null;
++  // Decimals, owners, token programs and the exact ATAs come from one bank.
++  // A pre-existing wrapped balance must never be swept as part of a swap.
++  const { value: stateBefore } = await rpc
++    .getMultipleAccounts([inMint, outMint, from, to], {
++      encoding: 'base64',
++      commitment: 'confirmed',
++    })
 +    .send();
-+  // A pre-existing WSOL account is a separate holding. Never close it.
-+  requireMatch(!prior.value && version === endpoints.version());
++  requireMatch(version === endpoints.version() && stateBefore.length === 4);
++  const precision = [inMint, outMint].map((mint, i) => {
++    const token = stateBefore[i],
++      ata = stateBefore[i + 2];
++    requireMatch(token && !token.executable && token.owner === spl);
++    const raw = Buffer.from(token.data[0], 'base64');
++    requireMatch(raw.length === 82);
++    const decoded = getMintDecoder().decode(raw);
++    requireMatch(
++      decoded.isInitialized &&
++        decoded.decimals <= 9 &&
++        (mint !== sol || decoded.decimals === 9) &&
++        (mint !== usd || decoded.decimals === 6)
++    );
++    if (ata) {
++      requireMatch(mint !== sol && !ata.executable && ata.owner === spl);
++      const account = Buffer.from(ata.data[0], 'base64');
++      requireMatch(account.length === 165);
++      const parsed = getTokenDecoder().decode(account);
++      requireMatch(
++        parsed.mint === mint &&
++          parsed.owner === wallet &&
++          parsed.state === 1 &&
++          parsed.delegate.__option === 'None' &&
++          parsed.closeAuthority.__option === 'None'
++      );
++    }
++    return decoded.decimals;
++  });
++  const cost = units(uiAmount, precision[0]);
 +  const path =
 +    'https://api.jup.ag/swap/v2/build?inputMint=' +
 +    input +
@@ -3331,8 +3518,8 @@ index 0000000..189d195
 +    state.length === 653 &&
 +      state.subarray(0, 8).toString('hex') === '3f95d10ce1806309' &&
 +      key(8) === cfg &&
-+      key(101) === sol &&
-+      key(181) === usd
++      key(101) === mintA &&
++      key(181) === mintB
 +  );
 +  const spacing = state.readUInt16LE(41),
 +    fee = state.readUInt16LE(45);
@@ -3344,8 +3531,8 @@ index 0000000..189d195
 +      (await pda([
 +        bytes('whirlpool'),
 +        enc.encode(cfg),
-+        enc.encode(sol),
-+        enc.encode(usd),
++        enc.encode(mintA),
++        enc.encode(mintB),
 +        state.subarray(41, 43),
 +      ]))
 +  );
@@ -3392,10 +3579,10 @@ index 0000000..189d195
 +    ...(v2 ? [read(spl), read(address(MEMO_PROGRAM))] : []),
 +    read(wallet),
 +    write(pool),
-+    ...(v2 ? [read(sol), read(usd)] : []),
-+    write(native),
++    ...(v2 ? [read(mintA), read(mintB)] : []),
++    write(accountA),
 +    write(vaultA),
-+    write(stable),
++    write(accountB),
 +    write(vaultB),
 +    ...ticks,
 +    v2 ? write(oracle) : read(oracle),
@@ -3418,20 +3605,25 @@ index 0000000..189d195
 +    });
 +  const ixs: Instruction[] = [
 +    getSetComputeUnitLimitInstruction({ units: 400000 }),
-+    ata(sol, native),
-+    ...(forward
++    ...(inMint === sol
 +      ? [
-+          ata(usd, stable),
-+          getTransferSolInstruction({ source: payer, destination: native, amount: cost }),
-+          getSyncNativeInstruction({ account: native }, { programAddress: spl }),
++          ata(sol, from),
++          getTransferSolInstruction({ source: payer, destination: from, amount: cost }),
++          getSyncNativeInstruction({ account: from }, { programAddress: spl }),
 +        ]
 +      : []),
++    ata(outMint, to),
 +    { programAddress: router, accounts, data },
-+    getCloseAccountInstruction(
-+      { account: native, destination: wallet, owner: payer },
-+      { programAddress: spl }
-+    ),
++    ...(native
++      ? [
++          getCloseAccountInstruction(
++            { account: native, destination: wallet, owner: payer },
++            { programAddress: spl }
++          ),
++        ]
++      : []),
 +  ];
++  requireMatch(version === endpoints.version());
 +  const lifetime = (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value;
 +  const message = pipe(
 +    createTransactionMessage({ version: 0 }),
@@ -3472,12 +3664,12 @@ index 0000000..189d195
 +    attribution: 'Powered by Jupiter',
 +    transaction,
 +    expiresAt: new Date(Date.now() + 20000).toISOString(),
-+    input: { mint: input, amount: String(cost), decimals: decimals(input) },
++    input: { mint: input, amount: String(cost), decimals: precision[0] },
 +    output: {
 +      mint: output,
 +      amount: String(quote),
 +      minAmount: String(minimum),
-+      decimals: decimals(output),
++      decimals: precision[1],
 +    },
 +    slippageBps: bps,
 +    route: [{ label: 'Orca Whirlpool', percent: 100 }],
@@ -4274,21 +4466,37 @@ index 8833ed2..a7c5855 100644
    };
  }
 diff --git a/packages/shared/src/powerups/skr/locales/en.json b/packages/shared/src/powerups/skr/locales/en.json
-index 8cb1a50..a0c5989 100644
+index 8cb1a50..18f7dcb 100644
 --- a/packages/shared/src/powerups/skr/locales/en.json
 +++ b/packages/shared/src/powerups/skr/locales/en.json
-@@ -2,7 +2,7 @@
+@@ -2,8 +2,8 @@
    "catalog": {
      "name": "SKR",
      "description": "Your SKR, staked and earning",
 -    "about": "Shows the SKR your wallet holds and what it has staked with a guardian in Solana Mobile's staking: how much it has earned, the current rate, and the rewards of each period. It only reads; staking and unstaking stay in Solana Mobile's own apps.",
-+    "about": "Shows current on-chain SKR shares and rewards before guardian commissions. Payout history and APY require historical records. Staking actions stay in Solana Mobile apps.",
-     "usage": "Your SKR position. Rewards compound every two days.",
+-    "usage": "Your SKR position. Rewards compound every two days.",
++    "about": "Gross SKR rewards before guardian commissions. This device compares on-chain share prices when you open the position. Estimates start after seven days of observations.",
++    "usage": "Only observed changes are included.",
      "actions": {
        "position": "See your staked SKR, its guardian and what it has earned",
-@@ -30,8 +30,8 @@
+       "rewards": "Follow the rewards of each period"
+@@ -11,8 +11,8 @@
    },
-   "apy": "{{value}} APY",
+   "history": {
+     "unavailable": "We couldn't load your rewards.",
+-    "empty": "Salmon records your rewards from {{date}}. The first one shows here after the next payout.",
+-    "emptyToday": "Salmon records your rewards from today. The first one shows here after the next payout."
++    "empty": "Observed on this device since {{date}}. No increase recorded yet.",
++    "emptyToday": "Local observations start today. No increase recorded yet."
+   },
+   "empty": {
+     "title": "No SKR in this wallet",
+@@ -28,10 +28,10 @@
+     "stale": "May be out of date",
+     "subtitle": "Seeker · Staking position"
+   },
+-  "apy": "{{value}} APY",
++  "apy": "Est. {{value}} APY",
    "stake": {
 -    "title": "My stake",
 -    "earned": "Earned",
@@ -4297,22 +4505,54 @@ index 8cb1a50..a0c5989 100644
      "available": "Available",
      "unstaking": "Unstaking",
      "withdrawable": "Withdrawable from"
+@@ -51,11 +51,11 @@
+     "compounding": "Compounds every"
+   },
+   "rewards": {
+-    "title": "Rewards",
+-    "compounded": "Compounded",
+-    "lastPayouts": "Last {{count}} payouts",
++    "title": "Observed rewards",
++    "compounded": "Gross change since previous observation",
++    "lastPayouts": "Last {{count}} changes",
+     "average": "{{value}} avg",
+-    "chartLabel": "What your stake earned in each of the last payouts",
++    "chartLabel": "Estimated gross rewards between observations",
+     "seeAll": "See all rewards"
+   },
+   "about": {
 diff --git a/packages/shared/src/powerups/skr/locales/es.json b/packages/shared/src/powerups/skr/locales/es.json
-index dca8ead..cf13c88 100644
+index dca8ead..aedf196 100644
 --- a/packages/shared/src/powerups/skr/locales/es.json
 +++ b/packages/shared/src/powerups/skr/locales/es.json
-@@ -2,7 +2,7 @@
+@@ -2,8 +2,8 @@
    "catalog": {
      "name": "SKR",
      "description": "Tu SKR, en staking y generando",
 -    "about": "Muestra el SKR que tiene tu wallet y lo que tenés en staking con un guardián en el staking de Solana Mobile: cuánto ganaste, la tasa actual y las recompensas de cada período. Solo lee; hacer staking o retirarlo sigue en las apps de Solana Mobile.",
-+    "about": "Muestra el saldo y las recompensas actuales de SKR antes de las comisiones. El historial y la tasa anual requieren registros anteriores. Las operaciones de staking se realizan en las aplicaciones de Solana Mobile.",
-     "usage": "Tu posición de SKR. Las recompensas se suman cada dos días.",
+-    "usage": "Tu posición de SKR. Las recompensas se suman cada dos días.",
++    "about": "Recompensas brutas de SKR antes de comisiones. El dispositivo compara el precio en cadena al abrir la posición. La tasa se estima a partir de siete días de datos.",
++    "usage": "Solo se incluyen cambios observados.",
      "actions": {
        "position": "Ver tu SKR en staking, su guardián y lo que ganaste",
-@@ -30,8 +30,8 @@
+       "rewards": "Seguir las recompensas de cada período"
+@@ -11,8 +11,8 @@
    },
-   "apy": "{{value}} APY",
+   "history": {
+     "unavailable": "No pudimos cargar tus recompensas.",
+-    "empty": "Salmon registra tus recompensas desde el {{date}}. La primera aparece acá después del próximo pago.",
+-    "emptyToday": "Salmon registra tus recompensas desde hoy. La primera aparece acá después del próximo pago."
++    "empty": "Datos locales desde el {{date}}. Aún no hay aumentos registrados.",
++    "emptyToday": "Los registros locales comienzan hoy. Aún no hay aumentos."
+   },
+   "empty": {
+     "title": "Esta wallet no tiene SKR",
+@@ -28,10 +28,10 @@
+     "stale": "Puede estar desactualizado",
+     "subtitle": "Seeker · Posición en staking"
+   },
+-  "apy": "{{value}} APY",
++  "apy": "{{value}} APY estimado",
    "stake": {
 -    "title": "Mi stake",
 -    "earned": "Ganado",
@@ -4321,6 +4561,22 @@ index dca8ead..cf13c88 100644
      "available": "Disponible",
      "unstaking": "Retirándose",
      "withdrawable": "Retirable desde"
+@@ -51,11 +51,11 @@
+     "compounding": "Se suma cada"
+   },
+   "rewards": {
+-    "title": "Recompensas",
+-    "compounded": "Capitalizado",
+-    "lastPayouts": "Últimos {{count}} pagos",
++    "title": "Recompensas observadas",
++    "compounded": "Cambio bruto desde el registro anterior",
++    "lastPayouts": "Últimos {{count}} cambios",
+     "average": "{{value}} prom.",
+-    "chartLabel": "Lo que ganó tu stake en cada uno de los últimos pagos",
++    "chartLabel": "Recompensas brutas estimadas entre registros",
+     "seeAll": "Ver todas las recompensas"
+   },
+   "about": {
 diff --git a/packages/shared/src/powerups/skr/manifest.ts b/packages/shared/src/powerups/skr/manifest.ts
 index f84bd09..a2dacbb 100644
 --- a/packages/shared/src/powerups/skr/manifest.ts
@@ -4335,7 +4591,7 @@ index f84bd09..a2dacbb 100644
  export const skrManifest = {
    id: 'skr',
 diff --git a/packages/shared/src/powerups/swap/api.ts b/packages/shared/src/powerups/swap/api.ts
-index 58f78f0..f985213 100644
+index 58f78f0..f5b459e 100644
 --- a/packages/shared/src/powerups/swap/api.ts
 +++ b/packages/shared/src/powerups/swap/api.ts
 @@ -1,9 +1,4 @@
@@ -4354,7 +4610,7 @@ index 58f78f0..f985213 100644
    outputMint: string;
    publicKey: string;
 -  /** Human-readable input amount; the backend resolves the decimals. */
-+  /** Human-readable input amount, checked against the pinned SOL / USDC decimals. */
++  /** Human-readable input amount, checked against the on-chain SPL mint decimals. */
    uiAmount: string;
    slippageBps?: number;
  }
@@ -4376,7 +4632,7 @@ index 58f78f0..f985213 100644
  
  export type BuildSwapFn = typeof buildSwap;
 diff --git a/packages/shared/src/powerups/swap/locales/en.json b/packages/shared/src/powerups/swap/locales/en.json
-index 4a7066e..0dd962a 100644
+index 4a7066e..6c6567c 100644
 --- a/packages/shared/src/powerups/swap/locales/en.json
 +++ b/packages/shared/src/powerups/swap/locales/en.json
 @@ -2,10 +2,10 @@
@@ -4384,16 +4640,16 @@ index 4a7066e..0dd962a 100644
      "name": "Swap",
      "description": "Exchange one token for another",
 -    "about": "Exchanges one Solana token for another in a single transaction you sign. Salmon prepares the transaction from the quote of a routing provider and shows you every number before you confirm; the swap runs on the network, between you and its programs. Salmon's fee is shown on its own line before you confirm.",
-+    "about": "Reviewing a SOL/USDC swap sends your public address, pair and amount to Jupiter. Only a single direct Orca Whirlpool with verified accounts and fees is supported. Other routes or an existing wrapped SOL account block the swap.",
++    "about": "Reviewing a swap sends your public address, pair and amount to Jupiter. Only a single direct Orca Whirlpool with verified accounts and fees is supported. Other routes or an existing wrapped SOL account block the swap.",
      "usage": "Pick what you pay with, what you receive and how much. Review the quote, then sign.",
      "actions": {
 -      "swap": "Exchange one token for another, with Salmon's fee shown on its own line"
-+      "swap": "Exchange SOL and USDC through a verified Whirlpool"
++      "swap": "Exchange SOL and standard SPL tokens through a verified Whirlpool"
      }
    },
    "pay_label": "You pay",
 diff --git a/packages/shared/src/powerups/swap/locales/es.json b/packages/shared/src/powerups/swap/locales/es.json
-index 6d64ca1..2801b07 100644
+index 6d64ca1..5b83b53 100644
 --- a/packages/shared/src/powerups/swap/locales/es.json
 +++ b/packages/shared/src/powerups/swap/locales/es.json
 @@ -2,10 +2,10 @@
@@ -4401,11 +4657,11 @@ index 6d64ca1..2801b07 100644
      "name": "Swap",
      "description": "Cambiá un token por otro",
 -    "about": "Cambia un token de Solana por otro en una sola transacción que vos firmás. Salmon prepara la transacción a partir de la cotización de un proveedor de ruteo y te muestra cada número antes de confirmar; el intercambio corre en la red, entre vos y sus programas. La comisión de Salmon se muestra en su propia línea antes de confirmar.",
-+    "about": "Revisar un intercambio de SOL/USDC envía tu dirección pública, el par y el importe a Jupiter. Solo se acepta una ruta de Orca Whirlpool verificada. Las demás rutas o una cuenta de SOL envuelto existente bloquean la operación.",
++    "about": "Revisar un intercambio envía tu dirección pública, el par y el importe a Jupiter. Solo se acepta una ruta de Orca Whirlpool verificada. Las demás rutas o una cuenta de SOL envuelto existente bloquean la operación.",
      "usage": "Elegí con qué pagás, qué recibís y cuánto. Revisá la cotización y firmá.",
      "actions": {
 -      "swap": "Cambiar un token por otro, con la comisión de Salmon en su propia línea"
-+      "swap": "Intercambiar SOL y USDC mediante una Whirlpool verificada"
++      "swap": "Intercambiar SOL y tokens SPL estándar mediante una Whirlpool verificada"
      }
    },
    "pay_label": "Pagás",

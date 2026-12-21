@@ -21,9 +21,10 @@ fi
   pnpm run typecheck
   pnpm exec eslint --max-warnings 0 'app/(auth)/seed-warning.tsx' 'app/(auth)/create.tsx' \
     __tests__/app/create-seed-copy.test.tsx
-  pnpm run test --runInBand "${extra[@]}" --runTestsByPath \
-    __tests__/app/create-seed-copy.test.tsx __tests__/app/onboarding-grid.test.ts \
-    src/components/SeedPhrase/SeedWordGrid.test.tsx src/components/SeedPhrase/SeedPhraseEntry.test.tsx
+  suites=(__tests__/app/create-seed-copy.test.tsx __tests__/app/onboarding-grid.test.ts
+          src/components/SeedWordGrid/SeedWordGrid.test.tsx src/components/SeedPhraseEntry/SeedPhraseEntry.test.tsx)
+  for suite in "${suites[@]}"; do test -s "$suite"; done
+  pnpm exec jest --runInBand "${extra[@]}" --runTestsByPath "${suites[@]}"
 )
 restore_patches
 trap - EXIT
