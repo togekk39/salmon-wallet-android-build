@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private static final Uri IDENTITY = Uri.parse("https://mwa-test.invalid");
     private TextView status;
     private LocalAssociationScenario scenario;
+    private boolean launched;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -37,10 +38,18 @@ public final class MainActivity extends Activity {
         status.setText("Salmon MWA test\nDevnet · unverified test identity\n");
         setContentView(status);
         if (state != null) {
+            launched = true;
             mark("MWA_FAILED_RESTART");
             return;
         }
-        getWindow().getDecorView().post(this::launch);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (!launched && !isFinishing()) {
+            launched = true;
+            getWindow().getDecorView().post(this::launch);
+        }
     }
 
     private void mark(String event) {
@@ -157,6 +166,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        Log.i("MWALifecycle", isChangingConfigurations() ? "CLIENT_RECREATED" :
+                isFinishing() ? "CLIENT_FINISHED" : "CLIENT_DESTROYED");
         if (scenario != null) scenario.close();
         super.onDestroy();
     }

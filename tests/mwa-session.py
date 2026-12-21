@@ -186,11 +186,26 @@ def diagnose():
         "invalid-argument": r"IllegalArgumentException",
         "missing-class": r"NoClassDefFoundError|ClassNotFoundException",
         "client-closed": r"Scenario closed",
+        "client-finished": r"CLIENT_FINISHED",
+        "client-recreated": r"CLIENT_RECREATED",
+        "client-destroyed": r"CLIENT_DESTROYED",
+        "session-established": r"Encrypted session established",
+        "socket-opened": r"mobile-wallet-adapter WebSocket opened",
+        "invalid-message": r"Invalid message received; terminating session",
+        "ws-error": r"mobile-wallet-adapter WebSocket FATAL exception",
+        "wallet-process": r"Process: io[.]github[.]togekk39[.]salmonwallet[.]mwatest,",
+        "client-process": r"Process: io[.]github[.]togekk39[.]mwaclient,",
         "null-pointer": r"NullPointerException",
     }
     script = ";".join(f"s@^.*({pattern}).*$@{key}@p" for key, pattern in flags.items())
     raw = adb("shell", f"logcat -d -b main -b crash -v brief | sed -nE '{script}' | sort -u")
     print("Android events", sorted(set(raw.splitlines()) & flags.keys()), flush=True)
+    # Read exception class and method identifiers only. Drop messages and arguments on device.
+    traces = adb("shell", r"""logcat -d -b crash -v raw -s AndroidRuntime:E | sed -nE '
+s/^(Caused by: )?(([a-zA-Z_$0-9]+[.])+[A-Za-z0-9_$]+(Exception|Error))(:.*)?$/\2/p
+s/^[[:space:]]+at ((com[.]solana|com[.]facebook|io[.]github|android[.]|java[.]|org[.]|kotlin|expo[.]|com[.]android|com[.]neovisionaries)[A-Za-z0-9_.$]+)[(].*$/\1/p' | head -40""")
+    names = [s for s in traces.splitlines() if re.fullmatch(r"[a-zA-Z_$0-9.]{4,155}", s)]
+    print("Android crash class and method identifiers", names, flush=True)
 
 
 def markers(pid):
@@ -241,6 +256,7 @@ def approve(stage):
 def session(password=None, *, upgraded=False):
     offline()
     adb("shell", "am force-stop " + CLIENT)
+    adb("logcat", "-b", "crash", "-c")
     adb("logcat", "-b", "main", "-c")  # New markers only, dedicated ephemeral AVD.
     flags = "--ez capabilities_only true" if password is None else "--ez verify_previous true" if upgraded else ""
     try:
@@ -310,6 +326,7 @@ def main():
     # Give both warning and consent sheets room on a headless AOSP image.
     adb("shell", "wm size 1080x2400")
     adb("shell", "wm density 320")
+    adb("shell", "settings put system accelerometer_rotation 0")
     time.sleep(2)
     # Warm up the wallet just as a user would. Both authorization sessions
     # below require full MWA association and getCapabilities, including after update.
