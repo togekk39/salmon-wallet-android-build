@@ -12,3 +12,4 @@ jobs:
     with:
       build: '50849314801'
       commit: b27b3bee64c6e361cda6fba43d518ad3660fd63f
+      cases: '["payment","bitcoin"]'

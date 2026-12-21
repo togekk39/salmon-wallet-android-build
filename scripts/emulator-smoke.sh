@@ -115,7 +115,12 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
   (( SECONDS < deadline )) || fail 'emulator boot timeout'
   sleep 3
 done
-if [[ ${DIRECT_LOCAL:-} == true ]]; then bash tests/ledger/prepare.sh avd; fi
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  bash tests/ledger/prepare.sh avd
+  device shell wm size 1080x2400
+  device shell wm density 320
+  device shell input keyevent KEYCODE_WAKEUP
+fi
 device shell settings put system screen_off_timeout 1800000
 device shell wm dismiss-keyguard
 device shell cmd connectivity airplane-mode enable
@@ -162,7 +167,7 @@ check_screen() {
   device logcat -b events -d -s am_crash:I am_anr:I > "$private/events" || fail 'crash events unavailable'
   if grep -Fq "$pkg" "$private/events"; then fail 'crash or ANR'; fi
   device shell dumpsys activity activities > "$private/activity" || return 1
-  grep -E 'topResumedActivity|mResumedActivity' "$private/activity" > "$private/resumed" || return 1
+  grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity)[[:space:]:]' "$private/activity" > "$private/resumed" || return 1
   grep -Fq "$pkg/.MainActivity " "$private/resumed" || return 1
   device shell rm -f /data/local/tmp/smoke.xml || return 1
   device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || return 1
@@ -183,7 +188,18 @@ for launch in first restart; do
   grep -q '^Status: ok' "$private/start" || fail 'Android did not confirm launch'
   deadline=$((SECONDS + 90))
   until check_screen; do
-    (( SECONDS < deadline )) || fail 'foreground onboarding screen unavailable offline'
+    if (( SECONDS >= deadline )); then
+      echo "Offline launch diagnostics (before account creation)"
+      for field in topResumedActivity mResumedActivity ResumedActivity 'mFocusedApp='; do
+        if grep -F "$field" "$private/activity" | grep -Fq "$pkg/.MainActivity "; then echo "MainActivity at $field"; fi
+      done
+      if [[ -s $private/ui ]]; then
+        for field in "$pkg" 'package="android"' 'package="com.android.systemui"' 'select-create-button' 'select-recover-button'; do
+          if grep -Fq "$field" "$private/ui"; then echo "Found $field"; fi
+        done
+      fi
+      fail 'foreground onboarding screen unavailable offline'
+    fi
     sleep 3
   done
   sleep 5
