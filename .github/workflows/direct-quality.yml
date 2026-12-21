@@ -1,0 +1,26 @@
+name: Verify the frozen upstream test and coverage gates
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  VERSION: '1.5.0'
+  CODE: '8'
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: scripts/check-upstream.sh work/upstream

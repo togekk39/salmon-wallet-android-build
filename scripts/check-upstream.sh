@@ -22,6 +22,9 @@ check() {
   # Tests can print wallet fixtures on failure. Never echo their raw output or
   # attach it to build artifacts. Only emit fixed check names and exit codes.
   "$@" > "$logs/$name.log" 2>&1 || status=$?
+  if [[ $name == mobile-coverage ]]; then
+    python3 -I "$root/scripts/coverage-summary.py" "$logs/$name.log"
+  fi
   if (( status )); then
     echo "FAIL $name (exit $status)" >&2
     failed=1
