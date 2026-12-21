@@ -18,7 +18,14 @@ public final class LockProbe extends Instrumentation {
             "lock-error", "lock-throttle-notice", "lock-biometric-button", "lock-notice",
             "select-create-button", "wallet-init-error", "update-required", "home-screen",
             "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
-            "create-seed-12-words", "create-seed-24-words");
+            "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
+            "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
+            "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
+            "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
+            "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
+            "onboarding-networks-option-solana-only", "password-input", "password-confirm-input",
+            "password-submit-button", "success-go-to-wallet-button", "biometric-skip-button",
+            "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
     private final Bundle result = new Bundle();
     private int visited;
 

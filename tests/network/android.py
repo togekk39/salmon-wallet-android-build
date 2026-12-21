@@ -1,0 +1,190 @@
+"""Black-box tests of the exact c7 Release with an ephemeral CI certificate."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import time
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("session", Path(__file__).resolve().parents[1] / "mwa-session.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+adb, check = m.adb, m.check
+m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
+         "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
+         "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
+         "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
+         "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
+         "create-backed-up-button")
+summary = Path(os.environ["RPC_SUMMARY"])
+port = int(os.environ["RPC_PORT"])
+
+
+def wait(*ids, timeout=60):
+    return m.wait(*ids, timeout=timeout, launcher=True)
+
+
+def tap(name):
+    m.tap(name, launcher=True)
+
+
+def configure():
+    m.require_test_avd()
+    version, uid = m.smoke.installed()
+    check(1 <= port <= 65535 and version == int(os.environ["CODE"]) >= 7, "direct version/port")
+    check(uid.isdecimal() and int(uid) >= 10000, "unexpected wallet UID")
+    print("Applying isolation to disposable emulator", flush=True)
+    adb("root")
+    adb("wait-for-device")
+    check(adb("shell", "id -u") == "0", "need test AVD owner filtering")
+    adb("shell", "wm size 1080x2400")
+    adb("shell", "wm density 320")
+    adb("shell", "settings put system accelerometer_rotation 0")
+    adb("shell", f"settings put global http_proxy 10.0.2.2:{port}")
+    # Other UIDs cannot use the tunnel. The subject cannot contact anything else
+    # off-device, even via IPv6, UDP or a native socket ignoring the proxy.
+    for tool in ("iptables", "ip6tables"):
+        print("Installing rules", tool, flush=True)
+        def rule(args):
+            adb("shell", tool + " -w 5 " + args)
+        rule("-N DIRECT_TEST")
+        rule("-A DIRECT_TEST -o lo -j RETURN")
+        if tool == "iptables":
+            endpoint = f"-p tcp -d 10.0.2.2 --dport {port}"
+            rule(f"-A DIRECT_TEST {endpoint} -j RETURN")
+            rule(f"-I OUTPUT 1 {endpoint} -m owner ! --uid-owner {uid} -j REJECT")
+        rule("-A DIRECT_TEST -j REJECT")
+        rule(f"-I OUTPUT 1 -m owner --uid-owner {uid} -j DIRECT_TEST")
+    m.offline()
+    print("PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed", flush=True)
+
+
+def cold_unlock(password):
+    adb("shell", "am force-stop " + m.WALLET)
+    check("Status: ok" in adb("shell", "am start -W -n " + m.WALLET + "/.MainActivity"), "cold launch")
+    wait(m.smoke.LOCK, timeout=100)
+    m.enter(m.smoke.LOCK, password, launcher=True)
+    tap("lock-unlock-button")
+    wait("wallet-header-copy-address", timeout=100)
+
+
+def qr():
+    m.offline()
+    tap("home-receive-button")
+    wait("receive-qr-code")
+    wait("receive-copy-button")
+    print("PASS offline receive QR view and public address control rendered", flush=True)
+    adb("shell", "input keyevent BACK")
+    time.sleep(1)
+
+
+def connect():
+    adb("shell", "cmd connectivity airplane-mode disable")
+    adb("shell", "svc wifi enable")
+    adb("shell", "svc data enable")
+    for _ in range(55):
+        if m.network_connected():
+            check(adb("shell", "settings get global http_proxy") == f"10.0.2.2:{port}", "RPC proxy")
+            return
+        time.sleep(1)
+    raise SystemExit("Test AVD did not connect")
+
+
+def disconnect():
+    adb("shell", "cmd connectivity airplane-mode enable")
+    adb("shell", "svc wifi disable")
+    adb("shell", "svc data disable")
+    for _ in range(40):
+        if not m.network_connected():
+            break
+        time.sleep(1)
+    m.offline()
+
+
+def report():
+    tally = json.loads(summary.read_text())
+    print("Observed TLS destinations with responses and blocked connection counts", tally, flush=True)
+    blocked = 0
+    for table in ("iptables", "ip6tables"):
+        lines = adb("shell", f"{table} -w 5 -L DIRECT_TEST -nvx").splitlines()
+        denied = next(int(row.split()[0]) for row in lines if "REJECT" in row)
+        print(table, "wallet packets denied outside proxy", denied, flush=True)
+        blocked += denied
+    return tally, blocked
+
+
+def import_public_vector(password):
+    m.require_test_avd()
+    print("Starting recovery from public BIP39 fixture offline", flush=True)
+    check(adb("shell", "am get-current-user") == "0", "disposable primary user")
+    check(adb("shell", "pm clear --user 0 " + m.WALLET) == "Success", "test reset")
+    m.smoke.start()
+    tap("select-recover-button")
+    wait("recover-paste-button")
+    adb("shell", "am start -W -n " + m.CLIENT + "/.ImportVector")
+    time.sleep(2)
+    tap("recover-paste-button")
+    tap("recover-next-button")
+    tap("onboarding-networks-option-solana-only")
+    m.enter("password-input", password, launcher=True)
+    m.enter("password-confirm-input", password, launcher=True)
+    tap("password-submit-button")
+    done, skip = "success-go-to-wallet-button", "biometric-skip-button"
+    controls = wait(done, skip, m.smoke.HOME, timeout=120)
+    if skip in controls:
+        tap(skip)
+    if m.smoke.HOME not in controls:
+        tap(done)
+    wait("wallet-header-copy-address", timeout=100)
+    m.offline()
+    print("PASS offline BIP39 public vector import and home address control", flush=True)
+    qr()
+
+
+def main():
+    configure()
+    password = secrets.token_hex(16).encode("ascii")
+    m.create(password)
+    m.offline()
+    wait("wallet-header-copy-address")
+    qr()
+    print("Testing cold unlock and native balance with only RPC reachable", flush=True)
+    try:
+        connect()
+        cold_unlock(password)
+        wait("balance-as-of", timeout=125)
+        print("PASS new live balance snapshot rendered in fresh app with RPC only", flush=True)
+        time.sleep(6)
+    finally:
+        disconnect()
+        tally, denied = report()
+    cold_unlock(password)
+    m.offline()
+    wait("balance-as-of")
+    print("PASS offline cold unlock retained timestamped snapshot and address", flush=True)
+    qr()
+    import_public_vector(password)
+    cold_unlock(password)
+    tap("wallet-header-account-switcher")
+    wait("wallets-screen")
+    wait("wallets-add-wallet")
+    print("PASS offline wallets list and account management controls", flush=True)
+    adb("shell", "input keyevent BACK")
+    tap("wallet-header-settings-button")
+    wait("settings-screen")
+    tap("rpc-endpoints")
+    wait("rpc-test-0")
+    m.offline()
+    print("PASS offline settings and default RPC test control reachable", flush=True)
+    check(tally["api.mainnet-beta.solana.com"] >= 1 and tally["salmon"] == 0
+          and tally["blocked"] == 0 and denied == 0, "network policy or traffic expectation failed")
+    print("PASS no blocked or Salmon destinations during observed Release flow", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (m.smoke.Unverified, ValueError, OSError):
+        sys.exit("Direct AVD operation unavailable")

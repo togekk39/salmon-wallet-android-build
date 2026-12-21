@@ -221,9 +221,12 @@ def create(password):
         tap(skip)
     tap(done)
     decline = "analytics-consent-decline"
-    if decline in wait(decline, smoke.HOME, timeout=60):
-        tap(decline)
-    wait(smoke.HOME, timeout=60)
+    # The separate Release network run never needs the dApp in the foreground.
+    # Use the test client's ID-only inspector on the animated home in this mode.
+    inspect_home = os.getenv("DIRECT_TRAFFIC") == "true"
+    if decline in wait(decline, smoke.HOME, timeout=60, launcher=inspect_home):
+        tap(decline, launcher=inspect_home)
+    wait(smoke.HOME, timeout=60, launcher=inspect_home)
     print("PASS disposable wallet created, reached Home offline", flush=True)
 
 

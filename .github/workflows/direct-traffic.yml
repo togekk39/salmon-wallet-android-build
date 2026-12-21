@@ -1,0 +1,97 @@
+name: Direct Release network and offline acceptance
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-traffic.yml, 'tests/network/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  VERSION: '1.5.0'
+  CODE: '7'
+  BUILD_ID: '50818370355'
+  BUILD_COMMIT: 1dcfdd91727b2ffcdb1637bd37007bf121281694
+jobs:
+  traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    env:
+      OLD_CODE: '6'
+      OLD_VERSION: '1.5.0'
+      OLD_DIGEST: e997f2ab31f2ab7bc2ca322a977b116401ec27509e4dc524de260cc06a6f5a3f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Build out-of-process UI probe
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: tests/mwa-client/build.sh
+      - name: Bind to one build on this branch
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
+          gh api "$endpoint" | jq -e --arg sha "$BUILD_COMMIT" '
+            .head_sha==$sha and .head_branch=="codex/direct-rpc" and .event=="push" and
+            .path==".github/workflows/direct-build.yml" and .head_repository.full_name==env.GITHUB_REPOSITORY'
+          # The artifact becomes available before the old-to-new AVD job ends.
+          id=$(gh api "$endpoint/artifacts" | jq -er '
+            [.artifacts[]|select(.name=="direct-unsigned-c7-1" and (.expired|not))]|
+            if length==1 then .[0].id else error("expected one release") end')
+          [[ $id =~ ^[1-9][0-9]*$ ]]
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_ID }}
+          artifact-ids: ${{ steps.candidate.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50799928419'
+          artifact-ids: '17439033660'
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - id: pair
+        name: Verify previous and new inputs and sign disposable installation copies
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          file=unsigned.apk
+          if [[ $OLD_CODE == 4 && -n $OLD_DIGEST ]]; then file=upgrade.apk; fi
+          mv "work/previous/$file" work/previous/previous.apk
+          scripts/sign-mwa-test.sh
+          echo "digest=$(sha256sum work/input/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Preserve verified build metadata for offline readback
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-tools
+          path: |
+            work/input/tools.json
+            work/input/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Install direct Release as first version and isolate external traffic
+        env:
+          DIRECT_TRAFFIC: 'true'
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/second.apk

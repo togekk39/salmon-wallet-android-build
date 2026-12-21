@@ -153,12 +153,21 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   device shell am force-stop "$pkg"
   timeout 180 "$adb" -s emulator-5560 install tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk > "$private/client" 2>&1
   grep -q '^Success' "$private/client" || fail 'client installation'
-  python3 -I tests/catalog-tunnel.py "$private/port" &
+  tunnel=tests/catalog-tunnel.py
+  if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
+    [[ $1 == work/mwa-signed/second.apk && ${CODE:-0} -ge 7 ]] || fail 'not the direct build'
+    tunnel=tests/network/rpc-tunnel.py
+  fi
+  python3 -I "$tunnel" "$private/port" &
   catalog_pid=$!
   for _ in {1..30}; do [[ -s $private/port ]] && break; sleep 0.2; done
   port=$(cat "$private/port")
   [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail 'catalog port'
-  CATALOG_PORT="$port" CATALOG_COUNT="$private/relayed" python3 -I tests/mwa-session.py work/mwa-signed/second.apk
+  if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
+    RPC_PORT="$port" RPC_SUMMARY="$private/summary" python3 -I tests/network/android.py
+  else
+    CATALOG_PORT="$port" CATALOG_COUNT="$private/relayed" python3 -I tests/mwa-session.py work/mwa-signed/second.apk
+  fi
 else
   python3 -I scripts/upgrade-smoke.py "$private/upgrade.apk" "$next"
 fi
