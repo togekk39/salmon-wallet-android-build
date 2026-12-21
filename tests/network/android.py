@@ -637,21 +637,38 @@ def audit_log(password):
     m.require_test_avd()
     _, uid = m.smoke.installed()
     check(uid.isdecimal() and int(uid)>=10000, "log audit UID")
+    # Some Android 13 tools send usage to stderr or omit --uid. Keep the
+    # filter entirely on the disposable AVD. On that image scanning all
+    # buffers is stricter than scanning only the wallet's retained records.
     command = r"""read -r fixture || exit 1
-logcat --help | grep -q -- '--uid' || exit 1
 set -o pipefail
-logcat -b main -b system -b crash -d -v brief --uid=APP_UID |
-  grep -Eic "$fixture|abandon abandon abandon|[?&](api[_-]?key|access[_-]?token)=[a-zA-Z0-9_-]{8,}|(private[_-]?key|mnemonic|seed[_-]?phrase|secret[_-]?key)[^[:alnum:]]{1,8}[a-z0-9+/ ]{28,}|https?://([a-z0-9.-]+\.)?salmonwallet\.io/"
-code=$?
-[ "$code" = 0 ] || [ "$code" = 1 ]""".replace("APP_UID", uid)
-    count = adb("shell", "-T", command, data=password+b"\n")
-    check(count == "0", "log marker present or UID inspection unavailable")
-    print("PASS on-device wallet UID log marker scan of retained main, system and crash buffers", flush=True)
+scope=avd
+set --
+if logcat --help 2>&1 | grep -F -e '--uid' >/dev/null; then
+    scope=wallet
+    set -- --uid=APP_UID
+fi
+hits=$(logcat -b main -b system -b crash -d -v brief "$@" 2>/dev/null | {
+  grep -Eic -e "$fixture|abandon abandon abandon|[?&](api[_-]?key|access[_-]?token)=[a-zA-Z0-9_-]{8,}|(private[_-]?key|mnemonic|seed[_-]?phrase|secret[_-]?key)[^[:alnum:]]{1,8}[a-z0-9+/ ]{28,}|https?://([a-z0-9.-]+\.)?salmonwallet\.io/"
+  code=$?
+  [ "$code" = 0 ] || [ "$code" = 1 ]
+}) || { echo "failed-$scope"; exit 0; }
+echo "$scope $hits" """.replace("APP_UID", uid)
+    try:
+        count = adb("shell", "-T", command, data=password+b"\n")
+    except m.smoke.Unverified:
+        raise SystemExit("Log marker command unavailable on disposable device") from None
+    check(count not in ("failed-wallet", "failed-avd"), "logcat or marker filter unavailable")
+    check(count in ("wallet 0", "avd 0"), "log marker present or UID inspection unavailable")
+    scope = "wallet UID" if count == "wallet 0" else "all AVD processes"
+    print("PASS on-device log marker scan of retained main, system and crash buffers for", scope, flush=True)
 
 
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
+    if local:
+        audit_log(password)
     if bitcoin:
         check(local and os.getenv("DIRECT_PAYMENT") == "true", "unexpected BTC flow")
         if migration:
