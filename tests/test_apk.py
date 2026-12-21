@@ -68,10 +68,18 @@ def bundle_fixture(path, apk, cert, *, changes=None, extra=None, symlink=False, 
                 upstream="Salmon-HQ/salmon-wallet-frontend", sha="b" * 40, recipe="c" * 40,
                 packageId=TEST_PACKAGE, certificateSha256=cert, versionName="1.6.0", versionCode=7,
                 previousCode=6, sha256=hashlib.sha256(apk).hexdigest(), runId=106,
-                mwaVerified=True, upgradeVerified=True, signed=False, tools={})
+                mwaVerified=True, upgradeVerified=True, signed=False, tools={}, sourceOfPrevious="archived",
+                abi=["arm64-v8a"], warnings=[], permissions=sorted([
+                    "android.permission.CAMERA", "android.permission.INTERNET", "android.permission.USE_BIOMETRIC",
+                    "com.solanamobile.seedvault.ACCESS_SEED_VAULT"]))
     info.update(changes or {})
     review = {k: info[k] for k in ("repository", "upstream", "sha", "recipe", "runId", "versionName",
                                    "versionCode", "previousCode")}
+    review.update(previousSha="a" * 40, files=[], sensitiveFiles=[], reviewBeforeSigning=True,
+                  sourceOfPrevious="archived", ref="refs/heads/staging",
+                  compareUrl=f"https://github.com/{info['upstream']}/compare/{'a' * 40}...{info['sha']}")
+    if changes and changes.get("unreported"):
+        review["files"] = ["apps/mobile/app.json"]
     if changes and changes.get("wrongReview"):
         review["runId"] = 808
     files = {"build-info.json": json.dumps(info).encode(), "unsigned.apk": apk, "review.json": json.dumps(review).encode(),
@@ -104,6 +112,8 @@ class OfflineBundles(unittest.TestCase):
             ("sha256", "0" * 64), ("versionCode", 6), ("previousCode", 3), ("versionCode", 2_100_000_001),
             ("runId", False), ("mwaVerified", 1), ("upgradeVerified", False),
             ("signed", True), ("tools", {"sdk": 36}), ("wrongReview", True),
+            ("warnings", None), ("abi", {}), ("permissions", "none"), ("previousCode", 5),
+            ("sourceOfPrevious", "unverified"), ("unreported", True),
         ]]
         cases += [{"extra": {"../escape": b"x"}}, {"symlink": True}, {"tamper": "review.json"},
                   {"extra": {"SHA256SUMS.txt": b"bad data"}}]
@@ -114,14 +124,17 @@ class OfflineBundles(unittest.TestCase):
                 with self.subTest(fields=fields):
                     bundle_fixture(bundle, raw, cert, **fields)
                     with self.assertRaises(SystemExit):
-                        mod["read_bundle"](bundle, apk, digest)
+                        mod["read_bundle"](bundle, apk, digest, hashlib.sha256(bundle.read_bytes()).hexdigest())
                     self.assertFalse(apk.exists())
             bundle_fixture(bundle, raw, cert)
+            checksum = hashlib.sha256(bundle.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(SystemExit, "Bundle SHA-256"):
+                mod["read_bundle"](bundle, apk, digest, None)
             with self.assertRaisesRegex(SystemExit, "Bundle SHA-256"):
                 mod["read_bundle"](bundle, apk, digest, "5" * 64)
             with self.assertRaisesRegex(SystemExit, "APK digest differs"):
-                mod["read_bundle"](bundle, apk, "0" * 64)
-            mod["read_bundle"](bundle, apk, digest)
+                mod["read_bundle"](bundle, apk, "0" * 64, checksum)
+            mod["read_bundle"](bundle, apk, digest, checksum)
             self.assertEqual(apk.read_bytes(), raw)
 
 
@@ -290,7 +303,7 @@ class AndroidTools(unittest.TestCase):
         history = self.work / "signed-versions.json"
         output = self.work / "update.apk"
 
-        def sign(code, digest, minimum, error=None, cert=pin, bundle=None):
+        def sign(code, digest, minimum, error=None, cert=pin, bundle=None, approve=True):
             policy = dict(applicationId=TEST_PACKAGE, certificateSha256=cert, lastSignedCode=minimum)
             (recipe / "config/mwa-signer.json").write_text(json.dumps(policy))
             previous = history.read_bytes() if history.exists() else None
@@ -299,7 +312,8 @@ class AndroidTools(unittest.TestCase):
             proc = subprocess.run([sys.executable, "-I", recipe / "scripts/sign-mwa-update.py",
                                    "--keystore", key, "--password-file", password, *source,
                                    "--sha256", digest, "--output", output],
-                                  cwd=recipe, env=env, capture_output=True, text=True)
+                                  cwd=recipe, env=env, capture_output=True, text=True,
+                                  input=f"SIGN {code}\n" if approve else "")
             if password.read_text().strip() in proc.stdout + proc.stderr:
                 self.fail("offline signing command leaked a test secret")
             self.assertFalse((self.work / ".signing-lock").exists())
@@ -346,11 +360,14 @@ class AndroidTools(unittest.TestCase):
         ledger = json.loads(history.read_text())
         ledger["versions"].extend([dict(second, versionCode=code) for code in (3, 4)])
         history.write_text(json.dumps(ledger))
-        bundle_fixture(bundle, apk.read_bytes(), pin, changes={"versionCode": 8})
+        bundle_fixture(bundle, apk.read_bytes(), pin, changes={"versionCode": 8, "previousCode": 7})
         sign(8, info["sha256"], 4, "Failed", bundle=bundle)  # Actual Android manifest must agree.
         bundle_fixture(bundle, apk.read_bytes(), pin, tamper="unsigned.apk")
         sign(7, info["sha256"], 4, "APK digest differs", bundle=bundle)
+        bundle_fixture(bundle, apk.read_bytes(), pin, changes={"warnings": ["changed"]})
+        sign(7, info["sha256"], 4, "Bundled report does not match", bundle=bundle)
         bundle_fixture(bundle, apk.read_bytes(), pin)
+        sign(7, info["sha256"], 4, "Signing cancelled", bundle=bundle, approve=False)
         row = sign(7, info["sha256"], 4, bundle=bundle)
         self.assertEqual((row["versionName"], row["run_id"], row["recipe_sha"], row["tested_from"]),
                          ("1.6.0", 106, info["recipe"], 6))

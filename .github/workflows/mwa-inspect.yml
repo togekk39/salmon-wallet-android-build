@@ -1,0 +1,109 @@
+name: Recheck verified MWA download
+on:
+  workflow_dispatch:
+    inputs:
+      offline_parts:
+        type: boolean
+        description: Also prepare five short-lived parts for size-limited offline verification
+        default: false
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+      zip:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      code:
+        type: string
+        required: true
+      digest:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Get verified artifact by immutable ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_ID: ${{ inputs.artifact }}
+          ZIP_DIGEST: ${{ inputs.zip }}
+          PIN: ${{ inputs.sha }}
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+        run: python3 -I scripts/recheck-mwa-bundle.py download
+      - name: Recheck raw ZIP and unsigned APK without signing credentials
+        run: python3 -I scripts/recheck-mwa-bundle.py verify
+      - name: Prepare verified readback for size-limited offline workstations
+        if: inputs.offline_parts == true && !inputs.artifact
+        run: |
+          set -euo pipefail
+          test -f work/readback.zip && test ! -L work/readback.zip
+          test "$(stat --format=%s work/readback.zip)" -lt 162529280
+          split --numeric-suffixes --suffix-length=1 --number=5 work/readback.zip section-
+          cat section-{0..4} | cmp - work/readback.zip
+          sha256sum work/readback.zip section-{0..4}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.offline_parts == true && !inputs.artifact
+        with:
+          name: offline-readback-${{ github.run_attempt }}-0
+          path: section-0
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.offline_parts == true && !inputs.artifact
+        with:
+          name: offline-readback-${{ github.run_attempt }}-1
+          path: section-1
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.offline_parts == true && !inputs.artifact
+        with:
+          name: offline-readback-${{ github.run_attempt }}-2
+          path: section-2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.offline_parts == true && !inputs.artifact
+        with:
+          name: offline-readback-${{ github.run_attempt }}-3
+          path: section-3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.offline_parts == true && !inputs.artifact
+        with:
+          name: offline-readback-${{ github.run_attempt }}-4
+          path: section-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

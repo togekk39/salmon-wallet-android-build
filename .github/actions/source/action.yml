@@ -11,9 +11,17 @@ runs:
       env:
         PIN: ${{ inputs.sha }}
       run: scripts/bootstrap.sh "$PIN"
+    - name: Review source types and install policy
+      if: env.CHANNEL == 'mwa-test' || env.CHANNEL == 'pr'
+      shell: bash
+      run: python3 -I scripts/check-mwa-source.py
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: work/upstream/.nvmrc
         package-manager-cache: false
+    - name: Audit the lockfile outside the upstream checkout
+      if: env.CHANNEL == 'mwa-test' || env.CHANNEL == 'pr'
+      shell: bash
+      run: python3 -I scripts/audit-mwa-lock.py
     - shell: bash
       run: scripts/install.sh

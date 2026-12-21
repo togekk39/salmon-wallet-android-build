@@ -223,11 +223,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
-  record:
+  readback:
     needs: [plan, verify, bundle]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' &&
       needs.bundle.result == 'success'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/mwa-inspect.yml
+    with:
+      artifact: ${{ needs.bundle.outputs.id }}
+      zip: ${{ needs.bundle.outputs.archive }}
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      code: ${{ needs.plan.outputs.code }}
+      digest: ${{ needs.verify.outputs.digest }}
+  record:
+    needs: [plan, verify, bundle, readback]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' &&
+      needs.bundle.result == 'success' && needs.readback.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
