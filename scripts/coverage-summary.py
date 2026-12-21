@@ -56,3 +56,42 @@ for marker in ("SyntaxError","ReferenceError","TypeError","RangeError","URIError
     count=clean.lower().count(marker.lower())
     if count:
         print("Jest diagnostic",marker,count)
+
+# A suite may terminate without a V8 stack, before Jest invokes any test.
+# Only report fixed terms and filename matches in the public source and lock.
+packages = set(re.findall(r"^  '?(?:/)?([@a-z0-9._/-]+)@[0-9]", (root/"pnpm-lock.yaml").read_text(), re.M))
+for i,section in enumerate(clean.split("Test suite failed to run")[1:5]):
+    detail = section.split("\nFAIL ")[0].split("\nPASS ")[0].split("\n "+chr(0x25cf))[0][:3000]
+    prefix = "\n".join(detail.strip().splitlines()[:3])
+    print("Jest error number", i+1, "characters",len(prefix), "lines",len(detail.splitlines()))
+    for file in sorted(set(re.findall(r"[\w@./()-]+\.[mc]?[jt]sx?",detail)))[:24]:
+        if any(folder in file for folder in ("node_modules","/dist/")):
+            continue
+        rel = file.lstrip("./")
+        for candidate in (rel, "apps/mobile/"+rel):
+            if candidate in tracked:
+                print("Jest module path",candidate)
+    modules=[name for name in sorted(packages) if len(name)>=4 and
+             ("node_modules/"+name+"/" in detail or "'"+name+"'" in prefix)]
+    print("Jest imported modules", *modules[:12])
+    labels = ("not","failed","broken","stopped","required","error","invalid","network","module",
+              "must","missing","no","node","process","worker","threshold","found","exception",
+              "type","line","abort","crypto","secure","url","key","api","backend","production",
+              "config","could","undefined","unavailable","memory","unknown","import","jest","is",
+              "cache","file","worker","directory","permission","native","storage","web","text",
+              "time","null","use","cannot","did","promise","only","test","environment","limit",
+              "load","parse","expo","react","TypeScript","javascript","object","require","using",
+              "invariant","unsupported","resolve","exceeded","directory","unexpected","entropy",
+              "development","init","install","internal","allowed","function","stack","message",
+              "runtime","found","global","access","default","maximum","aborted","terminated",
+              "lib","mock","exports","address","program","name","value","failed","connect",
+              "fetch","custom","range","method","transform","code","please","available",
+              "detected","start","loaded","public","supported","generated","used","open",
+              "platform","file","timeout","version","enabled","property","implementation",
+              "length","integration","dependency","dependencies","initialized","staging",
+              "path","expected","packages","installed","library","validation","test","valid",
+              "bundle","build","server","mode","app","setting","define","backend","exposed",
+              "possible","mismatch","timeout","security","providers","hash","decode","attempt",
+              "limit","getRandomValues","unknown","violation","rejected","ENOSPC","ENOENT")
+    print("Jest header labels", *(term for term in dict.fromkeys(labels) if re.search(
+          r"(?<![a-zA-Z])"+term+r"(?![a-zA-Z])",prefix,re.I)))
