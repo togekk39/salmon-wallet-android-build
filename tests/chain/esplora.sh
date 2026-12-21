@@ -4,7 +4,11 @@
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
-cd "$root/work/upstream"
+if [[ ${DIRECT_BTC:-} == true ]]; then
+  cd "$root"
+else
+  cd "$root/work/upstream"
+fi
 tmp=$(mktemp -d "$PWD/.esplora.XXXXXXXX")
 core=bitcoin/bitcoin@sha256:f91619a454c94e94b6a2ccfe9d0e1895ea790e71a97a8e0de879421164adc10a
 esplora=mempool/electrs@sha256:678b3ac97540466a0486ae434a4198ea06f2d1d92527afaf54a38b0839195849
@@ -36,6 +40,11 @@ for n in {1..40}; do
   fi
   sleep 1
 done
+if [[ ${DIRECT_BTC:-} == true ]]; then
+  BTC_TEST_CORE="$daemon" bash tests/ledger/run.sh
+  [[ $("${cli[@]}" getconnectioncount) == 0 ]]
+  exit 0
+fi
 node_modules/.bin/esbuild "$root/tests/chain/esplora.ts" --bundle --platform=node --format=esm --packages=external --outfile="$tmp/run.mjs" --log-level=error
 openssl req -nodes -x509 -newkey rsa:2048 -keyout "$tmp/server.key" -out "$tmp/server.crt" -days 1 -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1' >/dev/null 2>&1
 NODE_EXTRA_CA_CERTS="$tmp/server.crt" timeout 200 node "$tmp/run.mjs" "$tmp" "$daemon"

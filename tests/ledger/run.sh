@@ -18,6 +18,15 @@ trap cleanup EXIT
 bash tests/ledger/prepare.sh tls
 python3 -I tests/ledger/serve.py "$LEDGER_DIR" &
 server=$!
+if [[ ${DIRECT_BTC:-} == true ]]; then
+  for _ in {1..30}; do [[ -s "$LEDGER_DIR/local-counts" ]] && break; sleep 0.2; done
+  sleep 1
+  python3 -I tests/ledger/bitcoin.py prepare
+  if [[ ${CHECK_FIXTURE:-} != true ]]; then
+    scripts/emulator-smoke.sh work/mwa-signed/second.apk
+  fi
+  exit 0
+fi
 genesis() {
   curl --noproxy 127.0.0.1 --max-time 5 --retry 3 --retry-connrefused --cacert "$LEDGER_DIR/ca.pem" -fsS \
     -H 'Content-Type: application/json' -d '{"id":1,"method":"getGenesisHash","jsonrpc":"2.0","params":[]}' "$1" |
