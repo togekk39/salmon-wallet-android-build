@@ -25,23 +25,26 @@ public final class LockProbe extends Instrumentation {
             "select-create-button", "wallet-init-error", "update-required", "home-screen",
             "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
             "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
-            "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on", "failover-off", "no-nodes",
+            "rpc-http", "rpc-ws", "rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-done",
+            "rpc-genesis", "settings-developer-networks-toggle", "settings-unverified-tokens-toggle",
+            "developer-on", "unverified-on", "balance-chain-selector-option-solana-localnet",
+            "balance-chain-selector-option-bitcoin-regtest", "only-on", "only-off", "failover-on", "failover-off", "no-nodes",
             "node-healthy", "node-failed", "node-invalid", "node-saved", "node-edit", "node-delete", "node-promote", "rpc-test-1",
             "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
             "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
             "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
             "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
-            "onboarding-networks-option-solana-only", "password-input", "password-confirm-input",
+            "onboarding-networks-option-solana-only", "onboarding-networks-option-solana-bitcoin", "password-input", "password-confirm-input",
             "password-submit-button", "success-go-to-wallet-button", "biometric-skip-button",
             "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
     private String paymentMint;
     private String destination;
-    private boolean hasAmount, hasDestination, hasDevnet;
+    private boolean hasAmount, hasDestination, hasNetwork;
     private static final Set<String> PAYMENT = Set.of("home-send-button","balance-chain-selector-option-solana-devnet",
         "send-recipient-input","send-continue-button","send-selected-token","send-amount-input","send-review-button",
         "send-confirm-address","send-confirm-amount","send-review-network","send-confirm-button","send-review-fee",
         "send-review-insufficient","send-failure","tx-success-continue-button","send-recipient-screen","send-review-screen",
-        "send-amount-screen","token-row-SOL","test-spl","settings-developer-networks-toggle");
+        "send-amount-screen","token-row-SOL","token-row-BTC","test-spl","settings-developer-networks-toggle");
     private final Bundle result = new Bundle();
     private int visited;
     private boolean accountTest;
@@ -52,6 +55,8 @@ public final class LockProbe extends Instrumentation {
     private boolean settings;
     private String rpcAction;
     private boolean testWrongNetwork;
+    private boolean localLedger, bitcoin;
+    private String genesis;
 
     // Match only known English controls in the RPC modal. Never read an input.
     private String rpcControl(AccessibilityNodeInfo node) {
@@ -77,6 +82,10 @@ public final class LockProbe extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        localLedger = arguments != null && "local".equals(arguments.getString("endpoint"));
+        bitcoin = arguments != null && "regtest".equals(arguments.getString("endpoint"));
+        if (bitcoin) localLedger = true;
+        if (localLedger) genesis = arguments.getString("genesis");
         accountTest = arguments != null && "accounts".equals(arguments.getString("screen"));
         settings = arguments != null && "rpc".equals(arguments.getString("screen"));
         rpcAction = settings || accountTest ? arguments.getString("rpcAction") : null;
@@ -130,8 +139,9 @@ public final class LockProbe extends Instrumentation {
                 } else id = "test-other-card";
             }
         }
-        boolean payment=paymentMint!=null && paymentMint.matches("[1-9A-HJ-NP-Za-km-z]{32,44}");
-        if(payment && id!=null && id.equals("token-row-"+paymentMint.substring(0,4)+"…"+paymentMint.substring(paymentMint.length()-4)))id="test-spl";
+        boolean solana = paymentMint!=null && paymentMint.matches("[1-9A-HJ-NP-Za-km-z]{32,44}");
+        boolean payment = solana || bitcoin;
+        if(solana && id!=null && id.equals("token-row-"+paymentMint.substring(0,4)+"…"+paymentMint.substring(paymentMint.length()-4)))id="test-spl";
         boolean testField=payment && id!=null && PAYMENT.contains(id);
         if (!testField && (id == null || !KNOWN.contains(id))) id = rpcControl(node);
         if (id != null && (testField || KNOWN.contains(id)) && node.isVisibleToUser() && node.isEnabled()) {
@@ -156,27 +166,36 @@ public final class LockProbe extends Instrumentation {
                     id.equals("test-other-card") || id.equals("test-watch-card") ||
                     id.equals("account-name-save-button") || id.equals("account-add-watch-only-continue-button"))) {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if (settings && localLedger && id.equals("rpc-genesis") && node.isEditable() &&
+                        genesis != null && genesis.matches("[1-9A-HJ-NP-Za-km-z]{32,44}")) {
+                    Bundle value = new Bundle();
+                    value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, genesis);
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
                 } else if (settings && id.equals("rpc-save")) {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 } else if ((id.equals("rpc-http") || id.equals("rpc-ws")) && node.isEditable() && node.isPassword()) {
                     Bundle value = new Bundle();
                     value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                             (id.equals("rpc-http") ? "https://" : "wss://") +
-                            (testWrongNetwork ? "api.devnet.solana.com" : "api.mainnet-beta.solana.com"));
+                            (localLedger ? "127.0.0.1:18898" : testWrongNetwork ? "api.devnet.solana.com" : "api.mainnet-beta.solana.com"));
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
                 }
                 result.putString("performed", ok ? "yes" : "no");
             }
             if(testField && destination!=null){
-                if(id.equals("send-confirm-amount"))hasAmount=containsExact(node,"0.001 SOL",0);
+                if(id.equals("send-confirm-amount"))hasAmount=containsExact(node,bitcoin ? "0.001 BTC" : "0.001 SOL",0);
                 if(id.equals("send-confirm-address"))hasDestination=containsExact(node,destination,0);
-                if(id.equals("send-review-network"))hasDevnet=containsExact(node,"solana-devnet",0);
+                if(id.equals("send-review-network"))hasNetwork=containsExact(node,bitcoin ? "bitcoin-regtest" : localLedger ? "solana-localnet" : "solana-devnet",0);
             }
             Rect r = new Rect();
             node.getBoundsInScreen(r);
             if (!r.isEmpty()) {
                 result.putString(id, node.isFocused() + " " + node.isPassword() + " "
                         + r.left + " " + r.top + " " + r.right + " " + r.bottom);
+                if (node.isChecked() && id.equals("settings-developer-networks-toggle"))
+                    result.putString("developer-on", result.getString(id));
+                if (node.isChecked() && id.equals("settings-unverified-tokens-toggle"))
+                    result.putString("unverified-on", result.getString(id));
                 if ("test-watch-card".equals(id)) {
                     if (accountActive) result.putString("test-watch-active", result.getString(id));
                     if (renamed) result.putString("test-watch-renamed", result.getString(id));
@@ -202,10 +221,10 @@ public final class LockProbe extends Instrumentation {
                 }
                 inspect(root, 0);
                 if (!watchBadge) result.remove("test-watch-remove");
-                if(destination!=null && paymentMint!=null) {
+                if(destination!=null && (paymentMint!=null || bitcoin)) {
                     result.putString("amount",hasAmount?"yes":"no");
                     result.putString("recipient",hasDestination?"yes":"no");
-                    result.putString("devnet",hasDevnet?"yes":"no");
+                    result.putString("network",hasNetwork?"yes":"no");
                 }
                 break;
             }

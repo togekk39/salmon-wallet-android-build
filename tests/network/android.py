@@ -33,6 +33,12 @@ m.IDS+=("home-send-button","balance-chain-selector-option-solana-devnet","send-r
         "send-review-network","send-confirm-button","send-review-fee","send-review-insufficient","send-failure",
         "tx-success-continue-button","send-recipient-screen","send-review-screen","send-amount-screen",
         "token-row-SOL","test-spl","settings-developer-networks-toggle")
+m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis", "rpc-done",
+          "settings-unverified-tokens-toggle", "developer-on", "unverified-on",
+          "balance-chain-selector-option-solana-localnet", "balance-chain-selector-option-bitcoin-regtest")
+m.IDS += ("onboarding-networks-option-solana-bitcoin", "token-row-BTC")
+local = os.getenv("DIRECT_LOCAL") == "true"
+bitcoin = os.getenv("DIRECT_BTC") == "true"
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
 
@@ -56,10 +62,16 @@ def configure():
     check(adb("shell", "id -u") == "0", "need test AVD owner filtering")
     # Leave both fields and Save visible even with the software keyboard.
     height = 3040 if "true" in (os.getenv("DIRECT_POLICY"), os.getenv("DIRECT_ACCOUNTS"), os.getenv("DIRECT_PAYMENT")) else 2400
+    if local:
+        height = 3650
     adb("shell", f"wm size 1080x{height}")
     adb("shell", "wm density 320")
     adb("shell", "settings put system accelerometer_rotation 0")
-    adb("shell", f"settings put global http_proxy 10.0.2.2:{port}")
+    if local:
+        check(adb("shell", "settings get global http_proxy") in ("null", ":0", ""), "unexpected proxy")
+        adb("reverse", "tcp:18898", "tcp:18898")
+    else:
+        adb("shell", f"settings put global http_proxy 10.0.2.2:{port}")
     # Other UIDs cannot use the tunnel. The subject cannot contact anything else
     # off-device, even via IPv6, UDP or a native socket ignoring the proxy.
     for tool in ("iptables", "ip6tables"):
@@ -68,14 +80,15 @@ def configure():
             adb("shell", tool + " -w 5 " + args)
         rule("-N DIRECT_TEST")
         rule("-A DIRECT_TEST -o lo -j RETURN")
-        if tool == "iptables":
+        if tool == "iptables" and not local:
             endpoint = f"-p tcp -d 10.0.2.2 --dport {port}"
             rule(f"-A DIRECT_TEST {endpoint} -j RETURN")
             rule(f"-I OUTPUT 1 {endpoint} -m owner ! --uid-owner {uid} -j REJECT")
         rule("-A DIRECT_TEST -j REJECT")
         rule(f"-I OUTPUT 1 -m owner --uid-owner {uid} -j DIRECT_TEST")
     m.offline()
-    print("PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed", flush=True)
+    print("PASS API 33 Release isolated by UID to loopback" if local else
+          "PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed", flush=True)
 
 
 def cold_unlock(password):
@@ -103,7 +116,8 @@ def connect():
     adb("shell", "svc data enable")
     for _ in range(55):
         if m.network_connected():
-            check(adb("shell", "settings get global http_proxy") == f"10.0.2.2:{port}", "RPC proxy")
+            if not local:
+                check(adb("shell", "settings get global http_proxy") == f"10.0.2.2:{port}", "RPC proxy")
             return
         time.sleep(1)
     raise SystemExit("Test AVD did not connect")
@@ -144,7 +158,7 @@ def import_public_vector(password):
     time.sleep(2)
     tap("recover-paste-button")
     tap("recover-next-button")
-    tap("onboarding-networks-option-solana-only")
+    tap("onboarding-networks-option-solana-bitcoin" if bitcoin else "onboarding-networks-option-solana-only")
     m.enter("password-input", password, launcher=True)
     m.enter("password-confirm-input", password, launcher=True)
     tap("password-submit-button")
@@ -186,11 +200,17 @@ def enter_public_endpoint(field, value):
 
 
 def rpc_action(name, *, wrong=False):
-    check(name in ("rpc-http", "rpc-ws", "rpc-save"), "test control")
+    check(name in ("rpc-http", "rpc-ws", "rpc-save", "rpc-genesis"), "test control")
     check(os.getenv("TEST_RPC_SCREEN") == "1", "outside test settings")
     wait(name)
     m.foreground("MainActivity")
     target = "-e endpoint devnet " if wrong else ""
+    if bitcoin:
+        target = "-e endpoint regtest "
+    elif local:
+        pin = os.environ["LEDGER_GENESIS"]
+        check(re.fullmatch("[1-9A-HJ-NP-Za-km-z]{32,44}", pin), "genesis pin")
+        target = "-e endpoint local -e genesis " + pin + " "
     reply = adb("shell", "am instrument -w -r -e screen rpc " + target + "-e rpcAction " + name + " " + m.CLIENT + "/.LockProbe")
     check("INSTRUMENTATION_CODE: -1" in reply.splitlines(), "test inspector unavailable")
     time.sleep(1)
@@ -382,27 +402,92 @@ def account_flow(password):
     check(sum(tally.values()) == 0 and denied == 0, "offline account traffic")
 
 
+def local_network(password):
+    cold_unlock(password)
+    rpc_modal()
+    tap("only-off")
+    wait("only-on")
+    wait("no-nodes")
+    chain = "bitcoin-regtest" if bitcoin else "solana-localnet"
+    tap("rpc-chain-" + chain)
+    if not bitcoin:
+        wait("rpc-genesis")
+    fields = ("rpc-http", "rpc-save") if bitcoin else ("rpc-genesis", "rpc-http", "rpc-ws", "rpc-save")
+    for field in fields:
+        check(rpc_action(field), "pinned local RPC " + field)
+    controls = wait("rpc-test-0", "node-invalid")
+    check("rpc-test-0" in controls, "no stored local node")
+    tap("rpc-test-0")
+    response = wait("node-healthy", "node-failed")
+    check("node-healthy" in response, "local RPC TLS or network identity verification failed")
+    print("PASS Android pinned genesis verified on 127.0.0.1 with custom-only enabled", flush=True)
+    tap("rpc-done")
+    os.environ.pop("TEST_RPC_SCREEN")
+    wait("settings-screen")
+    for toggle, enabled in (("settings-unverified-tokens-toggle", "unverified-on"),
+                            ("settings-developer-networks-toggle", "developer-on")):
+        if bitcoin and enabled == "unverified-on":
+            continue
+        for attempt in range(4):
+            if toggle in m.screen(launcher=True):
+                break
+            adb("shell", "input swipe 500 2780 500 1680 400")
+            time.sleep(1)
+        if enabled not in wait(toggle):
+            tap(toggle)
+            wait(enabled)
+    adb("shell", "input keyevent BACK")
+    wait("wallet-header-copy-address")
+    # The selector scrolls horizontally on narrow AVD displays. A wider portrait
+    # layout keeps all four developer tabs and the same mobile breakpoints.
+    adb("shell", "wm size 1500x3600")
+    time.sleep(3)
+    tab = "balance-chain-selector-option-" + chain
+    for _ in range(3):
+        controls = m.screen(launcher=True)
+        if tab in controls:
+            break
+        if not bitcoin:
+            time.sleep(2)
+            continue
+        # Scroll the actual chain selector into view when it exceeds the width.
+        devnet = controls.get("balance-chain-selector-option-solana-devnet")
+        if devnet:
+            y = devnet[1]
+            adb("shell", f"input swipe 1350 {y} 120 {y} 600")
+        time.sleep(2)
+    tap(tab)
+    print("Selected developer account", chain, flush=True)
+
+
 def payment_flow(password):
     m.require_test_avd()
     check(os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc", "acceptance branch")
     check(adb("shell", "am get-current-user") == "0", "fresh AVD user")
-    # The fresh wallet just created by this process grants public-key access.
-    m.session(password)
-    public = adb("shell", "base64 /data/user/0/" + m.CLIENT + "/files/devnet-public")
-    check(re.fullmatch(r"[a-zA-Z0-9+/]{43}=", public), "public account encoding")
+    if not bitcoin:
+        # MWA authorizes public-key access to the new disposable account only.
+        m.session(password)
+        public = adb("shell", "base64 /data/user/0/" + m.CLIENT + "/files/devnet-public")
+        check(re.fullmatch(r"[a-zA-Z0-9+/]{43}=", public), "public account encoding")
+    network = "bitcoin-regtest" if bitcoin else "solana-localnet" if local else "solana-devnet"
     def fixture(action, *args):
         result = subprocess.run(["node", "tests/devnet/fund.mjs", action, *args],
                                 input=public, text=True, stdout=subprocess.PIPE, timeout=135)
-        check(result.returncode == 0, "Devnet " + action + " unavailable. No automatic resubmission")
+        check(result.returncode == 0, network + " " + action + " unavailable. No automatic resubmission")
         return result.stdout.strip()
-    funds = json.loads(fixture("prepare"))
-    destination, mint = funds["returnAddress"], funds["mint"]
-    check(all(re.fullmatch("[1-9A-HJ-NP-Za-km-z]{32,44}", x) for x in (destination, mint)), "Devnet fixture addresses")
-    print("PASS zero prior history, Devnet 0.01 SOL and 1.234567 SPL confirmed before Android review", flush=True)
-    os.environ["TEST_SOLANA_MINT"] = mint
+    if bitcoin:
+        check(local, "isolated BTC required")
+        destination = "mkMruXbJUAWWaBbsLmA5JNeVksMiwruoY9"
+        extra = "-e endpoint regtest "
+    else:
+        funds = json.loads(fixture("prepare"))
+        destination, mint = funds["returnAddress"], funds["mint"]
+        check(all(re.fullmatch("[1-9A-HJ-NP-Za-km-z]{32,44}", x) for x in (destination, mint)), "test fixture addresses")
+        print("PASS zero prior history,", network, "0.01 SOL and 1.234567 SPL confirmed before Android review", flush=True)
+        extra = ("-e endpoint local " if local else "") + "-e mint " + mint
 
     def inspect(action):
-        return adb("shell", "am instrument -w -r -e screen settlement -e mint " + mint +
+        return adb("shell", "am instrument -w -r -e screen settlement " + extra +
                    " -e destination " + destination + " -e rpcAction " + action + " " + m.CLIENT + "/.LockProbe").splitlines()
 
     def enter(name):
@@ -410,12 +495,24 @@ def payment_flow(password):
         check("INSTRUMENTATION_RESULT: performed=yes" in inspect(name), "test field " + name)
         time.sleep(1.5)
     try:
-        connect()
-        cold_unlock(password)
+        if local:
+            local_network(password)
+            connect()
+        else:
+            connect()
+            cold_unlock(password)
+        if bitcoin:
+            os.environ["TEST_BTC_REVIEW"] = "1"
+        else:
+            os.environ["TEST_SOLANA_MINT"] = mint
         wait("balance-as-of", timeout=110)
-        wait("token-row-SOL")
-        wait("test-spl")
-        print("PASS Release shows nonzero SPL fixture and SOL with Devnet as the only allowed host", flush=True)
+        if bitcoin:
+            wait("token-row-BTC")
+            print("PASS Android shows imported regtest BTC account via local Esplora", flush=True)
+        else:
+            wait("token-row-SOL")
+            wait("test-spl")
+            print("PASS Release shows the test mint and SOL with only the selected ledger allowed", flush=True)
         tap("home-send-button")
         enter("send-recipient-input")
         tap("send-continue-button")
@@ -425,18 +522,27 @@ def payment_flow(password):
         controls=wait("send-confirm-button","send-review-insufficient","send-failure",timeout=60)
         check("send-confirm-button" in controls, "no approved fee preview")
         evidence=inspect("review")
-        for field in ("amount","recipient","devnet"):
+        for field in ("amount","recipient","network"):
             check("INSTRUMENTATION_RESULT: "+field+"=yes" in evidence, "review mismatch "+field)
         tally,blocked=report()
-        check(tally["api.devnet.solana.com"]>0 and not tally["blocked"] and not tally["salmon"] and not blocked,"Devnet isolation")
+        check(not tally["blocked"] and not tally["salmon"] and not blocked, "test network isolation")
+        if local:
+            stats = json.loads((Path(os.environ["LEDGER_DIR"]) / "local-counts").read_text())
+            check(stats["rpc"] > 1 and not any(tally.values()), "only the local tunnel allowed")
+            print("Local RPC and subscription connections", stats, flush=True)
+        else:
+            check(tally["api.devnet.solana.com"] > 0, "Devnet isolation")
         # Exactly one click. On any ambiguity verify the original account; do
         # not create another transaction or tap a retry control.
-        print("PASS android review explicitly matched solana-devnet, 0.001 SOL, and original ephemeral funder",flush=True)
+        print("PASS Android review matched", network, "0.001 units and test recipient", flush=True)
         x,y,*_=controls["send-confirm-button"]
         adb("shell",f"input tap {x} {y}")
         finished=wait("tx-success-continue-button","send-failure",timeout=105)
         check("tx-success-continue-button" in finished,"Android reported transfer failure")
-        check(fixture("verify", destination).startswith("PASS Devnet payer"),"chain settlement")
+        if bitcoin:
+            subprocess.run([sys.executable, "-I", "tests/ledger/bitcoin.py", "verify"], check=True, timeout=100)
+        else:
+            check(fixture("verify", destination).startswith("PASS checked test payer"),"chain settlement")
         print("PASS Release transfer confirmed once, exact recipient, amount and network fee", flush=True)
     finally:
         disconnect()
@@ -447,9 +553,18 @@ def payment_flow(password):
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
-    m.create(password)
+    if bitcoin:
+        check(local and os.getenv("DIRECT_PAYMENT") == "true", "unexpected BTC flow")
+        import_public_vector(password)
+    else:
+        m.create(password)
     m.offline()
     wait("wallet-header-copy-address")
+    if os.getenv("DIRECT_BIOMETRIC") == "true":
+        qr()
+        tally, denied = report()
+        check(not any(tally.values()) and not denied, "biometric offline traffic")
+        return
     if os.getenv("DIRECT_PAYMENT") == "true":
         payment_flow(password)
         return

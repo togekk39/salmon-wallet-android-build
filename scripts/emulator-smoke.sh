@@ -32,6 +32,13 @@ export PATH="$sdk/platform-tools:$PATH"
 adb="$sdk/platform-tools/adb"
 tools="$sdk/build-tools/37.0.0"
 image='system-images;android-36;default;x86_64'
+options=()
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  [[ ${DIRECT_PAYMENT:-} == true && ${DIRECT_TRAFFIC:-} == true &&
+     ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'local AVD settings'
+  image='system-images;android-33;default;x86_64'
+  options=(-writable-system)
+fi
 device() { timeout 45 "$adb" -s emulator-5560 "$@"; }
 cleanup() {
   # The emulator writes AVD state during shutdown. Reap the child before
@@ -58,9 +65,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-echo 'Preparing isolated Android 36 emulator'
+echo "Preparing isolated emulator $image"
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' emulator "$image"
 "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "$image" <<<no
+if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
+  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'biometric test image'
+  sed -i '/^hw.fingerprint/d' "$ANDROID_AVD_HOME/smoke.avd/config.ini"
+  echo 'hw.fingerprint=yes' >> "$ANDROID_AVD_HOME/smoke.avd/config.ini"
+fi
 if [[ ${CHANNEL:-} == mwa-test ]]; then
   # Install only the pair whose hashes and signatures this job has verified.
   (cd work/mwa-signed && sha256sum --check --strict SHA256SUMS.txt)
@@ -95,7 +107,7 @@ fi
 
 "$adb" start-server
 "$sdk/emulator/emulator" -avd smoke -port 5560 -accel on -no-window -no-snapshot \
-  -no-boot-anim -noaudio -no-metrics -gpu swiftshader -wipe-data > "$private/emulator.log" 2>&1 &
+  "${options[@]}" -no-boot-anim -noaudio -no-metrics -gpu swiftshader -wipe-data > "$private/emulator.log" 2>&1 &
 emulator_pid=$!
 deadline=$((SECONDS + 360))
 until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
@@ -103,6 +115,7 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
   (( SECONDS < deadline )) || fail 'emulator boot timeout'
   sleep 3
 done
+if [[ ${DIRECT_LOCAL:-} == true ]]; then bash tests/ledger/prepare.sh avd; fi
 device shell settings put system screen_off_timeout 1800000
 device shell wm dismiss-keyguard
 device shell cmd connectivity airplane-mode enable
@@ -135,6 +148,10 @@ offline() {
 }
 
 offline
+if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
+  python3 -I tests/biometric/enroll.py
+  offline
+fi
 timeout 180 "$adb" -s emulator-5560 install "$private/test.apk" > "$private/install" 2>&1 || fail 'install'
 grep -q '^Success' "$private/install" || fail 'installation not confirmed'
 rm -f -- "$private/test.apk"
@@ -180,7 +197,7 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   tests/mwa/probe.sh
   device shell am force-stop "$pkg"
   client=tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk
-  if [[ ${DIRECT_TRAFFIC:-} == true && ${DIRECT_PAYMENT:-} != true ]]; then client=work/rpc-client.apk; fi
+  if [[ ${DIRECT_TRAFFIC:-} == true && ( ${DIRECT_PAYMENT:-} != true || ${DIRECT_BTC:-} == true ) ]]; then client=work/rpc-client.apk; fi
   timeout 180 "$adb" -s emulator-5560 install "$client" > "$private/client" 2>&1
   grep -q '^Success' "$private/client" || fail 'client installation'
   tunnel=tests/catalog-tunnel.py

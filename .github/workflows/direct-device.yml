@@ -1,0 +1,15 @@
+name: Direct Android device cases
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-device.yml, .github/workflows/direct-traffic.yml, scripts/emulator-smoke.sh, 'tests/network/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    uses: ./.github/workflows/direct-traffic.yml
+    with:
+      build: '50822015223'
+      commit: 7142825fa4454932172fbe18f8dec27052b0037f
+      cases: '["biometric"]'

@@ -20,7 +20,7 @@ HOLD = "confirm-dialog-hold"
 GRIDS = {12: "create-seed-12-words", 24: "create-seed-24-words"}
 LENGTHS = {12: "seed-length-12", 24: "seed-length-24"}
 START = "seed-warning-continue-button"
-IDS = (*smoke.IDS, HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+IDS = (*smoke.IDS, "biometric-enable-button", HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
        *GRIDS.values(), *LENGTHS.values(),
        "lock-screen", "lock-overlay", "lock-biometric-button", "lock-notice", "update-required",
        "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
@@ -57,6 +57,8 @@ def launcher_controls():
     extra = "-e screen rpc " if os.getenv("TEST_RPC_SCREEN") == "1" else ""
     if os.getenv("TEST_ACCOUNT_SCREEN") == "1":
         extra = "-e screen accounts "
+    if os.getenv("TEST_BTC_REVIEW") == "1":
+        extra = "-e screen settlement -e endpoint regtest "
     if os.getenv("TEST_SOLANA_MINT"):
         extra = "-e screen settlement -e mint " + os.environ["TEST_SOLANA_MINT"] + " "
     raw = adb("shell", f"am instrument -w -r {extra}{CLIENT}/.LockProbe")
@@ -206,6 +208,27 @@ def read_warning(*, launcher=False, choice=None):
     tap(START, launcher=launcher)
 
 
+def fingerprint_prompt():
+    # The synthetic sensor belongs to this job's empty AOSP test device.
+    window = adb("shell", "dumpsys window windows | grep -Ei 'mCurrentFocus=.*(Biometric|Fingerprint)' | wc -l")
+    if window != "0" and window.isdigit():
+        return True
+    return adb("shell", "dumpsys biometric | grep -Ec 'CurrentSession: .*AuthSession|CurrentSession: .*state|AuthSession: .*State' || true") not in ("", "0")
+
+
+def touch_virtual_sensor():
+    check(os.getenv("DIRECT_BIOMETRIC") == "true", "expected enrollment test")
+    require_test_avd()
+    for _ in range(35):
+        if fingerprint_prompt():
+            break
+        time.sleep(0.8)
+    else:
+        raise SystemExit("Android biometric prompt absent")
+    adb("emu", "finger", "touch", "1")
+    time.sleep(2)
+
+
 def create(password):
     print("Creating disposable AVD wallet", flush=True)
     smoke.start()
@@ -222,7 +245,13 @@ def create(password):
     with catalog():
         tap("password-submit-button")
         nodes = wait(done, skip, timeout=120)
-    if skip in nodes and done not in nodes:
+    if os.getenv("DIRECT_BIOMETRIC") == "true":
+        check(skip in nodes, "biometric setup unavailable")
+        tap("biometric-enable-button")
+        touch_virtual_sensor()
+        wait(done)
+        print("PASS Android biometric enrollment in the wallet", flush=True)
+    elif skip in nodes and done not in nodes:
         tap(skip)
     tap(done)
     decline = "analytics-consent-decline"
@@ -233,6 +262,22 @@ def create(password):
         tap(decline, launcher=inspect_home)
     wait(smoke.HOME, timeout=60, launcher=inspect_home)
     print("PASS disposable wallet created, reached Home offline", flush=True)
+    if os.getenv("DIRECT_BIOMETRIC") == "true":
+        adb("shell", "am force-stop " + WALLET)
+        smoke.start()
+        touch_virtual_sensor()
+        until = time.monotonic() + 75
+        while time.monotonic() < until:
+            controls = screen(launcher=True)
+            if smoke.HOME in controls and "wallet-header-copy-address" in controls and not {
+                    smoke.LOCK, "lock-overlay", "lock-screen", "lock-error"} & controls.keys():
+                foreground("MainActivity")
+                offline()
+                print("PASS offline cold unlock with Android Keystore and the enrolled virtual fingerprint, no typed password", flush=True)
+                break
+            time.sleep(0.7)
+        else:
+            raise SystemExit("Missing biometric unlock evidence")
 
 
 def diagnose():
@@ -437,9 +482,10 @@ def require_test_avd():
     check(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("SMOKE_RUNNER") == "github-hosted"
           and os.getenv("RUNNER_OS") == "Linux" and os.getenv("CHANNEL") == "mwa-test",
           "requires hosted test job")
-    check(len(sys.argv) <= 2 and adb("shell", "getprop ro.build.version.sdk") == "36"
+    expected = "33" if os.getenv("DIRECT_LOCAL") == "true" else "36"
+    check(len(sys.argv) <= 2 and adb("shell", "getprop ro.build.version.sdk") == expected
           and "1" in (adb("shell", "getprop ro.boot.qemu"), adb("shell", "getprop ro.kernel.qemu")),
-          "requires disposable API 36 emulator")
+          "requires the disposable API " + expected + " emulator")
     offline()
 
 

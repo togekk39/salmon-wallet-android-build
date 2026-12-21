@@ -1,8 +1,16 @@
 name: Direct Release network and offline acceptance
 on:
-  push:
-    branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-traffic.yml, scripts/emulator-smoke.sh, 'tests/network/**']
+  workflow_call:
+    inputs:
+      build:
+        type: string
+        required: true
+      commit:
+        type: string
+        required: true
+      cases:
+        type: string
+        default: '["network","upgrade","settings","accounts","payment","bitcoin","biometric"]'
 permissions:
   contents: read
   actions: read
@@ -13,14 +21,15 @@ env:
   PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
   VERSION: '1.5.0'
   CODE: '7'
-  BUILD_ID: '50822015223'
-  BUILD_COMMIT: 7142825fa4454932172fbe18f8dec27052b0037f
+  BUILD_ID: ${{ inputs.build }}
+  BUILD_COMMIT: ${{ inputs.commit }}
 jobs:
   traffic:
+    if: github.ref == 'refs/heads/codex/direct-rpc' && github.repository == 'togekk39/salmon-wallet-android-build'
     strategy:
       fail-fast: false
       matrix:
-        test: [network, upgrade, settings, accounts, payment]
+        test: ${{ fromJSON(inputs.cases) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 48
     env:
@@ -39,12 +48,12 @@ jobs:
           cache-jdk: false
       - run: scripts/sdk.sh
       - name: Build permissionless UI probe from the installed Android SDK
-        if: matrix.test != 'upgrade' && matrix.test != 'payment'
+        if: matrix.test != 'upgrade' && matrix.test != 'payment' && matrix.test != 'devnet'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: bash tests/network/build.sh
       - name: Compile full MWA client with bounded backoff on Maven rate limiting
-        if: matrix.test == 'upgrade' || matrix.test == 'payment'
+        if: matrix.test == 'upgrade' || matrix.test == 'payment' || matrix.test == 'devnet'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: |
@@ -61,6 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ $BUILD_ID =~ ^[1-9][0-9]{5,17}$ && $BUILD_COMMIT =~ ^[a-f0-9]{40}$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
           gh api "$endpoint" | jq -e --arg sha "$BUILD_COMMIT" '
             .head_sha==$sha and .head_branch=="codex/direct-rpc" and .event=="push" and
@@ -114,12 +124,12 @@ jobs:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        if: matrix.test == 'payment'
+        if: matrix.test == 'payment' || matrix.test == 'devnet'
         with:
           node-version: '24.21.0'
           package-manager-cache: false
-      - name: Isolated Devnet SDK, no upstream checkout or install scripts
-        if: matrix.test == 'payment'
+      - name: Isolated Solana SDK, no upstream checkout or install scripts
+        if: matrix.test == 'payment' || matrix.test == 'devnet'
         working-directory: tests/devnet
         run: |
           npm audit --ignore-scripts --audit-level=low
@@ -128,8 +138,18 @@ jobs:
         if: matrix.test != 'upgrade'
         env:
           DIRECT_TRAFFIC: 'true'
-          DIRECT_PAYMENT: ${{ matrix.test == 'payment' }}
+          DIRECT_PAYMENT: ${{ matrix.test == 'payment' || matrix.test == 'devnet' || matrix.test == 'bitcoin' }}
+          DIRECT_LOCAL: ${{ matrix.test == 'payment' || matrix.test == 'bitcoin' }}
+          DIRECT_BTC: ${{ matrix.test == 'bitcoin' }}
+          DIRECT_BIOMETRIC: ${{ matrix.test == 'biometric' }}
           DIRECT_ACCOUNTS: ${{ matrix.test == 'accounts' }}
           DIRECT_POLICY: ${{ matrix.test == 'settings' }}
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: scripts/emulator-smoke.sh work/mwa-signed/second.apk
+        run: |
+          if [[ $DIRECT_BTC == true ]]; then
+            bash tests/chain/esplora.sh
+          elif [[ $DIRECT_LOCAL == true ]]; then
+            bash tests/direct/validator.sh
+          else
+            scripts/emulator-smoke.sh work/mwa-signed/second.apk
+          fi
