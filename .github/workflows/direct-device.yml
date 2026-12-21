@@ -10,5 +10,5 @@ jobs:
   device:
     uses: ./.github/workflows/direct-traffic.yml
     with:
-      build: '50869394747'
-      commit: 87e04d2f521dd5310f2939a14783d3df11a7a5a7
+      build: '50898037608'
+      commit: aa86427202e6e55457fdb1a3349c23bf7a501ef6

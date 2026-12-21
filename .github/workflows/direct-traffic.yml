@@ -18,7 +18,7 @@ env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
   CHANNEL: mwa-test
-  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
   VERSION: '1.5.0'
   CODE: '7'
   BUILD_ID: ${{ inputs.build }}
