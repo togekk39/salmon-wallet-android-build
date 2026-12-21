@@ -29,11 +29,14 @@ time.sleep(2)
 # The command returns only known fixed resource IDs, never the text of fields.
 screen = r"""uiautomator dump /proc/self/fd/1 2>/dev/null | tr '<' '\n' |
 sed -nE '/package="com.android.settings"/ {
+h
+s#^node .*text="(I agree|More|Next|Get started|Start|Continue|Agree|Done|Got it)" .*enabled="true" .*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*#primary \2 \3 \4 \5#Ip
+g
 s#^node .*resource-id="(com.android.settings|android):id/([a-zA-Z_]+)" .*enabled="true" .*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*#\2 \3 \4 \5 \6#p
 }'"""
 entered = False
 touches = 0
-for index in range(32):
+for index in range(20):
     controls = {}
     for line in adb("exec-out",screen).splitlines():
         parts = line.split()
@@ -41,7 +44,7 @@ for index in range(32):
             continue
         a,b,c,d=map(int,parts[1:])
         controls[parts[0]] = (a+c)//2,(b+d)//2
-    if index < 6:
+    if index < 10:
         print("Enrollment control IDs", sorted(controls)[:32], flush=True)
     if not entered and set(controls) & {"password_entry","pinEntry","pin_entry"}:
         adb("shell", "-T", 'read -r pin && input text "$pin" && input keyevent ENTER', data=pin+b"\n")
@@ -51,16 +54,20 @@ for index in range(32):
                           "fingerprint_enroll_progress","fingerprint_anim","fingerprint_enroll_find_sensor"}:
         adb("emu", "finger", "touch", "1")
         touches += 1
-    elif (btn:=next((key for key in ("suc_layout_footer_button_bar","suc_layout_footer_button_primary",
-                                       "next_button","button1") if key in controls and key!="suc_layout_footer_button_bar"),None)):
+    elif (btn:=next((key for key in ("primary", "suc_layout_footer_button_primary",
+                                       "next_button","button1") if key in controls),None)):
         x,y=controls[btn]
         adb("shell", f"input tap {x} {y}")
+    elif entered and "sud_scroll_view" in controls and index<4:
+        adb("shell", "input swipe 480 1540 480 460 400")
     elif entered:
         adb("emu", "finger", "touch", "1")
         touches += 1
     else:
         break
     time.sleep(1.2)
+    if touches == 5:
+        print("Enrollment state fields", sorted(set(re.findall(r'"([a-zA-Z]+)":',adb("shell","dumpsys fingerprint"))))[:30], flush=True)
     if touches and re.search(r'"count"\s*:\s*1\b',adb("shell","dumpsys fingerprint")):
         print("PASS Android 36 emulator Settings enrolled one virtual fingerprint", flush=True)
         adb("shell","input keyevent HOME")
