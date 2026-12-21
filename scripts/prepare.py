@@ -53,9 +53,12 @@ def prepare(sha, version, code):
     if os.environ.get("CHANNEL") == "mwa-test":
         preview = json.loads((ROOT / "config/mwa-test.json").read_text())
         require(preview["repository"] == POLICY["repository"] and preview["sha"] == sha
-                and preview["version"] == version and preview["versionCode"] == code == 1
+                and preview["version"] == version and preview["versionCode"] == code
+                and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE
                 and preview["applicationId"] == package + ".mwatest", "Wrong MWA test source or identity")
-        subprocess.run(["git", "apply", "--whitespace=error", ROOT / "tests/mwa/identity.patch"], check=True)
+        override = (ROOT / "tests/mwa/identity.patch").read_text().replace(
+            '       "versionCode": 1,', f'       "versionCode": {code},')
+        subprocess.run(["git", "apply", "--whitespace=error", "-"], input=override, text=True, check=True)
         package = preview["applicationId"]
         require(json.loads((mobile / "app.json").read_text())["expo"]["name"] == preview["label"],
                 "Incorrect MWA test label")

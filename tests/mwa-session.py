@@ -1,0 +1,288 @@
+"""Real local association and Devnet connect on the isolated, disposable MWA AVD."""
+import importlib.util
+import os
+import re
+import secrets
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+# Only the repository's trusted CLI helpers are imported. Never load APK contents.
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("smoke", Path(__file__).resolve().parents[1] / "scripts/upgrade-smoke.py")
+smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(smoke)
+adb, offline = smoke.adb, smoke.offline
+WALLET = smoke.PKG = "io.github.togekk39.salmonwallet.mwatest"
+CLIENT = "io.github.togekk39.mwaclient"
+HOLD = "confirm-dialog-hold"
+IDS = (*smoke.IDS, HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+       "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
+# English AOSP test image. Match only these exact, known labels inside the AVD.
+# No raw text, content descriptions, mnemonic, address or XML is exported.
+LABELS = {
+    "switch": r"Switch network\?",
+    "to-devnet": r"Salmon MWA test asks for Devnet\. Salmon is on Mainnet\.",
+    "connect": "Connect to dApp",
+    "connect-only": r"The site will be able to view your public address and request signatures\.",
+    "origin": r"(Salmon MWA test, )?Unverified app claiming to be https://mwa-test\.invalid",
+    "reject": r"(Sign In|Sign Message|Request refused|No wallet yet)",
+}
+# Same pipe-only transport as upgrade-smoke.py. h/g restores each node before
+# testing its ID, even when a known label has matched it.
+FILTER = r"""uiautomator dump /proc/self/fd/1 2>/dev/null | tr '<' '\n' |
+sed -nE '
+/ package="io\.github\.togekk39\.salmonwallet\.mwatest"/ {
+h
+LABELS
+s#^node .*resource-id="([^"]*:id/)?(IDS)" .*enabled="true" .*focused="([a-z]+)" .*password="([a-z]+)" .*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*#\2 \3 \4 \5 \6 \7 \8#p
+}'""".replace("(IDS)", "(" + "|".join(IDS) + ")").replace("LABELS", "\n".join(
+    f's#^node .* (text|content-desc)="{label}".*#{key}#p\ng' for key, label in LABELS.items()
+))
+
+
+def check(ok, reason):
+    if not ok:
+        raise SystemExit("MWA check failed: " + reason)
+
+
+def screen():
+    controls = {}
+    for row in adb("exec-out", FILTER).splitlines():
+        parts = row.split()
+        if row in LABELS:
+            controls[row] = True
+        elif len(parts) == 7 and parts[0] in IDS:
+            x1, y1, x2, y2 = map(int, parts[3:])
+            if x2 > x1 and y2 > y1:
+                controls[parts[0]] = ((x1+x2)//2, (y1+y2)//2, y2-y1, parts[1:3] == ["true", "true"])
+    check(not controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
+                                 "lock-error", "lock-throttle-notice", "wallet-init-error"},
+          "unexpected signing request, refusal or wallet error")
+    return controls
+
+
+def wait(*names, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        nodes = screen()
+        if nodes.keys() & set(names):
+            return nodes
+        time.sleep(0.6)
+    raise SystemExit("MWA UI timeout: " + ", ".join(names))
+
+
+def tap(name):
+    x, y, *_ = wait(name)[name]
+    adb("shell", f"input tap {x} {y}")
+    time.sleep(0.7)
+
+
+def foreground(activity):
+    # Do not return intent URIs or activity details to the runner.
+    target = re.escape(WALLET)
+    command = ("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | "
+               f"grep -Eq '{target}/({target})?\\.{activity}([[:space:]]|[}}])' && echo yes || echo no")
+    check(adb("shell", command) == "yes", "wrong foreground activity")
+
+
+def enter(field, password, activity="MainActivity"):
+    tap(field)
+    check(wait(field)[field][3], "input is not focused and masked")
+    foreground(activity)
+    adb("shell", "-T", 'read -r value && input text "$value"', data=password + b"\n")
+    if adb("shell", "dumpsys input_method | grep -q mInputShown=true && echo yes || echo no") == "yes":
+        adb("shell", "input keyevent BACK")
+    time.sleep(0.8)
+
+
+def network_connected():
+    line = adb("shell", "dumpsys connectivity | grep 'Active default network:'")
+    return bool(re.search(r"Active default network: [0-9]+\b", line))
+
+
+@contextmanager
+def catalog():
+    """The runner supplies a host-restricted CONNECT proxy. Keep TLS intact."""
+    offline()
+    proxy = adb("shell", "settings get global http_proxy")
+    check(re.fullmatch(r"(10\.0\.2\.2|127\.0\.0\.1):[1-9]\d{0,4}", proxy), "expected isolated catalog proxy")
+    try:
+        adb("shell", "cmd connectivity airplane-mode disable")
+        adb("shell", "svc wifi enable")
+        for _ in range(30):
+            if network_connected():
+                break
+            time.sleep(1)
+        check(network_connected() and adb("shell", "settings get global http_proxy") == proxy,
+              "catalog transport unavailable")
+        yield
+    finally:
+        adb("shell", "cmd connectivity airplane-mode enable")
+        adb("shell", "svc wifi disable")
+        adb("shell", "svc data disable")
+        for _ in range(20):
+            if not network_connected():
+                break
+            time.sleep(1)
+        offline()
+
+
+def create(password):
+    smoke.start()
+    wait(smoke.CREATE, timeout=90)
+    tap(smoke.CREATE)
+    button = "seed-warning-continue-button"
+    for _ in range(5):
+        nodes = wait(button, "seed-warning-body")
+        if button in nodes:
+            break
+        x, y, height, _ = nodes["seed-warning-body"]
+        adb("shell", f"input swipe {x} {y + height//3} {x} {y - height//3} 450")
+    tap(button)
+    tap("create-backed-up-button")  # Only this no-assets AVD. Never copy the phrase.
+    tap("onboarding-networks-option-solana-only")
+    enter("password-input", password)
+    enter("password-confirm-input", password)
+    wait("password-submit-button")
+    done, skip = "success-go-to-wallet-button", "biometric-skip-button"
+    with catalog():
+        tap("password-submit-button")
+        nodes = wait(done, skip, timeout=120)
+    if skip in nodes and done not in nodes:
+        tap(skip)
+    tap(done)
+    decline = "analytics-consent-decline"
+    if decline in wait(decline, smoke.HOME, timeout=60):
+        tap(decline)
+    wait(smoke.HOME, timeout=60)
+    print("PASS disposable wallet created, reached Home offline", flush=True)
+
+
+def markers(pid):
+    # Filter on the AVD. Do not copy unrelated log lines or exception details.
+    command = (f"logcat -d -b main -v raw --pid={pid} -s MWAClient:I | "
+               "sed -nE '/^MWA_(ASSOCIATED|CAPABILITIES_OK|AUTHORIZED|SAME_ACCOUNT|FAILED_[A-Z_]+)$/p'")
+    lines = adb("shell", command).splitlines()
+    for failure in ("DISCOVERY", "LAUNCH", "RESTART", "ASSOCIATION", "CAPABILITIES", "AUTHORIZATION",
+                    "RESPONSE", "ACCOUNT", "CONTINUITY"):
+        check("MWA_FAILED_" + failure not in lines, "client failed at " + failure)
+    check(not any(line.startswith("MWA_FAILED_") for line in lines), "client reported a session failure")
+    return lines
+
+
+def expect(pid, expected, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        actual = markers(pid)
+        check(actual == expected[:len(actual)], "unexpected client marker order")
+        if actual == expected:
+            return
+        time.sleep(1)
+    raise SystemExit("Missing client evidence: " + expected[-1])
+
+
+def approve(stage):
+    """Only a localhost association with our reserved test identity may connect."""
+    required = {"origin", HOLD, stage, "to-devnet" if stage == "switch" else "connect-only"}
+    end = time.monotonic() + 45
+    while time.monotonic() < end:
+        nodes = screen()
+        if required <= nodes.keys() and nodes.keys() & {"mwa-site", "mwa-site-origin", "mwa-unverified"}:
+            check((stage == "connect") == ("mwa-wallet" in nodes), "unexpected account details")
+            offline()
+            foreground("MwaActivity")
+            x, y, *_ = nodes[HOLD]
+            adb("shell", f"input swipe {x} {y} {x} {y} 1100")
+            time.sleep(1)
+            return
+        time.sleep(0.6)
+    raise SystemExit("MWA sheet did not confirm exact test identity and action: " + stage)
+
+
+def session(password=None, *, upgraded=False):
+    offline()
+    adb("shell", "am force-stop " + CLIENT)
+    adb("logcat", "-b", "main", "-c")  # New markers only, dedicated ephemeral AVD.
+    flags = "--ez capabilities_only true" if password is None else "--ez verify_previous true" if upgraded else ""
+    try:
+        adb("shell", f"am start -S -n {CLIENT}/.MainActivity {flags}")
+        for _ in range(20):
+            pid = adb("shell", "pidof " + CLIENT + " || true")
+            if pid:
+                break
+            time.sleep(0.25)
+        check(re.fullmatch(r"\d+", pid), "no independent client process")
+        expected = ["MWA_ASSOCIATED", "MWA_CAPABILITIES_OK"]
+        expect(pid, expected, 70)
+        print("PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)", flush=True)
+        if password is None:
+            return
+        nodes = wait(smoke.LOCK, "switch", "connect", timeout=50)
+        if smoke.LOCK in nodes:
+            check("mwa-lock" in nodes, "unexpected password prompt")
+            enter(smoke.LOCK, password, "MwaActivity")
+            tap("lock-unlock-button")
+        nodes = wait("switch", "connect", timeout=75)
+        if "switch" in nodes:
+            approve("switch")
+            print("Requested Devnet switch from the verified test screen", flush=True)
+        else:
+            check(upgraded, "expected Devnet switch from fresh Mainnet wallet")
+        approve("connect")
+        if upgraded:
+            expected.append("MWA_SAME_ACCOUNT")
+        expect(pid, expected + ["MWA_AUTHORIZED"], 45)
+        print("PASS MWA_SAME_ACCOUNT and MWA_AUTHORIZED after upgrade" if upgraded
+              else "PASS MWA_AUTHORIZED on Devnet without transaction or message signing", flush=True)
+    finally:
+        time.sleep(1)
+        adb("shell", "am force-stop " + CLIENT)
+        offline()
+
+
+def upgrade(path, password):
+    check(path.is_file() and not path.is_symlink(), "invalid test upgrade")
+    old, uid = smoke.installed()
+    adb("shell", "am force-stop " + WALLET)
+    result = adb("install", "-r", str(path.resolve()), timeout=180)
+    new, new_uid = smoke.installed()
+    check("Success" in result.splitlines() and uid == new_uid and new > old, "in-place upgrade")
+    smoke.start()
+    check(smoke.LOCK in wait(smoke.LOCK, smoke.CREATE, smoke.HOME, timeout=90), "expected retained lock")
+    enter(smoke.LOCK, password)
+    with catalog():  # Process restart invalidated the in-memory network catalog.
+        tap("lock-unlock-button")
+        wait(smoke.HOME, timeout=120)
+    print("PASS higher versionCode, same package UID and retained lock unlocked", flush=True)
+    session(password, upgraded=True)
+
+
+def main():
+    check(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("SMOKE_RUNNER") == "github-hosted"
+          and os.getenv("RUNNER_OS") == "Linux" and os.getenv("CHANNEL") == "mwa-test",
+          "requires hosted test job")
+    check(len(sys.argv) <= 2 and adb("shell", "getprop ro.build.version.sdk") == "36"
+          and "1" in (adb("shell", "getprop ro.boot.qemu"), adb("shell", "getprop ro.kernel.qemu")),
+          "requires disposable API 36 emulator")
+    offline()
+    smoke.installed()
+    # Give both warning and consent sheets room on a headless AOSP image.
+    adb("shell", "wm size 1080x2400")
+    adb("shell", "wm density 320")
+    time.sleep(2)
+    session()
+    adb("shell", "am force-stop " + WALLET)
+    password = secrets.token_hex(16).encode("ascii")
+    create(password)
+    session(password)
+    if len(sys.argv) == 2:
+        upgrade(Path(sys.argv[1]), password)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (smoke.Unverified, ValueError, OSError):
+        sys.exit("MWA test stopped: Android operation unavailable")

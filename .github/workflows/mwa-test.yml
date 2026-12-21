@@ -1,4 +1,4 @@
-name: Installable MWA test (unofficial)
+name: MWA connection and update tests (unofficial)
 on:
   workflow_dispatch:
   # This owner-requested preview is also buildable before the workflow reaches main.
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mwa-test-package
+  group: mwa-update-check
   cancel-in-progress: false
 jobs:
   select:
@@ -21,6 +21,7 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
+      code: ${{ steps.source.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +32,9 @@ jobs:
           sha=$(jq -er .sha config/mwa-test.json)
           version=$(jq -er .version config/mwa-test.json)
           [[ $sha =~ ^[a-f0-9]{40}$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          code=$(jq -er .versionCode config/mwa-test.json)
+          [[ $code =~ ^[1-9][0-9]{0,9}$ ]]
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           printf 'sha=%s\nversion=%s\n' "$sha" "$version" >> "$GITHUB_OUTPUT"
   build:
     needs: select
@@ -39,7 +43,7 @@ jobs:
       channel: mwa-test
       sha: ${{ needs.select.outputs.sha }}
       version: ${{ needs.select.outputs.version }}
-      code: '1'
+      code: ${{ needs.select.outputs.code }}
   test-package:
     needs: [select, build]
     runs-on: ubuntu-24.04
@@ -48,7 +52,7 @@ jobs:
       CHANNEL: mwa-test
       PIN: ${{ needs.select.outputs.sha }}
       VERSION: ${{ needs.select.outputs.version }}
-      CODE: '1'
+      CODE: ${{ needs.select.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,30 +74,83 @@ jobs:
           merge-multiple: true
           path: work/input
           digest-mismatch: error
-      - name: Verify this run's test identity and sign with a dedicated one-build key
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-test-mwa-test-${{ needs.select.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: work/upgrade
+          digest-mismatch: error
+      - name: Check both inputs and sign only the disposable emulator copies
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/sign-mwa-test.sh
-      - name: Install the signed APK offline and check discovery from a second Android app
+      - name: Build the independent Android dApp against the official MWA client
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: scripts/emulator-smoke.sh work/mwa-signed/*.apk
-      - name: Recheck the exact bytes for download
-        working-directory: work/mwa-signed
-        run: sha256sum --check --strict SHA256SUMS.txt
+        run: tests/mwa-client/build.sh
+      - name: Check real MWA association, Devnet authorization, update and reauthorization
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
+  offline-signing-inputs:
+    needs: [select, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    strategy:
+      matrix:
+        include:
+          - kind: unsigned
+            file: unsigned.apk
+          - kind: upgrade-test
+            file: upgrade.apk
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.kind }}-mwa-test-${{ needs.select.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: input
+          digest-mismatch: error
+      - name: Prepare individually hashed parts for offline signing workstations
+        env:
+          INPUT: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          test -f "input/$INPUT" && test ! -L "input/$INPUT"
+          test "$(stat --format=%s "input/$INPUT")" -lt 162529280
+          split --numeric-suffixes --suffix-length=1 --number=5 "input/$INPUT" section-
+          cat section-{0..4} | cmp - "input/$INPUT"
+          sha256sum "input/$INPUT" section-{0..4}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: work/mwa-signed/*.apk
-          archive: false
+          name: offline-${{ matrix.kind }}-${{ github.run_attempt }}-0
+          path: section-0
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mwa-test-info-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            work/mwa-signed/SHA256SUMS.txt
-            work/mwa-signed/test-info.json
-            LICENSE
-            NOTICE
+          name: offline-${{ matrix.kind }}-${{ github.run_attempt }}-1
+          path: section-1
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-${{ matrix.kind }}-${{ github.run_attempt }}-2
+          path: section-2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-${{ matrix.kind }}-${{ github.run_attempt }}-3
+          path: section-3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-${{ matrix.kind }}-${{ github.run_attempt }}-4
+          path: section-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2

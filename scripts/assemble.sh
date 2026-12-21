@@ -36,7 +36,6 @@ align="$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/zipalign"
 python3 "$root/scripts/verify-apk.py" "$mode" "$out/unsigned.apk" "$pkg" "$1" "$2"
 jq --arg javac "$java_version" --arg rnJavac "$rn_java" '. + {javac:$javac,rnJavac:$rnJavac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
 (cd "$out" && sha256sum unsigned.apk tools.json > SHA256SUMS.txt)
-if [[ $mode == mwa-unsigned ]]; then exit 0; fi
 
 # The second version is solely for an isolated adb install -r test. It never
 # enters the candidate archive or the signing workflow.
@@ -48,5 +47,5 @@ cd apps/mobile/android
 "${gradle[@]}" :app:assembleRelease
 mkdir -p "$root/work/upgrade"
 "$align" -P 16 -f 4 "${apks[0]}" "$root/work/upgrade/upgrade.apk"
-python3 "$root/scripts/verify-apk.py" candidate "$root/work/upgrade/upgrade.apk" "$pkg" "$1" "$next"
+python3 "$root/scripts/verify-apk.py" "$mode" "$root/work/upgrade/upgrade.apk" "$pkg" "$1" "$next"
 (cd "$out" && sha256sum --check --strict SHA256SUMS.txt)

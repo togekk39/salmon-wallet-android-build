@@ -34,6 +34,7 @@ tools="$sdk/build-tools/37.0.0"
 image='system-images;android-36;default;x86_64'
 device() { timeout 45 "$adb" -s emulator-5560 "$@"; }
 cleanup() {
+  if [[ -n ${catalog_pid:-} ]]; then kill "$catalog_pid" 2>/dev/null || true; fi
   if [[ -n ${emulator_pid:-} ]]; then
     kill "$emulator_pid" 2>/dev/null || true
   fi
@@ -144,6 +145,16 @@ echo 'PASS emulator offline install, onboarding and cold restart (test signature
 offline
 if [[ ${CHANNEL:-} == mwa-test ]]; then
   tests/mwa/probe.sh
+  device shell am force-stop "$pkg"
+  timeout 180 "$adb" -s emulator-5560 install tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk > "$private/client" 2>&1
+  grep -q '^Success' "$private/client" || fail 'client installation'
+  python3 -I tests/catalog-tunnel.py "$private/port" &
+  catalog_pid=$!
+  for _ in {1..30}; do [[ -s $private/port ]] && break; sleep 0.2; done
+  port=$(cat "$private/port")
+  [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail 'catalog port'
+  device shell settings put global http_proxy "10.0.2.2:$port"
+  python3 -I tests/mwa-session.py work/mwa-signed/second.apk
 else
   python3 -I scripts/upgrade-smoke.py "$private/upgrade.apk" "$next"
 fi
