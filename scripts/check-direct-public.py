@@ -60,7 +60,8 @@ for provider in ('api.mainnet-beta.solana.com', 'api.devnet.solana.com', 'api.te
     except Exception as exc:
         errors.append(provider)
         print('UNAVAILABLE', provider, type(exc).__name__, getattr(exc,'code',''))
-for url in ('https://dev.jup.ag/docs/api-setup', 'https://dev.jup.ag/docs/api-rate-limit',
+for url in ('https://docs.coingecko.com/llms.txt', 'https://docs.solanamobile.com/llms.txt',
+            'https://dev.jup.ag/docs/api-setup', 'https://dev.jup.ag/docs/api-rate-limit',
             'https://dev.jup.ag/docs/legal/sdk-api-license-agreement', 'https://docs.coingecko.com/reference/authentication',
             'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://docs.coingecko.com/docs/attribution-guide',
             'https://www.coingecko.com/en/api_terms', 'https://www.coingecko.com/en/api/pricing', 'https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license'):
