@@ -11,12 +11,17 @@ restore_patches() {
   python3 -I "$root/scripts/direct_lock.py" verify
 }
 trap restore_patches EXIT
+extra=()
+if [[ ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7 ]]; then
+  pattern=$(node "$root/scripts/direct-jest.cjs")
+  extra=("--transformIgnorePatterns=$pattern")
+fi
 (
   cd apps/mobile
   pnpm run typecheck
   pnpm exec eslint --max-warnings 0 'app/(auth)/seed-warning.tsx' 'app/(auth)/create.tsx' \
     __tests__/app/create-seed-copy.test.tsx
-  pnpm run test --runInBand --runTestsByPath \
+  pnpm run test --runInBand "${extra[@]}" --runTestsByPath \
     __tests__/app/create-seed-copy.test.tsx __tests__/app/onboarding-grid.test.ts \
     src/components/SeedPhrase/SeedWordGrid.test.tsx src/components/SeedPhrase/SeedPhraseEntry.test.tsx
 )

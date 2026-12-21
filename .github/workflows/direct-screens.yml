@@ -2,7 +2,7 @@ name: Isolate mobile module loading on a clean runner
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-screens.yml, scripts/coverage-summary.py]
+    paths: [.github/workflows/direct-screens.yml, scripts/coverage-summary.py, scripts/direct-jest.cjs]
 permissions:
   contents: read
 env:
@@ -28,8 +28,9 @@ jobs:
           set -eu
           umask 077
           cd work/upstream
+          pattern=$(node ../../scripts/direct-jest.cjs)
           status=0
-          NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test --runInBand --no-cache --runTestsByPath \
+          NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test --runInBand --no-cache "--transformIgnorePatterns=$pattern" --runTestsByPath \
             __tests__/app/{send-screens,nft-screens,wallets-screen,activity-screen}.test.tsx > "$RUNNER_TEMP/isolated.log" 2>&1 || status=$?
           python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/isolated.log"
           exit "$status"

@@ -2,7 +2,7 @@ name: Verify the frozen upstream test and coverage gates
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh]
+    paths: [.github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh, scripts/direct-jest.cjs]
 permissions:
   contents: read
 env:

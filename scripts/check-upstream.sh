@@ -42,7 +42,12 @@ for pkg in mobile shared ui; do
   for task in typecheck lint; do
     check "$pkg-$task" pnpm --filter "@salmon/$pkg" --fail-if-no-match run "$task"
   done
-  check "$pkg-coverage" pnpm --filter "@salmon/$pkg" --fail-if-no-match run test:coverage --maxWorkers=2
+  extra=()
+  if [[ $pkg == mobile && ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 7 ]]; then
+    pattern=$(node "$root/scripts/direct-jest.cjs")
+    extra=("--transformIgnorePatterns=$pattern")
+  fi
+  check "$pkg-coverage" pnpm --filter "@salmon/$pkg" --fail-if-no-match run test:coverage --maxWorkers=2 "${extra[@]}"
 done
 check tracked-files python3 -I "$root/scripts/direct_lock.py" verify
 # Keep the original coverage gates on the pinned installation input. Test the
