@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [network, upgrade, settings, accounts]
+        test: [network, upgrade, settings, accounts, payment]
     runs-on: ubuntu-24.04
     timeout-minutes: 48
     env:
@@ -39,12 +39,12 @@ jobs:
           cache-jdk: false
       - run: scripts/sdk.sh
       - name: Build permissionless UI probe from the installed Android SDK
-        if: matrix.test != 'upgrade'
+        if: matrix.test != 'upgrade' && matrix.test != 'payment'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: bash tests/network/build.sh
       - name: Compile full MWA client with bounded backoff on Maven rate limiting
-        if: matrix.test == 'upgrade'
+        if: matrix.test == 'upgrade' || matrix.test == 'payment'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: |
@@ -55,6 +55,15 @@ jobs:
             grep -Fq 'Received status code 429' "$RUNNER_TEMP/client-build.log" || exit 1
           done
           exit 1
+      - uses: ./.github/actions/source
+        if: matrix.test == 'payment'
+        with:
+          sha: ${{ env.PIN }}
+      - name: Build isolated Devnet fixture with pinned SDK
+        if: matrix.test == 'payment'
+        run: |
+          cd work/upstream
+          node_modules/.bin/esbuild ../../tests/devnet/fund.ts --bundle --platform=node --format=esm --packages=external --outfile=.devnet-ci.mjs
       - name: Bind to one build on this branch
         id: candidate
         env:
@@ -117,6 +126,7 @@ jobs:
         if: matrix.test != 'upgrade'
         env:
           DIRECT_TRAFFIC: 'true'
+          DIRECT_PAYMENT: ${{ matrix.test == 'payment' }}
           DIRECT_ACCOUNTS: ${{ matrix.test == 'accounts' }}
           DIRECT_POLICY: ${{ matrix.test == 'settings' }}
           SMOKE_RUNNER: ${{ runner.environment }}

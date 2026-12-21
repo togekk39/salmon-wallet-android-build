@@ -57,6 +57,8 @@ def launcher_controls():
     extra = "-e screen rpc " if os.getenv("TEST_RPC_SCREEN") == "1" else ""
     if os.getenv("TEST_ACCOUNT_SCREEN") == "1":
         extra = "-e screen accounts "
+    if os.getenv("TEST_SOLANA_MINT"):
+        extra = "-e screen settlement -e mint " + os.environ["TEST_SOLANA_MINT"] + " "
     raw = adb("shell", f"am instrument -w -r {extra}{CLIENT}/.LockProbe")
     check("INSTRUMENTATION_CODE: -1" in raw.splitlines(), "launcher inspector unavailable")
     rows = []
@@ -338,6 +340,10 @@ def session(password=None, *, upgraded=False, cold=False):
     adb("logcat", "-b", "crash", "-c")
     adb("logcat", "-b", "main", "-c")  # New markers only, dedicated ephemeral AVD.
     flags = "--ez capabilities_only true" if password is None else "--ez verify_previous true" if upgraded else ""
+    if os.getenv("DIRECT_PAYMENT") == "true":
+        require_test_avd()
+        check(password and not upgraded and not cold, "Devnet test account")
+        flags = "--ez devnet_payment_fixture true"
     try:
         adb("shell", f"am start -S -n {CLIENT}/.MainActivity {flags}")
         for _ in range(20):

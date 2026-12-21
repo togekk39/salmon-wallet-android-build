@@ -1,11 +1,14 @@
 """Allow only the three public Solana RPCs on this test AVD. Never terminate TLS."""
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
 directory = Path(sys.argv[1]).parent
 allowed = {x + '.solana.com' for x in ('api.mainnet-beta', 'api.devnet', 'api.testnet')}
+if os.getenv('DIRECT_PAYMENT') == 'true':
+    allowed = {'api.devnet.solana.com'}
 counts = {'blocked': 0, 'salmon': 0, **dict.fromkeys(allowed, 0)}
 
 

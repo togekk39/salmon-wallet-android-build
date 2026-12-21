@@ -135,6 +135,14 @@ public final class MainActivity extends Activity {
                 mark(failure);
                 return;
             }
+            // Explicit CI-only Devnet funding handoff. Only a 32-byte public
+            // address, never the authorization payload or its auth token.
+            if (getIntent().getBooleanExtra("devnet_payment_fixture", false)
+                    && "solana:devnet".equals(CHAIN) && !verifyPrevious) {
+                try (java.io.OutputStream out = openFileOutput("devnet-public", MODE_PRIVATE)) {
+                    out.write(account.publicKey);
+                }
+            }
             mark("MWA_AUTHORIZED");
         } catch (Exception ex) {
             // Treat library messages as private. Emit only predefined failure categories.

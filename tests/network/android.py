@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
+import subprocess
 import sys
 import time
 
@@ -26,6 +28,11 @@ m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc
             "settings-item-accounts", "settings-panel-accounts", "account-add-button", "confirm-dialog-confirm",
             "confirm-dialog-password", "confirm-dialog-hold", "confirm-dialog-error", "test-watch-rename",
             "test-watch-card", "test-watch-remove", "test-watch-active", "test-watch-renamed", "test-other-card")
+m.IDS+=("home-send-button","balance-chain-selector-option-solana-devnet","send-recipient-input","send-continue-button",
+        "send-selected-token","send-amount-input","send-review-button","send-confirm-address","send-confirm-amount",
+        "send-review-network","send-confirm-button","send-review-fee","send-review-insufficient","send-failure",
+        "tx-success-continue-button","send-recipient-screen","send-review-screen","send-amount-screen",
+        "token-row-SOL","test-spl","settings-developer-networks-toggle")
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
 
@@ -48,7 +55,7 @@ def configure():
     adb("wait-for-device")
     check(adb("shell", "id -u") == "0", "need test AVD owner filtering")
     # Leave both fields and Save visible even with the software keyboard.
-    height = 3040 if "true" in (os.getenv("DIRECT_POLICY"), os.getenv("DIRECT_ACCOUNTS")) else 2400
+    height = 3040 if "true" in (os.getenv("DIRECT_POLICY"), os.getenv("DIRECT_ACCOUNTS"), os.getenv("DIRECT_PAYMENT")) else 2400
     adb("shell", f"wm size 1080x{height}")
     adb("shell", "wm density 320")
     adb("shell", "settings put system accelerometer_rotation 0")
@@ -375,12 +382,77 @@ def account_flow(password):
     check(sum(tally.values()) == 0 and denied == 0, "offline account traffic")
 
 
+def payment_flow(password):
+    m.require_test_avd()
+    check(os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc", "acceptance branch")
+    check(adb("shell", "am get-current-user") == "0", "fresh AVD user")
+    # The fresh wallet just created by this process grants public-key access.
+    m.session(password)
+    public = adb("shell", "base64 /data/user/0/" + m.CLIENT + "/files/devnet-public")
+    check(re.fullmatch(r"[a-zA-Z0-9+/]{43}=", public), "public account encoding")
+    def fixture(action, *args):
+        result = subprocess.run(["node", "work/upstream/.devnet-ci.mjs", action, *args],
+                                input=public, text=True, stdout=subprocess.PIPE, timeout=135)
+        check(result.returncode == 0, "Devnet " + action + " unavailable. No automatic resubmission")
+        return result.stdout.strip()
+    funds = json.loads(fixture("prepare"))
+    destination, mint = funds["returnAddress"], funds["mint"]
+    check(all(re.fullmatch("[1-9A-HJ-NP-Za-km-z]{32,44}", x) for x in (destination, mint)), "Devnet fixture addresses")
+    print("PASS zero prior history, Devnet 0.01 SOL and 1.234567 SPL confirmed before Android review", flush=True)
+    os.environ["TEST_SOLANA_MINT"] = mint
+
+    def inspect(action):
+        return adb("shell", "am instrument -w -r -e screen settlement -e mint " + mint +
+                   " -e destination " + destination + " -e rpcAction " + action + " " + m.CLIENT + "/.LockProbe").splitlines()
+
+    def enter(name):
+        wait(name)
+        check("INSTRUMENTATION_RESULT: performed=yes" in inspect(name), "test field " + name)
+        time.sleep(1.5)
+    try:
+        connect()
+        cold_unlock(password)
+        wait("balance-as-of", timeout=110)
+        wait("token-row-SOL")
+        wait("test-spl")
+        print("PASS Release shows nonzero SPL fixture and SOL with Devnet as the only allowed host", flush=True)
+        tap("home-send-button")
+        enter("send-recipient-input")
+        tap("send-continue-button")
+        enter("send-amount-input")
+        tap("send-review-button")
+        wait("send-review-screen")
+        controls=wait("send-confirm-button","send-review-insufficient","send-failure",timeout=60)
+        check("send-confirm-button" in controls, "no approved fee preview")
+        evidence=inspect("review")
+        for field in ("amount","recipient","devnet"):
+            check("INSTRUMENTATION_RESULT: "+field+"=yes" in evidence, "review mismatch "+field)
+        tally,blocked=report()
+        check(tally["api.devnet.solana.com"]>0 and not tally["blocked"] and not tally["salmon"] and not blocked,"Devnet isolation")
+        # Exactly one click. On any ambiguity verify the original account; do
+        # not create another transaction or tap a retry control.
+        print("PASS android review explicitly matched solana-devnet, 0.001 SOL, and original ephemeral funder",flush=True)
+        x,y,*_=controls["send-confirm-button"]
+        adb("shell",f"input tap {x} {y}")
+        finished=wait("tx-success-continue-button","send-failure",timeout=105)
+        check("tx-success-continue-button" in finished,"Android reported transfer failure")
+        check(fixture("verify", destination).startswith("PASS Devnet payer"),"chain settlement")
+        print("PASS Release transfer confirmed once, exact recipient, amount and network fee", flush=True)
+    finally:
+        disconnect()
+        tally, blocked = report()
+        check(not tally["blocked"] and not tally["salmon"] and not blocked, "unexpected destination during payment")
+
+
 def main():
     configure()
     password = secrets.token_hex(16).encode("ascii")
     m.create(password)
     m.offline()
     wait("wallet-header-copy-address")
+    if os.getenv("DIRECT_PAYMENT") == "true":
+        payment_flow(password)
+        return
     if os.getenv("DIRECT_ACCOUNTS") == "true":
         account_flow(password)
         return

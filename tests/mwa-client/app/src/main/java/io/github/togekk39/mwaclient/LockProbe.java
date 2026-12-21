@@ -34,6 +34,14 @@ public final class LockProbe extends Instrumentation {
             "onboarding-networks-option-solana-only", "password-input", "password-confirm-input",
             "password-submit-button", "success-go-to-wallet-button", "biometric-skip-button",
             "create-backed-up-button", "create-seed-12-words", "create-seed-24-words");
+    private String paymentMint;
+    private String destination;
+    private boolean hasAmount, hasDestination, hasDevnet;
+    private static final Set<String> PAYMENT = Set.of("home-send-button","balance-chain-selector-option-solana-devnet",
+        "send-recipient-input","send-continue-button","send-selected-token","send-amount-input","send-review-button",
+        "send-confirm-address","send-confirm-amount","send-review-network","send-confirm-button","send-review-fee",
+        "send-review-insufficient","send-failure","tx-success-continue-button","send-recipient-screen","send-review-screen",
+        "send-amount-screen","token-row-SOL","test-spl","settings-developer-networks-toggle");
     private final Bundle result = new Bundle();
     private int visited;
     private boolean accountTest;
@@ -73,6 +81,11 @@ public final class LockProbe extends Instrumentation {
         settings = arguments != null && "rpc".equals(arguments.getString("screen"));
         rpcAction = settings || accountTest ? arguments.getString("rpcAction") : null;
         testWrongNetwork = settings && "devnet".equals(arguments.getString("endpoint"));
+        if(arguments!=null && "settlement".equals(arguments.getString("screen"))){
+            paymentMint=arguments.getString("mint");
+            destination=arguments.getString("destination");
+            rpcAction=arguments.getString("rpcAction");
+        }
         start();
     }
 
@@ -97,6 +110,12 @@ public final class LockProbe extends Instrumentation {
         }
         for (int n=0; n<node.getChildCount(); ++n) findFixture(node.getChild(n), depth+1);
     }
+    private boolean containsExact(AccessibilityNodeInfo node, String expected, int depth) {
+        if(node==null || depth>8 || node.isPassword() || !node.isVisibleToUser() || !WALLET.equals(node.getPackageName()))return false;
+        if(expected.equals(String.valueOf(node.getText())) || expected.equals(String.valueOf(node.getContentDescription()))) return true;
+        for(int i=0;i<node.getChildCount();i++)if(containsExact(node.getChild(i),expected,depth+1))return true;
+        return false;
+    }
     private void inspect(AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > 80 || ++visited > 3000) return;
         if (!WALLET.equals(node.getPackageName())) return;
@@ -111,12 +130,21 @@ public final class LockProbe extends Instrumentation {
                 } else id = "test-other-card";
             }
         }
-        if (id == null || !KNOWN.contains(id)) id = rpcControl(node);
-        if (id != null && KNOWN.contains(id) && node.isVisibleToUser() && node.isEnabled()) {
+        boolean payment=paymentMint!=null && paymentMint.matches("[1-9A-HJ-NP-Za-km-z]{32,44}");
+        if(payment && id!=null && id.equals("token-row-"+paymentMint.substring(0,4)+"…"+paymentMint.substring(paymentMint.length()-4)))id="test-spl";
+        boolean testField=payment && id!=null && PAYMENT.contains(id);
+        if (!testField && (id == null || !KNOWN.contains(id))) id = rpcControl(node);
+        if (id != null && (testField || KNOWN.contains(id)) && node.isVisibleToUser() && node.isEnabled()) {
             // Only the public Solana test targets and Save are actionable on this disposable AVD.
             if (id.equals(rpcAction) && !result.containsKey("performed")) {
                 boolean ok = false;
-                if (accountTest && node.isEditable() && !node.isPassword() &&
+                if (testField && destination!=null && destination.matches("[1-9A-HJ-NP-Za-km-z]{32,44}") &&
+                        (id.equals("send-recipient-input")||id.equals("send-amount-input")) && node.isEditable() && !node.isPassword()){
+                    Bundle value = new Bundle();
+                    value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        id.equals("send-recipient-input") ? destination : "0.001");
+                    ok=node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value);
+                } else if (accountTest && node.isEditable() && !node.isPassword() &&
                     (id.equals("account-add-watch-only-input") || id.equals("account-add-name-input")
                     || id.equals("account-name-input"))) {
                     Bundle value = new Bundle();
@@ -138,6 +166,11 @@ public final class LockProbe extends Instrumentation {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
                 }
                 result.putString("performed", ok ? "yes" : "no");
+            }
+            if(testField && destination!=null){
+                if(id.equals("send-confirm-amount"))hasAmount=containsExact(node,"0.001 SOL",0);
+                if(id.equals("send-confirm-address"))hasDestination=containsExact(node,destination,0);
+                if(id.equals("send-review-network"))hasDevnet=containsExact(node,"solana-devnet",0);
             }
             Rect r = new Rect();
             node.getBoundsInScreen(r);
@@ -169,6 +202,11 @@ public final class LockProbe extends Instrumentation {
                 }
                 inspect(root, 0);
                 if (!watchBadge) result.remove("test-watch-remove");
+                if(destination!=null && paymentMint!=null) {
+                    result.putString("amount",hasAmount?"yes":"no");
+                    result.putString("recipient",hasDestination?"yes":"no");
+                    result.putString("devnet",hasDevnet?"yes":"no");
+                }
                 break;
             }
             SystemClock.sleep(150);

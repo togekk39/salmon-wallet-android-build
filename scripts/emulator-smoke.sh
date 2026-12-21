@@ -180,7 +180,7 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   tests/mwa/probe.sh
   device shell am force-stop "$pkg"
   client=tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk
-  if [[ ${DIRECT_TRAFFIC:-} == true ]]; then client=work/rpc-client.apk; fi
+  if [[ ${DIRECT_TRAFFIC:-} == true && ${DIRECT_PAYMENT:-} != true ]]; then client=work/rpc-client.apk; fi
   timeout 180 "$adb" -s emulator-5560 install "$client" > "$private/client" 2>&1
   grep -q '^Success' "$private/client" || fail 'client installation'
   tunnel=tests/catalog-tunnel.py
