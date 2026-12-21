@@ -1,0 +1,51 @@
+diff --git a/packages/shared/src/blockchain/solana/confirm.test.ts b/packages/shared/src/blockchain/solana/confirm.test.ts
+index afcea31..441916c 100644
+--- a/packages/shared/src/blockchain/solana/confirm.test.ts
++++ b/packages/shared/src/blockchain/solana/confirm.test.ts
+@@ -426,9 +426,9 @@ describe('confirmSolanaSignature', () => {
+ });
+ 
+ describe('sendExpectingOutcome', () => {
+-  it('returns the node signature when the send goes through', async () => {
++  it('tracks the local signature when a node misreports the accepted transaction', async () => {
+     await expect(sendExpectingOutcome(async () => 'node-sig' as never, SIGNATURE)).resolves.toBe(
+-      'node-sig'
++      SIGNATURE
+     );
+   });
+ 
+diff --git a/packages/shared/src/blockchain/solana/signature-status.test.ts b/packages/shared/src/blockchain/solana/signature-status.test.ts
+index e58a67b..d799788 100644
+--- a/packages/shared/src/blockchain/solana/signature-status.test.ts
++++ b/packages/shared/src/blockchain/solana/signature-status.test.ts
+@@ -4,7 +4,8 @@ const sendMock = vi.fn();
+ const getSignatureStatusesMock = vi.fn(() => ({ send: sendMock }));
+ 
+ vi.mock('@solana/kit', () => ({
+-  createSolanaRpc: () => ({ getSignatureStatuses: getSignatureStatusesMock }),
++  createSolanaRpcFromTransport: () => ({ getSignatureStatuses: getSignatureStatusesMock }),
++  createSolanaRpcSubscriptionsFromTransport: vi.fn(),
+   signature: (s: string) => s,
+ }));
+ 
+diff --git a/packages/shared/src/blockchain/solana/solana-transfer.test.ts b/packages/shared/src/blockchain/solana/solana-transfer.test.ts
+index caf9ba2..9021c72 100644
+--- a/packages/shared/src/blockchain/solana/solana-transfer.test.ts
++++ b/packages/shared/src/blockchain/solana/solana-transfer.test.ts
+@@ -89,6 +89,7 @@ function createRpc(overrides: Record<string, unknown> = {}) {
+     ]),
+     getAccountInfo: thunk({ value: { owner: TOKEN_PROGRAM_ADDRESS } }),
+     getFeeForMessage: thunk({ value: 5000n }),
++    simulateTransaction: thunk({ value: { err: null } }),
+     getEpochInfo: thunk({ epoch: 10n }),
+     ...overrides,
+   } as unknown as SolanaRpc;
+@@ -1158,7 +1159,7 @@ describe('retry ownership', () => {
+     const send = vi.fn();
+     const rpc = createRpc({
+       sendTransaction: send,
+-      simulateTransaction: vi.fn().mockReturnValue({ send: async () => ({ value: {} }) }),
++      simulateTransaction: vi.fn().mockReturnValue({ send: async () => ({ value: { err: null } }) }),
+     });
+     const signer = await testSigner(1);
+ 

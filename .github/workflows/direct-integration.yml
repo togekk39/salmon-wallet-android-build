@@ -1,0 +1,48 @@
+name: Direct chain tests
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: ['tests/direct/*', patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
+permissions:
+  contents: read
+env:
+  CHANNEL: mwa-test
+  CI: 'true'
+  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+jobs:
+  providers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Apply app and shared layer including 12 and 24 words
+        id: source
+        run: |
+          cd work/upstream
+          git apply --whitespace=error ../../patches/mwa/04-seed-length.patch
+          git apply --whitespace=error ../../patches/mwa/05-direct-rpc.patch
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Bitcoin regtest and public Esplora testnet reads
+        run: bash tests/direct/bitcoin.sh
+      - name: Test Solana on isolated Agave with real blocks
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/direct/validator.sh
+      - name: Mobile and shared types
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          (cd packages/shared && pnpm exec tsc --noEmit)
+          (cd apps/mobile && pnpm exec tsc --noEmit)
+      - name: Run original unit suites with updated transport contracts
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          git apply --whitespace=error ../../tests/direct/upstream-unit.patch
+          cd packages/shared
+          pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
+            src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
