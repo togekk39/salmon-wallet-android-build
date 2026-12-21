@@ -65,7 +65,7 @@ for url in ('https://docs.coingecko.com/llms.txt', 'https://docs.coingecko.com/l
             'https://support.coingecko.com/api/v2/help_center/articles/search.json?query=attribution', 'https://docs.solanamobile.com/llms.txt',
             'https://dev.jup.ag/docs/api-setup', 'https://dev.jup.ag/docs/api-rate-limit',
             'https://dev.jup.ag/docs/legal/sdk-api-license-agreement', 'https://docs.coingecko.com/reference/authentication',
-            'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://docs.coingecko.com/docs/attribution-guide',
+            'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://brand.coingecko.com/resources/attribution-guide',
             'https://www.coingecko.com/en/api_terms', 'https://www.coingecko.com/en/api/pricing', 'https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license'):
     try:
         parser = Text()

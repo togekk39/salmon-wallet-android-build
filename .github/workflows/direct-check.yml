@@ -2,7 +2,7 @@ name: Direct provider reachability
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [scripts/check-skr.py, scripts/check-jupiter-shape.py, scripts/check-public-mints.py, scripts/check-direct-public.py, .github/workflows/direct-check.yml]
+    paths: [scripts/check-metadata-program.py, scripts/check-skr.py, scripts/check-jupiter-shape.py, scripts/check-public-mints.py, scripts/check-direct-public.py, .github/workflows/direct-check.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -I scripts/check-skr.py
+      - if: ${{ !cancelled() }}
+        run: python3 -I scripts/check-metadata-program.py
       - if: ${{ !cancelled() }}
         run: python3 -I scripts/check-jupiter-shape.py
       - if: ${{ !cancelled() }}

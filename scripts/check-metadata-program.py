@@ -1,0 +1,49 @@
+"""Read the standard Metaplex Token Metadata program from finalized Solana accounts."""
+import base64
+import hashlib
+import json
+import urllib.request
+
+PROGRAM = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+LOADER = "BPFLoaderUpgradeab1e11111111111111111111111"
+MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+
+
+def get(method, params):
+    req = urllib.request.Request("https://api.mainnet-beta.solana.com",
+                                 data=json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=45) as reply:
+        return json.load(reply)["result"]
+
+
+def account(key, executable):
+    row = get("getAccountInfo", [key, {"encoding": "base64", "commitment": "finalized"}])["value"]
+    if row["owner"] != LOADER or row["executable"] is not executable or row["data"][1] != "base64":
+        raise ValueError("invalid program owner or state")
+    return base64.b64decode(row["data"][0], validate=True)
+
+
+def metadata():
+    if get("getGenesisHash", []) != MAINNET:
+        raise ValueError("unexpected cluster")
+    data = account(PROGRAM, True)
+    if len(data) != 36 or int.from_bytes(data[:4], "little") != 2:
+        raise ValueError("not an upgradeable program")
+    digits = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    n, key = int.from_bytes(data[4:], "big"), ""
+    while n:
+        n, i = divmod(n, 58)
+        key = digits[i] + key
+    key = "1" * (32 - len(data[4:].lstrip(b"\0"))) + key
+    row = account(key, False)
+    if int.from_bytes(row[:4], "little") != 3 or row[45:49] != b"\x7fELF":
+        raise ValueError("missing ELF")
+    code = row[45:]
+    print("Metaplex program", PROGRAM, "slot", int.from_bytes(row[4:12], "little"),
+          "bytes", len(code), "SHA256", hashlib.sha256(code).hexdigest())
+    return code
+
+
+if __name__ == "__main__":
+    metadata()
