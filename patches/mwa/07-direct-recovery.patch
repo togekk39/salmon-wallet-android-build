@@ -3182,6 +3182,74 @@ index d932fe7..36259e2 100644
        }),
      [
        accountId,
+diff --git a/packages/shared/src/hooks/useAddressValidation.ts b/packages/shared/src/hooks/useAddressValidation.ts
+index f268830..b16a257 100644
+--- a/packages/shared/src/hooks/useAddressValidation.ts
++++ b/packages/shared/src/hooks/useAddressValidation.ts
+@@ -80,6 +80,7 @@ export function useAddressValidation(
+ 
+   // State
+   const [isValidating, setIsValidating] = useState(false);
++  const [debouncing, setDebouncing] = useState(false);
+   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
+   const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
+   const [isDomain, setIsDomain] = useState(false);
+@@ -165,13 +166,12 @@ export function useAddressValidation(
+         }
+ 
+         handleResult(result);
+-      } catch (error) {
++      } catch {
+         // Check if request was aborted
+         if (controller.signal.aborted) {
+           return;
+         }
+ 
+-        console.error('Address validation error:', error);
+         setIsValidating(false);
+ 
+         const errorResult: ValidationResult = {
+@@ -198,6 +198,7 @@ export function useAddressValidation(
+   useEffect(() => {
+     // Cleanup previous validation
+     cleanup();
++    setDebouncing(false);
+ 
+     // Reset state if address is empty — or a `solana:` payment link, which is
+     // not an address and not a domain. The recipient screen reads the link
+@@ -219,8 +220,18 @@ export function useAddressValidation(
+       return;
+     }
+ 
+-    // Set up debounced validation
++    // Mark the entire debounce as pending. A fully local verdict (Bitcoin)
++    // can resolve in the same React batch as the call to the validator.
++    // Start here so even that cycle has an observable pending state and
++    // never exposes the previous address while the new one is being checked.
++    setDebouncing(true);
++    setIsValidating(false);
++    setValidationResult(null);
++    setResolvedAddress(null);
++    setIsDomain(false);
++
+     debounceTimerRef.current = setTimeout(() => {
++      setDebouncing(false);
+       validateAddress(address);
+     }, debounceMs);
+ 
+@@ -256,8 +267,10 @@ export function useAddressValidation(
+   return {
+     validationState,
+     validationResult,
+-    isValidating,
+-    isValid,
++    // Keep the visual feedback idle while typing. Submission already waits
++    // during the debounce, even for a synchronous local check.
++    isValidating: debouncing || isValidating,
++    isValid: !debouncing && !isValidating && isValid,
+     resolvedAddress,
+     isDomain,
+     message,
 diff --git a/packages/shared/src/hooks/useAvailableNetworks.ts b/packages/shared/src/hooks/useAvailableNetworks.ts
 index 1900473..2cde626 100644
 --- a/packages/shared/src/hooks/useAvailableNetworks.ts

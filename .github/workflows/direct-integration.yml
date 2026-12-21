@@ -83,6 +83,9 @@ jobs:
           cd work/upstream
           git apply --whitespace=error ../../tests/direct/upstream-unit.patch
           cd packages/shared
+          test ! -e src/hooks/recipient.test.tsx
+          cp ../../../../tests/chain/recipient.test.tsx src/hooks/recipient.test.tsx
+          pnpm exec vitest run src/hooks/recipient.test.tsx src/hooks/useAddressValidation.test.ts
           pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
             src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
           pnpm exec vitest run src/blockchain/solana/{transfer-request,transaction-request-checks,transaction-request,transfer-request-settlement}.test.ts \
