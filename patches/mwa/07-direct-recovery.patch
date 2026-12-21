@@ -164,10 +164,26 @@ index 27ba9c5..d235112 100644
    // platform's colour scheme is passed in rather than looked up inside the
    // provider. Under the 'system' preference this is what picks the mode.
 diff --git a/apps/mobile/src/settings/RpcSettings.tsx b/apps/mobile/src/settings/RpcSettings.tsx
-index 98af123..f712160 100644
+index 98af123..5a53333 100644
 --- a/apps/mobile/src/settings/RpcSettings.tsx
 +++ b/apps/mobile/src/settings/RpcSettings.tsx
-@@ -95,14 +95,15 @@ export function RpcSettings() {
+@@ -32,6 +32,7 @@ export function RpcSettings() {
+   const [network, setNetwork] = useState<RpcChain>('solana-mainnet');
+   const [editing, edit] = useState<number | null>(null);
+   const [url, setUrl] = useState('');
++  const [pin, setPin] = useState('');
+   const [ws, setWs] = useState('');
+   const [busy, setBusy] = useState(false);
+   const [notice, setNotice] = useState('');
+@@ -46,6 +47,7 @@ export function RpcSettings() {
+     edit(null);
+     setUrl('');
+     setWs('');
++    setPin('');
+     setNotice('');
+   };
+   const close = () => {
+@@ -95,14 +97,15 @@ export function RpcSettings() {
        </Pressable>
      );
    }
@@ -186,7 +202,72 @@ index 98af123..f712160 100644
            disabled={busy || restricted}
            onValueChange={(value) => commit({ [field]: value })}
          />
-@@ -231,10 +232,11 @@ export function RpcSettings() {
+@@ -117,7 +120,7 @@ export function RpcSettings() {
+         <SafeAreaView style={[styles.flex, { backgroundColor: colors.surface.bedrock }]}>
+           <View style={styles.header}>
+             <Text style={[styles.heading, styles.flex, text]}>{tr('title')}</Text>
+-            {button(tr('done'), close)}
++            {button(tr('done'), close, false, 'rpc-done')}
+           </View>
+           {busy ? (
+             <ActivityIndicator />
+@@ -141,7 +144,8 @@ export function RpcSettings() {
+                     clear();
+                     setNetwork(id);
+                   },
+-                  network === id
++                  network === id,
++                  'rpc-chain-' + id
+                 )
+               )}
+             </View>
+@@ -177,6 +181,7 @@ export function RpcSettings() {
+                         edit(i);
+                         setUrl(node.http);
+                         setWs(node.ws ?? '');
++                        setPin(node.genesisHash ?? '');
+                         setNotice('');
+                       })}
+                     {!!custom.length &&
+@@ -186,6 +191,24 @@ export function RpcSettings() {
+               );
+             })}
+             <Text style={text}>{tr('rules')}</Text>
++            {network === 'solana-localnet' && (
++              <>
++                <Text style={text}>{tr('localHint')}</Text>
++                <TextInput
++                  testID="rpc-genesis"
++                  value={pin}
++                  onChangeText={setPin}
++                  accessibilityLabel="Genesis hash"
++                  placeholder="Genesis hash"
++                  placeholderTextColor={colors.text.secondary}
++                  style={[styles.input, text, box]}
++                  autoCapitalize="none"
++                  autoCorrect={false}
++                  autoComplete="off"
++                  editable={!busy}
++                />
++              </>
++            )}
+             <TextInput
+               testID="rpc-http"
+               value={url}
+@@ -221,7 +244,11 @@ export function RpcSettings() {
+                 editing === null ? tr('add') : tr('save'),
+                 () => {
+                   const next = [...custom];
+-                  next[editing ?? next.length] = { http: url.trim(), ws: ws.trim() || undefined };
++                  next[editing ?? next.length] = {
++                    http: url.trim(),
++                    ws: ws.trim() || undefined,
++                    ...(network === 'solana-localnet' ? { genesisHash: pin.trim() } : {}),
++                  };
+                   void update(next);
+                 },
+                 true,
+@@ -231,10 +258,11 @@ export function RpcSettings() {
              </View>
              <Text style={[styles.heading, text]}>{tr('privacy')}</Text>
              {button(tr('optionalOff'), () =>
@@ -348,18 +429,67 @@ index a114f64..ffa5369 100644
    }
  }
 diff --git a/packages/shared/src/api/services/network.ts b/packages/shared/src/api/services/network.ts
-index 4cbe56f..7807491 100644
+index 4cbe56f..bff931d 100644
 --- a/packages/shared/src/api/services/network.ts
 +++ b/packages/shared/src/api/services/network.ts
-@@ -21,7 +21,7 @@ export async function getNetworks(): Promise<NetworkCatalogEntry[]> {
-       environment:
-         n.id === 'solana-mainnet' ? 'mainnet' : n.id === 'solana-testnet' ? 'testnet' : 'devnet',
-       enabled: true,
+@@ -1,3 +1,4 @@
++import { endpoints } from '../../direct/endpoints';
+ import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
+ import { BITCOIN_NETWORKS } from '../../blockchain/bitcoin/networks';
+ import type { NetworkCatalogEntry } from '../../types/blockchain';
+@@ -13,25 +14,33 @@ export async function getNetworks(): Promise<NetworkCatalogEntry[]> {
+     transactions: { active: true },
+   };
+   return [
+-    ...Object.values(SOLANA_NETWORKS).map((n): NetworkCatalogEntry => ({
+-      id: n.id,
+-      blockchain: 'solana',
+-      name: n.name,
+-      config: { ...n.config },
+-      environment:
+-        n.id === 'solana-mainnet' ? 'mainnet' : n.id === 'solana-testnet' ? 'testnet' : 'devnet',
+-      enabled: true,
 -      sections,
-+      sections: { ...sections, collectibles: { active: true } },
-     })),
-     ...Object.values(BITCOIN_NETWORKS).map((n): NetworkCatalogEntry => ({
-       id: n.id,
+-    })),
+-    ...Object.values(BITCOIN_NETWORKS).map((n): NetworkCatalogEntry => ({
+-      id: n.id,
+-      blockchain: 'bitcoin',
+-      name: n.name,
+-      config: {},
+-      environment: n.environment!,
+-      enabled: true,
+-      sections,
+-    })),
++    ...Object.values(SOLANA_NETWORKS)
++      .filter((n) => n.id !== 'solana-localnet' || endpoints.list(n.id).length)
++      .map((n): NetworkCatalogEntry => ({
++        id: n.id,
++        blockchain: 'solana',
++        name: n.name,
++        config: { ...n.config },
++        environment:
++          n.id === 'solana-mainnet'
++            ? 'mainnet'
++            : n.id === 'solana-testnet' || n.id === 'solana-localnet'
++              ? 'testnet'
++              : 'devnet',
++        enabled: true,
++        sections: { ...sections, collectibles: { active: true } },
++      })),
++    ...Object.values(BITCOIN_NETWORKS)
++      .filter((n) => n.id !== 'bitcoin-regtest' || endpoints.list(n.id).length)
++      .map((n): NetworkCatalogEntry => ({
++        id: n.id,
++        blockchain: 'bitcoin',
++        name: n.name,
++        config: {},
++        environment: n.environment!,
++        enabled: true,
++        sections,
++      })),
+   ];
+ }
+ 
 diff --git a/packages/shared/src/api/services/nft-burn.ts b/packages/shared/src/api/services/nft-burn.ts
 index 2b4e21c..337d4c4 100644
 --- a/packages/shared/src/api/services/nft-burn.ts
@@ -488,7 +618,7 @@ index df113fa..4aa0c8b 100644
 -  return data;
  }
 diff --git a/packages/shared/src/api/services/powerups.ts b/packages/shared/src/api/services/powerups.ts
-index 5d9a7af..3c88944 100644
+index 5d9a7af..c0f0278 100644
 --- a/packages/shared/src/api/services/powerups.ts
 +++ b/packages/shared/src/api/services/powerups.ts
 @@ -1,12 +1,4 @@
@@ -505,14 +635,18 @@ index 5d9a7af..3c88944 100644
  import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
  
  /** One entry as the backend sends it, before the client's fail-closed parse. */
-@@ -20,8 +12,11 @@ export interface PowerupAvailabilityEntry {
+@@ -20,8 +12,14 @@ export interface PowerupAvailabilityEntry {
  
  export async function getPowerupAvailability(networkId: string): Promise<unknown> {
    // Only flows built on this device are eligible.
 -  return ['memo', 'payments'].map((id) => ({
 +  const entries: PowerupAvailabilityEntry[] = ['memo', 'payments'].map((id) => ({
      id,
-     enabled: !!SOLANA_NETWORKS[networkId] && networkId !== 'solana-testnet',
+-    enabled: !!SOLANA_NETWORKS[networkId] && networkId !== 'solana-testnet',
++    enabled:
++      !!SOLANA_NETWORKS[networkId] &&
++      networkId !== 'solana-testnet' &&
++      networkId !== 'solana-localnet',
    }));
 +  if (networkId === 'solana-mainnet' && endpoints.optional?.swaps === true)
 +    entries.push({ id: 'swap', enabled: true, provider: 'jupiter' });
@@ -890,10 +1024,10 @@ index 38c2ce9..4d4974c 100644
 +      : null;
  }
 diff --git a/packages/shared/src/api/services/solana-nft.ts b/packages/shared/src/api/services/solana-nft.ts
-index 5aa2c25..617b069 100644
+index 5aa2c25..bdd8e97 100644
 --- a/packages/shared/src/api/services/solana-nft.ts
 +++ b/packages/shared/src/api/services/solana-nft.ts
-@@ -1,194 +1,23 @@
+@@ -1,194 +1,24 @@
 -/**
 - * Solana NFT API Service
 - *
@@ -1094,13 +1228,14 @@ index 5aa2c25..617b069 100644
 +  if (
 +    networkId !== 'solana-mainnet' &&
 +    networkId !== 'solana-testnet' &&
++    networkId !== 'solana-localnet' &&
 +    networkId !== 'solana-devnet'
 +  )
 +    throw Error('Unsupported network');
 +  return collectibles(networkId, address(publicKey));
  }
 diff --git a/packages/shared/src/api/services/staking.ts b/packages/shared/src/api/services/staking.ts
-index 00602c1..5ae37ae 100644
+index 00602c1..80d34e4 100644
 --- a/packages/shared/src/api/services/staking.ts
 +++ b/packages/shared/src/api/services/staking.ts
 @@ -3,6 +3,10 @@
@@ -1114,7 +1249,7 @@ index 00602c1..5ae37ae 100644
  
  export type StakeState = 'activating' | 'active' | 'deactivating' | 'inactive';
  
-@@ -78,13 +82,125 @@ const TIMEOUT = 15000;
+@@ -78,13 +82,126 @@ const TIMEOUT = 15000;
  
  export async function getStakeAccounts(
    networkId: string,
@@ -1129,7 +1264,8 @@ index 00602c1..5ae37ae 100644
 +  if (
 +    networkId !== 'solana-mainnet' &&
 +    networkId !== 'solana-devnet' &&
-+    networkId !== 'solana-testnet'
++    networkId !== 'solana-testnet' &&
++    networkId !== 'solana-localnet'
 +  )
 +    throw Error('Unsupported network');
 +  const rpc = directSolana(networkId).rpc;
@@ -1246,6 +1382,37 @@ index 00602c1..5ae37ae 100644
  }
  
  /** SKR staking exists on mainnet only. */
+diff --git a/packages/shared/src/blockchain/bitcoin/factory.ts b/packages/shared/src/blockchain/bitcoin/factory.ts
+index 52ae752..9a403b6 100644
+--- a/packages/shared/src/blockchain/bitcoin/factory.ts
++++ b/packages/shared/src/blockchain/bitcoin/factory.ts
+@@ -58,6 +58,8 @@ export interface DeriveBitcoinAccountsOptions {
+  */
+ export function mapNetworkIdToLibNetwork(networkId: BitcoinNetworkId): bitcoin.Network {
+   switch (networkId) {
++    case 'bitcoin-regtest':
++      return bitcoin.networks.regtest;
+     case 'bitcoin-testnet':
+       return bitcoin.networks.testnet;
+     case 'bitcoin-mainnet':
+diff --git a/packages/shared/src/blockchain/bitcoin/networks.ts b/packages/shared/src/blockchain/bitcoin/networks.ts
+index 2e6f9ab..debe31a 100644
+--- a/packages/shared/src/blockchain/bitcoin/networks.ts
++++ b/packages/shared/src/blockchain/bitcoin/networks.ts
+@@ -14,6 +14,13 @@ export const BITCOIN_NETWORKS: Record<string, BitcoinNetwork> = {
+       network: bitcoin.networks.bitcoin,
+     },
+   },
++  'bitcoin-regtest': {
++    id: 'bitcoin-regtest',
++    networkId: 'bitcoin-regtest',
++    name: 'Bitcoin Regtest',
++    environment: 'testnet',
++    config: { network: bitcoin.networks.regtest },
++  },
+   'bitcoin-testnet': {
+     id: 'bitcoin-testnet',
+     name: 'Bitcoin Testnet',
 diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
 index c629098..c8ea6a5 100644
 --- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
@@ -1269,6 +1436,31 @@ index c629098..c8ea6a5 100644
        if (aIsSol) return -1;
        if (bIsSol) return 1;
        return (b.usdBalance || 0) - (a.usdBalance || 0);
+diff --git a/packages/shared/src/blockchain/solana/networks.ts b/packages/shared/src/blockchain/solana/networks.ts
+index 4d27b23..22c839e 100644
+--- a/packages/shared/src/blockchain/solana/networks.ts
++++ b/packages/shared/src/blockchain/solana/networks.ts
+@@ -31,6 +31,12 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
+       commitment: 'confirmed',
+     },
+   },
++  'solana-localnet': {
++    id: 'solana-localnet',
++    networkId: 'solana-localnet',
++    name: 'Localnet',
++    config: { nodeUrl: '', commitment: 'confirmed' },
++  },
+   'solana-testnet': {
+     id: 'solana-testnet',
+     networkId: 'solana-testnet',
+@@ -58,6 +64,7 @@ export const SOLANA_TRANSACTION_VERSION: Readonly<Record<SolanaNetworkId, 0 | 1>
+   'solana-mainnet': 1,
+   'solana-devnet': 1,
+   'solana-testnet': 0,
++  'solana-localnet': 0,
+ };
+ 
+ /** The version Send builds for a network. */
 diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
 index d45551e..29b9f66 100644
 --- a/packages/shared/src/blockchain/solana/transfer.ts
@@ -1624,6 +1816,31 @@ index d45551e..29b9f66 100644
    const tokenProgram = await getAccountOwner(rpc, mintAddress);
  
    if (tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS) {
+diff --git a/packages/shared/src/direct/bitcoin.ts b/packages/shared/src/direct/bitcoin.ts
+index 83fd710..b5aedb3 100644
+--- a/packages/shared/src/direct/bitcoin.ts
++++ b/packages/shared/src/direct/bitcoin.ts
+@@ -37,14 +37,18 @@ export interface BitcoinProvider {
+ export class EsploraProvider implements BitcoinProvider {
+   private readonly chain: BitcoinNetworkId;
+   constructor(id: string) {
+-    if (id !== 'bitcoin-mainnet' && id !== 'bitcoin-testnet')
++    if (id !== 'bitcoin-mainnet' && id !== 'bitcoin-testnet' && id !== 'bitcoin-regtest')
+       throw new TransportFailure('restricted');
+     this.chain = id;
+   }
+   private account(owner: string) {
+     bitcoinAddress.toOutputScript(
+       owner,
+-      this.chain === 'bitcoin-mainnet' ? networks.bitcoin : networks.testnet
++      this.chain === 'bitcoin-mainnet'
++        ? networks.bitcoin
++        : this.chain === 'bitcoin-regtest'
++          ? networks.regtest
++          : networks.testnet
+     );
+     return '/address/' + encodeURIComponent(owner);
+   }
 diff --git a/packages/shared/src/direct/collectibles.ts b/packages/shared/src/direct/collectibles.ts
 new file mode 100644
 index 0000000..43b34c1
@@ -1881,10 +2098,22 @@ index 0000000..43b34c1
 +  return { transaction };
 +}
 diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
-index 6f9f30c..3d58d87 100644
+index 6f9f30c..a6c5d7d 100644
 --- a/packages/shared/src/direct/endpoints.ts
 +++ b/packages/shared/src/direct/endpoints.ts
-@@ -11,6 +11,7 @@ export interface Policy {
+@@ -1,3 +1,4 @@
++import { isAddress } from '@solana/kit';
+ import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '@solana/rpc-spec-types';
+ import type { BitcoinNetworkId, SolanaNetworkId } from '../types/blockchain';
+ 
+@@ -5,12 +6,14 @@ export type Chain = SolanaNetworkId | BitcoinNetworkId;
+ export interface Endpoint {
+   http: string;
+   ws?: string;
++  genesisHash?: string;
+ }
+ export interface Policy {
+   customOnly: boolean;
    failover: boolean;
    prices: 'off' | 'jupiter' | 'coingecko';
    images: boolean;
@@ -1892,7 +2121,25 @@ index 6f9f30c..3d58d87 100644
    merchants: boolean;
    nodes: Partial<Record<Chain, Endpoint[]>>;
  }
-@@ -39,11 +40,13 @@ export const initialPolicy = (): Policy => ({
+@@ -18,6 +21,9 @@ export const genesis: Record<Chain, string> = {
+   'solana-mainnet': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+   'solana-devnet': 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
+   'solana-testnet': '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
++  // Local clusters have no universal identity. Require an explicit pin.
++  'solana-localnet': '',
++  'bitcoin-regtest': '0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206',
+   'bitcoin-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
+   'bitcoin-testnet': '000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943',
+ };
+@@ -33,17 +39,21 @@ export const publicNodes: Record<Chain, Endpoint[]> = {
+     { http: 'https://blockstream.info/testnet/api' },
+     { http: 'https://mempool.space/testnet/api' },
+   ],
++  'solana-localnet': [],
++  'bitcoin-regtest': [],
+ };
+ export const initialPolicy = (): Policy => ({
+   customOnly: false,
    failover: true,
    prices: 'off',
    images: false,
@@ -1906,7 +2153,7 @@ index 6f9f30c..3d58d87 100644
    write: (key: string, value: string) => Promise<void>;
  }
  export function isOfficial(host: string) {
-@@ -69,6 +72,7 @@ function clean(raw: string, protocol: string) {
+@@ -69,6 +79,7 @@ function clean(raw: string, protocol: string) {
  }
  export function validatePolicy(policy: Policy) {
    if (
@@ -1914,6 +2161,48 @@ index 6f9f30c..3d58d87 100644
      !policy.nodes ||
      Array.isArray(policy.nodes) ||
      typeof policy.nodes !== 'object' ||
+@@ -88,6 +99,19 @@ export function validatePolicy(policy: Policy) {
+     const seen = new Set<string>();
+     for (const node of nodes) {
+       const url = clean(node.http, 'https:');
++      if (chain === 'solana-localnet' || chain === 'bitcoin-regtest') {
++        if (url.hostname !== '127.0.0.1' || url.search || node.genesisHash !== nodes[0].genesisHash)
++          throw Error('All local nodes must use loopback and the same cluster');
++        if (
++          chain === 'solana-localnet' &&
++          (!node.genesisHash ||
++            !isAddress(node.genesisHash) ||
++            Object.values(genesis).includes(node.genesisHash))
++        )
++          throw Error('Pin a local genesis');
++      }
++      if (chain !== 'solana-localnet' && node.genesisHash !== undefined)
++        throw Error('Public network identity is fixed');
+       if (seen.has(url.href)) throw new Error('Duplicate endpoint');
+       seen.add(url.href);
+       if (chain.startsWith('bitcoin-') && (node.ws || url.search))
+@@ -282,7 +306,8 @@ export class RpcEndpointManager {
+       : (
+           await this.request(node.http.replace(/\/+$/, '') + '/block-height/0', {}, [signal])
+         ).trim();
+-    if (value !== genesis[chain]) throw new TransportFailure('wrongChain');
++    const expected = chain === 'solana-localnet' ? node.genesisHash : genesis[chain];
++    if (!expected || value !== expected) throw new TransportFailure('wrongChain');
+   }
+   private async check(chain: Chain, node: Endpoint, signal: AbortSignal, force = false) {
+     const id = chain + ' ' + node.http;
+@@ -301,8 +326,9 @@ export class RpcEndpointManager {
+   async probe(chain: Chain, node: Endpoint) {
+     await this.pending;
+     if (
+-      !this.list(chain).some((x) => x.http === node.http) ||
+-      node.ws !== this.list(chain).find((x) => x.http === node.http)?.ws
++      !this.list(chain).some(
++        (x) => x.http === node.http && node.ws === x.ws && node.genesisHash === x.genesisHash
++      )
+     )
+       throw new TransportFailure('restricted');
+     const start = Date.now(),
 diff --git a/packages/shared/src/direct/images.ts b/packages/shared/src/direct/images.ts
 new file mode 100644
 index 0000000..343fa8b
@@ -2646,8 +2935,49 @@ index d932fe7..36259e2 100644
        }),
      [
        accountId,
+diff --git a/packages/shared/src/hooks/useAvailableNetworks.ts b/packages/shared/src/hooks/useAvailableNetworks.ts
+index 1900473..2cde626 100644
+--- a/packages/shared/src/hooks/useAvailableNetworks.ts
++++ b/packages/shared/src/hooks/useAvailableNetworks.ts
+@@ -11,6 +11,8 @@
+ 
+ import { useMemo, useState, useEffect } from 'react';
+ import { useUserConfig, type UseUserConfigParams } from './useUserConfig';
++import { endpoints } from '../direct/endpoints';
++import { useSyncExternalStore } from 'react';
+ import { SOLANA_NETWORKS } from '../blockchain/solana/networks';
+ import { BITCOIN_NETWORKS } from '../blockchain/bitcoin/networks';
+ import { ETHEREUM_NETWORKS } from '../blockchain/ethereum/networks';
+@@ -51,8 +53,8 @@ export interface UseAvailableNetworksResult {
+  * Mainnet networks are shown first, followed by dev/test networks.
+  */
+ const NETWORK_ORDER = {
+-  solana: ['solana-mainnet', 'solana-devnet', 'solana-testnet'],
+-  bitcoin: ['bitcoin-mainnet', 'bitcoin-testnet'],
++  solana: ['solana-mainnet', 'solana-devnet', 'solana-testnet', 'solana-localnet'],
++  bitcoin: ['bitcoin-mainnet', 'bitcoin-testnet', 'bitcoin-regtest'],
+   ethereum: ['ethereum-mainnet', 'ethereum-sepolia'],
+ };
+ 
+@@ -294,6 +296,7 @@ export function useAvailableNetworks(
+   } = useUserConfig(params);
+   const developerNetworks = params.developerNetworks ?? configDeveloperNetworks;
+   const { heldNetworkIds, activeNetworkId } = params;
++  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
+   const [apiMerged, setApiMerged] = useState(false);
+   const [apiNetworks, setApiNetworks] = useState<NetworkCatalogEntry[]>([]);
+ 
+@@ -313,7 +316,7 @@ export function useAvailableNetworks(
+     return () => {
+       cancelled = true;
+     };
+-  }, []);
++  }, [revision]);
+ 
+   const networks = useMemo<NetworksByBlockchain>(() => {
+     const enabledApiNetworks = apiNetworks.filter((network) => network.enabled);
 diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
-index d9c2d52..8c0d0c7 100644
+index d9c2d52..d98f991 100644
 --- a/packages/shared/src/hooks/useBalance.ts
 +++ b/packages/shared/src/hooks/useBalance.ts
 @@ -1,3 +1,4 @@
@@ -2655,18 +2985,17 @@ index d9c2d52..8c0d0c7 100644
  /**
   * useBalance Hook
   *
-@@ -23,8 +24,8 @@
- 
+@@ -24,7 +25,8 @@
  import { sha256 } from '@noble/hashes/sha256';
  import { Buffer } from 'buffer';
--import { endpoints } from '../direct/endpoints';
+ import { endpoints } from '../direct/endpoints';
 -import { useCallback, useEffect, useState } from 'react';
 +import { snapshots } from '../direct/snapshots';
 +import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
  import { useQuery } from '@tanstack/react-query';
  import type { SolanaReadAccount } from '../blockchain/solana';
  import type { BitcoinAccount } from '../blockchain/bitcoin';
-@@ -132,7 +133,7 @@ async function fetchSolanaBalance(
+@@ -132,7 +134,7 @@ async function fetchSolanaBalance(
        // Native SOL has no mint; routers identify it by the wrapped-SOL
        // pubkey. The previous literal 'solana' propagated to build requests as
        // outputMint=solana and the router rejected it → 404 No route found.
@@ -2675,7 +3004,7 @@ index d9c2d52..8c0d0c7 100644
        // Native SOL is the coin page `solana`, never the wrapped mint's
        // `wrapped-solana` a token-list entry may carry.
        coingeckoId: !item.mint ? 'solana' : item.coingeckoId || undefined,
-@@ -163,7 +164,7 @@ async function fetchSolanaBalance(
+@@ -163,7 +165,7 @@ async function fetchSolanaBalance(
    } catch (error) {
      // Rethrow so react-query records the failure and `error`/`hasErrors`
      // surface in the UI instead of rendering an empty wallet.
@@ -2684,7 +3013,7 @@ index d9c2d52..8c0d0c7 100644
      throw error;
    }
  }
-@@ -207,7 +208,7 @@ async function fetchBitcoinBalance(bitcoinAccount: BitcoinAccount): Promise<Wall
+@@ -207,7 +209,7 @@ async function fetchBitcoinBalance(bitcoinAccount: BitcoinAccount): Promise<Wall
        last24HoursChangePercent,
      };
    } catch (error) {
@@ -2693,7 +3022,7 @@ index d9c2d52..8c0d0c7 100644
      throw error;
    }
  }
-@@ -252,7 +253,7 @@ async function fetchEthereumBalance(ethereumAccount: EthereumAccount): Promise<W
+@@ -252,7 +254,7 @@ async function fetchEthereumBalance(ethereumAccount: EthereumAccount): Promise<W
        last24HoursChangePercent,
      };
    } catch (error) {
@@ -2702,21 +3031,28 @@ index d9c2d52..8c0d0c7 100644
      throw error;
    }
  }
-@@ -320,9 +321,26 @@ export function useBalance({
+@@ -320,9 +322,32 @@ export function useBalance({
    const accountId = account?.getReceiveAddress() ?? '';
    const enabled = !skip && !!account && !!networkId && !!accountId;
  
 +  // Keep offline views outside the live query and transaction builder.
++  const localPin = useSyncExternalStore(endpoints.subscribe, () =>
++    networkId === 'solana-localnet'
++      ? (endpoints.list(networkId)[0]?.genesisHash ?? 'unconfigured')
++      : undefined
++  );
++  const cluster = localPin ? [localPin] : [];
 +  const key =
 +    'balance_' +
-+    Buffer.from(sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam])))).toString(
-+      'hex'
-+    );
++    Buffer.from(
++      sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam, ...cluster])))
++    ).toString('hex');
 +  type Snapshot = { key: string; at: number; balance: WalletBalance };
 +  const generation = useSyncExternalStore(snapshots.subscribe, snapshots.generation);
    const query = useQuery<WalletBalance, Error>({
-     queryKey: queryKeys.balance({ accountId, networkId, includeSpam }),
+-    queryKey: queryKeys.balance({ accountId, networkId, includeSpam }),
 -    queryFn: () => fetchBalanceForAccount(account!, networkId, includeSpam),
++    queryKey: [...queryKeys.balance({ accountId, networkId, includeSpam }), ...cluster],
 +    queryFn: async ({ signal }) => {
 +      const balance = await fetchBalanceForAccount(account!, networkId, includeSpam);
 +      if (!signal.aborted) {
@@ -2730,7 +3066,7 @@ index d9c2d52..8c0d0c7 100644
      enabled,
      staleTime: 15_000,
      refetchOnMount: 'always',
-@@ -370,26 +388,13 @@ export function useBalance({
+@@ -370,26 +395,13 @@ export function useBalance({
      await refetch();
    }, [enabled, refetch]);
  
@@ -2762,7 +3098,7 @@ index d9c2d52..8c0d0c7 100644
        .then((raw) => {
          if (!active || !raw) return;
          const saved: Snapshot = JSON.parse(raw);
-@@ -400,14 +405,14 @@ export function useBalance({
+@@ -400,14 +412,14 @@ export function useBalance({
            saved.at <= Date.now() &&
            Array.isArray(saved.balance?.items)
          )
@@ -2830,6 +3166,60 @@ index 5820dbc..5a6015a 100644
 +  if (provider === 'jupiter' && networkId === 'solana-mainnet')
 +    return { text: 'Data provided by Jupiter', url: 'https://jup.ag/' };
 +  return null;
+ }
+diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
+index c839585..0ebcd21 100644
+--- a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
++++ b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
+@@ -1,4 +1,5 @@
+-import { useEffect, useRef } from 'react';
++import { endpoints } from '../direct/endpoints';
++import { useEffect, useRef, useSyncExternalStore } from 'react';
+ 
+ import { useAccountsContext } from '../contexts/AccountsContext';
+ import { ensureMirrorNetworks } from '../utils/derived-accounts';
+@@ -23,6 +24,7 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+   const { ready, locked, activeAccount } = accountState;
+   // One attempt per wallet per session: a failure that repeats every render
+   // would re-derive on every keystroke elsewhere in the app.
++  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
+   const attemptedRef = useRef<string | null>(null);
+ 
+   useEffect(() => {
+@@ -32,13 +34,23 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+     const missing = Object.keys(networksAccounts)
+       .flatMap((held) =>
+         held === 'solana-mainnet'
+-          ? [MIRROR_NETWORK_IDS[held], 'solana-testnet']
+-          : [MIRROR_NETWORK_IDS[held]]
++          ? [
++              MIRROR_NETWORK_IDS[held],
++              'solana-testnet',
++              ...(endpoints.list('solana-localnet').length ? ['solana-localnet'] : []),
++            ]
++          : [
++              MIRROR_NETWORK_IDS[held],
++              ...(held === 'bitcoin-mainnet' && endpoints.list('bitcoin-regtest').length
++                ? ['bitcoin-regtest']
++                : []),
++            ]
+       )
+       .filter((mirror) => !!mirror && !networksAccounts[mirror]?.some(Boolean));
+     if (missing.length === 0) return;
+-    if (attemptedRef.current === activeAccount.id) return;
+-    attemptedRef.current = activeAccount.id;
++    const attempt = activeAccount.id + '-' + revision;
++    if (attemptedRef.current === attempt) return;
++    attemptedRef.current = attempt;
+ 
+     // Locking mid-derivation drops the result on the floor rather than writing
+     // it after the vault closed.
+@@ -56,5 +68,5 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+     return () => {
+       cancelled = true;
+     };
+-  }, [enabled, ready, locked, activeAccount, accountActions]);
++  }, [enabled, ready, locked, activeAccount, accountActions, revision]);
  }
 diff --git a/packages/shared/src/hooks/useNetworkPowerups.ts b/packages/shared/src/hooks/useNetworkPowerups.ts
 index 977bad0..4f7a1d8 100644
@@ -2944,7 +3334,7 @@ index a6d2c86..be45b88 100644
 +export { snapshots as balanceSnapshots } from './direct/snapshots';
 +export { remoteImage } from './direct/images';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 27f9669..3b662a8 100644
+index 27f9669..c126f06 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
 @@ -1,5 +1,9 @@
@@ -2957,7 +3347,15 @@ index 27f9669..3b662a8 100644
      "networkName": "Network",
      "mint": "Mint address",
      "units": "Amount in base units",
-@@ -45,6 +49,13 @@
+@@ -25,6 +29,7 @@
+     "invalid": "Could not save. Check URLs, duplicates and available space.",
+     "none": "No allowed endpoints",
+     "healthy": "Network verified",
++    "localHint": "Use HTTPS on 127.0.0.1 only. Enter the genesis hash from your own validator, then enable Developer Networks.",
+     "probeFailed": "Connection or network check failed",
+     "primary": "Primary",
+     "fallback": "Backup",
+@@ -45,6 +50,13 @@
      "timeout": "Timed out",
      "rejected": "Rejected",
      "snapshot": "Cached balance · {{time}}",
@@ -2972,7 +3370,7 @@ index 27f9669..3b662a8 100644
      "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
      "retry": "Retry verification"
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 9214237..618d996 100644
+index 9214237..e63897c 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
 @@ -1,5 +1,9 @@
@@ -2985,7 +3383,15 @@ index 9214237..618d996 100644
      "networkName": "Red",
      "mint": "Dirección del token",
      "units": "Cantidad en unidades mínimas",
-@@ -45,6 +49,13 @@
+@@ -25,6 +29,7 @@
+     "invalid": "No se pudo guardar. Revisá las URL, los duplicados y el espacio disponible.",
+     "none": "Sin nodos permitidos",
+     "healthy": "Red verificada",
++    "localHint": "Utiliza solo HTTPS en 127.0.0.1. Introduce el hash de génesis de tu validador y activa las redes de desarrollo.",
+     "probeFailed": "Falló la conexión o la verificación de red",
+     "primary": "Principal",
+     "fallback": "Respaldo",
+@@ -45,6 +50,13 @@
      "timeout": "Tiempo agotado",
      "rejected": "Rechazado",
      "snapshot": "Saldo guardado · {{time}}",
@@ -2999,6 +3405,24 @@ index 9214237..618d996 100644
      "unsupported": "Transferencia bloqueada por una restricción del token o de la cuenta.",
      "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
      "retry": "Volver a verificar"
+diff --git a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts b/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
+index b08e5bc..f4d324c 100644
+--- a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
++++ b/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
+@@ -220,9 +220,10 @@ export function statusViewFor(request: PaymentRequest, now: number): PaymentRequ
+     state,
+     rows,
+     signature: settlement?.signature,
+-    explorer: settlement
+-      ? { txHash: settlement.signature, blockchain: 'SOLANA', environment: request.networkId }
+-      : undefined,
++    explorer:
++      settlement && request.networkId !== 'solana-localnet'
++        ? { txHash: settlement.signature, blockchain: 'SOLANA', environment: request.networkId }
++        : undefined,
+     checkFailed: !!request.lastCheckError,
+   };
+ }
 diff --git a/packages/shared/src/powerups/swap/api.ts b/packages/shared/src/powerups/swap/api.ts
 index 58f78f0..f985213 100644
 --- a/packages/shared/src/powerups/swap/api.ts
@@ -3097,6 +3521,28 @@ index ec6bea2..bd8eefe 100644
    ];
  
    const summary = `${withSymbol(amountIn, inSymbol)} → ${withSymbol(amountOut, outSymbol)}`;
+diff --git a/packages/shared/src/types/blockchain.ts b/packages/shared/src/types/blockchain.ts
+index 0cdbc9e..4339e0b 100644
+--- a/packages/shared/src/types/blockchain.ts
++++ b/packages/shared/src/types/blockchain.ts
+@@ -63,14 +63,15 @@ export interface NetworksByBlockchain {
+  * Previously defined in api/services/solana.ts and duplicated as local
+  * `NetworkId` in api/services/tokens.ts, nft-burn.ts, and price.ts.
+  */
+-export type SolanaNetworkId = 'solana-mainnet' | 'solana-devnet' | 'solana-testnet';
++export type SolanaNetworkId =
++  'solana-mainnet' | 'solana-devnet' | 'solana-testnet' | 'solana-localnet';
+ 
+ /**
+  * Bitcoin network identifier.
+  *
+  * Previously defined in api/services/bitcoin.ts.
+  */
+-export type BitcoinNetworkId = 'bitcoin-mainnet' | 'bitcoin-testnet';
++export type BitcoinNetworkId = 'bitcoin-mainnet' | 'bitcoin-testnet' | 'bitcoin-regtest';
+ 
+ /**
+  * Ethereum network identifier.
 diff --git a/packages/shared/src/types/send.ts b/packages/shared/src/types/send.ts
 index 0934a4a..6b93dc9 100644
 --- a/packages/shared/src/types/send.ts
@@ -3134,3 +3580,60 @@ index 8ae9f92..5ba5b72 100644
 +export function splMint(route: string): string {
 +  return route === WRAPPED_SOL_ROUTE ? SOL_CONSTANTS.ADDRESS : route;
 +}
+diff --git a/packages/shared/src/utils/network.ts b/packages/shared/src/utils/network.ts
+index 9b921b8..3f4f425 100644
+--- a/packages/shared/src/utils/network.ts
++++ b/packages/shared/src/utils/network.ts
+@@ -35,6 +35,10 @@ export function getNetworkLabel(blockchain: string): string | null {
+   switch (blockchain) {
+     case 'solana-devnet':
+       return 'Devnet';
++    case 'solana-localnet':
++      return 'Localnet';
++    case 'bitcoin-regtest':
++      return 'Regtest';
+     case 'solana-testnet':
+       return 'Testnet';
+     case 'bitcoin-testnet':
+@@ -128,6 +132,8 @@ export function isMainnetNetworkId(networkId: string): boolean {
+  * unknown id). The inverse of {@link MIRROR_NETWORK_IDS}.
+  */
+ export function getMainnetSibling(networkId: string): string | undefined {
++  if (networkId === 'bitcoin-regtest') return 'bitcoin-mainnet';
++  if (networkId === 'solana-localnet') return 'solana-mainnet';
+   return networkId === 'solana-testnet' ? 'solana-mainnet' : MAINNET_BY_MIRROR[networkId];
+ }
+ 
+diff --git a/packages/shared/src/utils/networkDisplay.ts b/packages/shared/src/utils/networkDisplay.ts
+index 9484ea0..933bee5 100644
+--- a/packages/shared/src/utils/networkDisplay.ts
++++ b/packages/shared/src/utils/networkDisplay.ts
+@@ -16,6 +16,8 @@ export interface NetworkDisplayInfo {
+ 
+ export const NETWORK_DISPLAY: Record<string, NetworkDisplayInfo> = {
+   'solana-mainnet': { symbol: 'SOL', name: 'Solana', blockchain: 'solana' },
++  'solana-localnet': { symbol: 'SOL', name: 'Solana Localnet', blockchain: 'solana' },
++  'bitcoin-regtest': { symbol: 'BTC', name: 'Bitcoin Regtest', blockchain: 'bitcoin' },
+   'solana-testnet': { symbol: 'SOL', name: 'Solana Testnet', blockchain: 'solana' },
+   'solana-devnet': { symbol: 'SOL', name: 'Solana Devnet', blockchain: 'solana' },
+   'bitcoin-mainnet': { symbol: 'BTC', name: 'Bitcoin', blockchain: 'bitcoin' },
+diff --git a/packages/shared/src/utils/url.ts b/packages/shared/src/utils/url.ts
+index a867038..10791b6 100644
+--- a/packages/shared/src/utils/url.ts
++++ b/packages/shared/src/utils/url.ts
+@@ -217,6 +217,7 @@ export function formatOrigin(origin: string): string {
+  * @returns Solana Explorer URL
+  */
+ export function getExplorerUrl(signature: string, networkId: string): string {
++  if (networkId === 'solana-localnet' || networkId === 'bitcoin-regtest') return '';
+   const cluster =
+     networkId === 'solana-devnet'
+       ? '?cluster=devnet'
+@@ -234,6 +235,7 @@ export function getExplorerUrl(signature: string, networkId: string): string {
+  * @returns Solscan URL
+  */
+ export function getSolscanUrl(signature: string, networkId: string): string {
++  if (networkId === 'solana-localnet' || networkId === 'bitcoin-regtest') return '';
+   const cluster =
+     networkId === 'solana-devnet'
+       ? '?cluster=devnet'
