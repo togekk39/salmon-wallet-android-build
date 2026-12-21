@@ -108,12 +108,25 @@ device shell wm dismiss-keyguard
 device shell cmd connectivity airplane-mode enable
 device shell svc wifi disable
 device shell svc data disable
-for _ in {1..30}; do
+# Android can briefly bring the virtual modem online late during boot.
+# Require five consecutive isolated samples before installing anything.
+stable=0
+for _ in {1..75}; do
   device shell dumpsys connectivity > "$private/network" || fail 'network state unavailable'
   if grep -Eq 'Active default network: none([[:space:]]|$)' "$private/network" &&
-      [[ $(device shell settings get global airplane_mode_on) == 1 ]]; then break; fi
+      [[ $(device shell settings get global airplane_mode_on) == 1 ]]; then
+    stable=$((stable + 1))
+    if (( stable >= 5 )); then break; fi
+  else
+    stable=0
+    device shell cmd connectivity airplane-mode enable
+    device shell svc wifi disable
+    device shell svc data disable
+  fi
   sleep 1
 done
+(( stable >= 5 )) || fail 'initial offline state did not stabilize'
+echo 'PASS emulator stayed offline for five samples before installation'
 
 offline() {
   [[ $(device shell settings get global airplane_mode_on) == 1 ]] || fail 'airplane mode not enabled'

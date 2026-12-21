@@ -2,7 +2,7 @@ name: Direct Release network and offline acceptance
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-traffic.yml, 'tests/network/**']
+    paths: [.github/workflows/direct-traffic.yml, scripts/emulator-smoke.sh, 'tests/network/**']
 permissions:
   contents: read
   actions: read
