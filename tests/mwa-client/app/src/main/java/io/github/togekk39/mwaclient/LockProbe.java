@@ -125,6 +125,7 @@ public final class LockProbe extends Instrumentation {
                         id.equals("account-add-name-input") ? "OfflineOne" : "OfflineTwo");
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
                 } else if (accountTest && (id.equals("account-add-confirm-button") ||
+                    id.equals("test-other-card") || id.equals("test-watch-card") ||
                     id.equals("account-name-save-button") || id.equals("account-add-watch-only-continue-button"))) {
                     ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 } else if (settings && id.equals("rpc-save")) {

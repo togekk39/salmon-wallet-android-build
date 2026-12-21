@@ -205,8 +205,20 @@ def exercise_primary_and_backup():
     def probe(expected):
         try:
             connect()
-            tap("rpc-test-0")
-            check(expected in wait("node-healthy", "node-failed"), "unexpected network identity")
+            # AVD connectivity reports an active network before the public
+            # endpoint necessarily accepts requests. Never retry a wrong-chain
+            # success, and require an actual verified Mainnet response.
+            for attempt in range(3):
+                time.sleep(2 + 3 * attempt)
+                tap("rpc-test-0")
+                outcome = wait("node-healthy", "node-failed")
+                if expected in outcome:
+                    return
+                if expected != "node-healthy":
+                    break
+                print("Mainnet verification failed on attempt", attempt + 1, flush=True)
+            report()
+            raise SystemExit("Unexpected network identity or unresponsive primary")
         finally:
             disconnect()
 
@@ -323,14 +335,14 @@ def account_flow(password):
     action("account-name-input")
     action("account-name-save-button")
     wait("test-watch-renamed")
-    tap("test-watch-card")
+    action("test-watch-card")
     wait("wallet-header-copy-address")
     cold_unlock(password)
     wallets()
     wait("test-watch-active")
     wait("test-watch-renamed")
     print("PASS offline rename and active wallet persisted across force-stop and password unlock", flush=True)
-    tap("test-other-card")
+    action("test-other-card")
     wait("wallet-header-copy-address")
     wallets()
     check("test-watch-active" not in wait("test-watch-card"), "wallet did not switch")
