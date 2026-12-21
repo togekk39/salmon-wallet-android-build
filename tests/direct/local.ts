@@ -63,15 +63,13 @@ const server = createServer(
     const body = Buffer.concat(chunks);
     const json = JSON.parse(body.toString());
     if (req.url === "/malformed" && json.method === "getBalance") {
-      res
-        .writeHead(200, { "content-type": "application/json" })
-        .end(
-          JSON.stringify({
-            id: json.id,
-            jsonrpc: "2.0",
-            result: { value: "not-a-balance" },
-          }),
-        );
+      res.writeHead(200, { "content-type": "application/json" }).end(
+        JSON.stringify({
+          id: json.id,
+          jsonrpc: "2.0",
+          result: { value: "not-a-balance" },
+        }),
+      );
       return;
     }
     if (json.method === "sendTransaction") {
@@ -1108,6 +1106,71 @@ assert.equal(posts, revisionPosts);
 await endpoints.save(originalPolicy);
 console.log(
   "PASS policy change invalidates pending review and disables all optional providers",
+);
+import { signTransaction, getTransactionDecoder } from "@solana/kit";
+import { buildPowerup } from "../../work/upstream/packages/shared/src/powerups/backend/api";
+import { getPowerupAvailability } from "../../work/upstream/packages/shared/src/api/services/powerups";
+import {
+  parsePowerupSwitches,
+  toPowerupAllowlist,
+} from "../../work/upstream/packages/shared/src/utils/powerupSwitches";
+const catalog = async (network) =>
+  toPowerupAllowlist(
+    parsePowerupSwitches(await getPowerupAvailability(network)),
+  );
+assert((await catalog("solana-mainnet")).enabled.includes("skr"));
+assert(!(await catalog("solana-devnet")).enabled.includes("skr"));
+assert(!(await catalog("solana-mainnet")).enabled.includes("swap"));
+console.log(
+  "PASS local catalogue exposes SKR only on mainnet with optional swap off",
+);
+const note = "Agave · 公開測試 ✨";
+const envelope = await buildPowerup("memo", chain, {
+  publicKey: sender.address,
+  note,
+});
+assert.equal(envelope.noteBytes, Buffer.byteLength(note));
+assert.equal(envelope.note, note);
+assert.equal(envelope.salmonFee, null);
+await assert.rejects(
+  buildPowerup("memo", chain, {
+    publicKey: sender.address,
+    note: "測".repeat(86),
+  }),
+);
+await assert.rejects(
+  buildPowerup("unknown", chain, { publicKey: sender.address, note }),
+);
+const wire = getTransactionDecoder().decode(
+  Buffer.from(envelope.transaction, "base64"),
+);
+const signedMemo = await signTransaction([sender.keyPair], wire);
+const memoSig = await r
+  .sendTransaction(getBase64EncodedWireTransaction(signedMemo), {
+    encoding: "base64",
+    preflightCommitment: "confirmed",
+  })
+  .send();
+assert.equal(memoSig, getSignatureFromTransaction(signedMemo));
+await settled(memoSig);
+const recorded = await r
+  .getTransaction(memoSig, {
+    encoding: "jsonParsed",
+    maxSupportedTransactionVersion: 0,
+    commitment: "confirmed",
+  })
+  .send();
+assert.equal(recorded.meta.err, null);
+assert.equal(recorded.transaction.message.instructions.length, 1);
+const [memoIx] = recorded.transaction.message.instructions;
+assert.equal(memoIx.programId, "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+assert.equal(memoIx.parsed, note);
+assert.equal(
+  recorded.meta.preBalances[0] - recorded.meta.postBalances[0],
+  recorded.meta.fee,
+);
+console.log(
+  "PASS device-built UTF-8 Memo, exact content on Agave, only fee debited and oversized input refused",
 );
 const previous = posts;
 const expired = await r.getLatestBlockhash().send();

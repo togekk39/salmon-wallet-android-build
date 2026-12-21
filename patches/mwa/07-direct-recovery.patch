@@ -618,7 +618,7 @@ index df113fa..4aa0c8b 100644
 -  return data;
  }
 diff --git a/packages/shared/src/api/services/powerups.ts b/packages/shared/src/api/services/powerups.ts
-index 5d9a7af..c0f0278 100644
+index 5d9a7af..f22e1ce 100644
 --- a/packages/shared/src/api/services/powerups.ts
 +++ b/packages/shared/src/api/services/powerups.ts
 @@ -1,12 +1,4 @@
@@ -635,7 +635,7 @@ index 5d9a7af..c0f0278 100644
  import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
  
  /** One entry as the backend sends it, before the client's fail-closed parse. */
-@@ -20,8 +12,14 @@ export interface PowerupAvailabilityEntry {
+@@ -20,8 +12,15 @@ export interface PowerupAvailabilityEntry {
  
  export async function getPowerupAvailability(networkId: string): Promise<unknown> {
    // Only flows built on this device are eligible.
@@ -648,6 +648,7 @@ index 5d9a7af..c0f0278 100644
 +      networkId !== 'solana-testnet' &&
 +      networkId !== 'solana-localnet',
    }));
++  if (networkId === 'solana-mainnet') entries.push({ id: 'skr', enabled: true });
 +  if (networkId === 'solana-mainnet' && endpoints.optional?.swaps === true)
 +    entries.push({ id: 'swap', enabled: true, provider: 'jupiter' });
 +  return entries;
@@ -1857,10 +1858,10 @@ index 83fd710..b5aedb3 100644
    }
 diff --git a/packages/shared/src/direct/collectibles.ts b/packages/shared/src/direct/collectibles.ts
 new file mode 100644
-index 0000000..43b34c1
+index 0000000..2afbb13
 --- /dev/null
 +++ b/packages/shared/src/direct/collectibles.ts
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,261 @@
 +import { Buffer } from 'buffer';
 +import {
 +  AccountRole,
@@ -1902,7 +1903,18 @@ index 0000000..43b34c1
 +  if (!ok) throw Error('Unverified collectible');
 +}
 +const clean = (s: string) =>
-+  s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').trim();
++  Array.from(s)
++    .filter((c) => {
++      const n = c.charCodeAt(0);
++      return (
++        n >= 0x20 &&
++        (n < 0x7f || n > 0x9f) &&
++        (n < 0x202a || n > 0x202e) &&
++        (n < 0x2066 || n > 0x2069)
++      );
++    })
++    .join('')
++    .trim();
 +function decodeMetadata(bytes: Buffer, mint: Address) {
 +  // Metaplex MetadataV1, Borsh layout. Never dereference arbitrary URI fields.
 +  let offset = 0;
@@ -3602,6 +3614,119 @@ index 9214237..e63897c 100644
      "unsupported": "Transferencia bloqueada por una restricción del token o de la cuenta.",
      "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
      "retry": "Volver a verificar"
+diff --git a/packages/shared/src/powerups/backend/api.ts b/packages/shared/src/powerups/backend/api.ts
+index a747935..8997bfb 100644
+--- a/packages/shared/src/powerups/backend/api.ts
++++ b/packages/shared/src/powerups/backend/api.ts
+@@ -1,19 +1,71 @@
+-/**
+- * The one backend call a transaction-building Powerup makes (spec 029 §5.1):
+- * GET /v1/{networkId}/powerups/{id}/build with the Powerup's own query
+- * parameters. Errors are thrown as the client's `ApiError` unchanged — the
+- * code is what the screen renders from, so nothing here may swallow it.
+- */
+-import { apiClient } from '../../api/client';
++/** Preserve the extension interface. Only the device's memo builder is available here. */
++import {
++  address,
++  appendTransactionMessageInstruction,
++  compileTransaction,
++  createNoopSigner,
++  createTransactionMessage,
++  getBase64EncodedWireTransaction,
++  pipe,
++  setTransactionMessageFeePayer,
++  setTransactionMessageLifetimeUsingBlockhash,
++} from '@solana/kit';
++import { getAddMemoInstruction } from '@solana-program/memo';
++import { MEMO_PROGRAM } from '../../core/verify/solana-programs';
++import { assertSolanaTransactionMatches } from '../../core/verify/solana-transaction';
++import { endpoints } from '../../direct/endpoints';
++import { directSolana } from '../../direct/rpc';
+ import type { PowerupBuildEnvelope } from './types';
+ 
+-export async function buildPowerup<T extends PowerupBuildEnvelope = PowerupBuildEnvelope>(
++export async function buildPowerup(
+   id: string,
+   networkId: string,
+   params: Record<string, string | number>
+-): Promise<T> {
+-  const { data } = await apiClient.get<T>(`/v1/${networkId}/powerups/${id}/build`, { params });
+-  return data;
++): Promise<PowerupBuildEnvelope & { note: string; noteBytes: number }> {
++  if (
++    id !== 'memo' ||
++    (networkId !== 'solana-mainnet' &&
++      networkId !== 'solana-devnet' &&
++      networkId !== 'solana-localnet') ||
++    typeof params.note !== 'string' ||
++    typeof params.publicKey !== 'string'
++  )
++    throw Error('Unsupported powerup');
++  const note = params.note;
++  const noteBytes = new TextEncoder().encode(note).length;
++  // Reject unpaired UTF-16 surrogates instead of publishing replacement text.
++  if (!note.trim() || noteBytes > 256 || /[\uD800-\uDFFF]/u.test(note))
++    throw Error('Invalid public note');
++  const payer = address(params.publicKey),
++    revision = endpoints.version();
++  const { value: lifetime } = await directSolana(networkId)
++    .rpc.getLatestBlockhash({ commitment: 'confirmed' })
++    .send();
++  const instruction = getAddMemoInstruction(
++    { memo: note, signers: [createNoopSigner(payer)] },
++    { programAddress: address(MEMO_PROGRAM) }
++  );
++  const message = pipe(
++    createTransactionMessage({ version: 0 }),
++    (m) => setTransactionMessageFeePayer(payer, m),
++    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
++    (m) => appendTransactionMessageInstruction(instruction, m)
++  );
++  const transaction = getBase64EncodedWireTransaction(compileTransaction(message));
++  assertSolanaTransactionMatches(transaction, { feePayer: payer, allowedPrograms: [MEMO_PROGRAM] });
++  if (revision !== endpoints.version()) throw Error('Network settings changed');
++  return {
++    provider: null,
++    providerDisplayName: 'SPL Memo',
++    attribution: null,
++    transaction,
++    expiresAt: new Date(Date.now() + 20000).toISOString(),
++    salmonFee: null,
++    routeFee: null,
++    contributor: null,
++    note,
++    noteBytes,
++  };
+ }
+ 
+ export type BuildPowerupFn = typeof buildPowerup;
+diff --git a/packages/shared/src/powerups/backend/types.ts b/packages/shared/src/powerups/backend/types.ts
+index 744d582..ed085aa 100644
+--- a/packages/shared/src/powerups/backend/types.ts
++++ b/packages/shared/src/powerups/backend/types.ts
+@@ -1,6 +1,6 @@
+ /**
+- * The envelope every transaction-building Powerup receives from the Salmon
+- * backend (spec 029 §5.1), flat, with the Powerup's own typed display fields
++ * The interface used by the local Powerup builders (spec 029 §5.1), with
++ * the Powerup's own typed display fields
+  * spread beside it.
+  */
+ 
+diff --git a/packages/shared/src/powerups/memo/useMemoScreenLogic.ts b/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
+index bc9d1b4..1de5cce 100644
+--- a/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
++++ b/packages/shared/src/powerups/memo/useMemoScreenLogic.ts
+@@ -115,7 +115,7 @@ export function useMemoScreenLogic({
+     setIsConfirming(true);
+     setError(null);
+     try {
+-      const envelope = await buildMemo<MemoBuildEnvelope>('memo', networkId, { publicKey, note });
++      const envelope = await buildMemo('memo', networkId, { publicKey, note });
+       // Resolves once the user has read core's receipt and closed it.
+       await requestSignature(buildMemoProposal(envelope, networkId as SolanaNetworkId));
+       setNoteState('');
 diff --git a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts b/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
 index b08e5bc..f4d324c 100644
 --- a/packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts
@@ -3668,6 +3793,19 @@ index dca8ead..cf13c88 100644
      "available": "Disponible",
      "unstaking": "Retirándose",
      "withdrawable": "Retirable desde"
+diff --git a/packages/shared/src/powerups/skr/manifest.ts b/packages/shared/src/powerups/skr/manifest.ts
+index f84bd09..a2dacbb 100644
+--- a/packages/shared/src/powerups/skr/manifest.ts
++++ b/packages/shared/src/powerups/skr/manifest.ts
+@@ -3,7 +3,7 @@ import type { PowerupManifest } from '../manifest';
+ /**
+  * SKR (spec 039): what the wallet holds in Solana Mobile's SKR staking —
+  * liquid and staked, earned, guardian, history. Read-only: it builds no
+- * transaction, and its data comes from the Salmon backend (`/skr/stake`).
++ * transaction. The device verifies the public staking accounts through RPC.
+  */
+ export const skrManifest = {
+   id: 'skr',
 diff --git a/packages/shared/src/powerups/swap/api.ts b/packages/shared/src/powerups/swap/api.ts
 index 58f78f0..f985213 100644
 --- a/packages/shared/src/powerups/swap/api.ts
