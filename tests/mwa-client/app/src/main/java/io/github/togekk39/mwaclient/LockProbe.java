@@ -20,7 +20,7 @@ public final class LockProbe extends Instrumentation {
             "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
             "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
             "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on", "failover-off", "no-nodes",
-            "node-healthy", "node-failed", "node-saved", "node-edit", "node-delete", "node-promote", "rpc-test-1",
+            "node-healthy", "node-failed", "node-invalid", "node-saved", "node-edit", "node-delete", "node-promote", "rpc-test-1",
             "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
             "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
             "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
@@ -31,6 +31,7 @@ public final class LockProbe extends Instrumentation {
     private final Bundle result = new Bundle();
     private int visited;
     private boolean settings;
+    private String rpcAction;
 
     // Match only known English controls in the RPC modal. Never read an input.
     private String rpcControl(AccessibilityNodeInfo node) {
@@ -43,6 +44,7 @@ public final class LockProbe extends Instrumentation {
         String type = String.valueOf(node.getClassName());
         if (!type.equals("android.widget.TextView") && !type.equals("android.widget.Button")) return null;
         String caption = String.valueOf(node.getText() != null ? node.getText() : node.getContentDescription());
+        if (caption.equals("Could not save. Check URLs, duplicates and available space.")) return "node-invalid";
         if (caption.equals("No allowed endpoints")) return "no-nodes";
         if (caption.equals("Saved on this device")) return "node-saved";
         if (caption.matches("Network verified · [0-9]+ ms")) return "node-healthy";
@@ -56,6 +58,7 @@ public final class LockProbe extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         settings = arguments != null && "rpc".equals(arguments.getString("screen"));
+        rpcAction = settings ? arguments.getString("rpcAction") : null;
         start();
     }
 
@@ -66,6 +69,19 @@ public final class LockProbe extends Instrumentation {
         if (id != null && id.startsWith(WALLET + ":id/")) id = id.substring(WALLET.length() + 4);
         if (id == null || !KNOWN.contains(id)) id = rpcControl(node);
         if (id != null && KNOWN.contains(id) && node.isVisibleToUser() && node.isEnabled()) {
+            // Only two public test URLs and the Save control are actionable on this disposable AVD.
+            if (id.equals(rpcAction) && !result.containsKey("performed")) {
+                boolean ok = false;
+                if (id.equals("rpc-save")) {
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } else if ((id.equals("rpc-http") || id.equals("rpc-ws")) && node.isEditable() && node.isPassword()) {
+                    Bundle value = new Bundle();
+                    value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            (id.equals("rpc-http") ? "https://" : "wss://") + "api.mainnet-beta.solana.com");
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value);
+                }
+                result.putString("performed", ok ? "yes" : "no");
+            }
             Rect r = new Rect();
             node.getBoundsInScreen(r);
             if (!r.isEmpty()) {

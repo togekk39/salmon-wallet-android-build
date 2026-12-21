@@ -18,7 +18,7 @@ m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc
          "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
          "select-recover-button", "recover-paste-button", "recover-next-button", "recover-invalid-phrase",
          "create-backed-up-button", "rpc-http", "rpc-ws", "only-on", "only-off", "failover-on",
-         "failover-off", "no-nodes", "node-healthy", "node-failed", "node-saved", "node-edit",
+         "failover-off", "no-nodes", "node-healthy", "node-failed", "node-invalid", "node-saved", "node-edit",
          "node-delete", "node-promote", "rpc-test-1")
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
@@ -172,6 +172,17 @@ def enter_public_endpoint(field, value):
     print("Entered public address in masked field", field, flush=True)
 
 
+def rpc_action(name):
+    check(name in ("rpc-http", "rpc-ws", "rpc-save"), "test control")
+    check(os.getenv("TEST_RPC_SCREEN") == "1", "outside test settings")
+    wait(name)
+    m.foreground("MainActivity")
+    reply = adb("shell", "am instrument -w -r -e screen rpc -e rpcAction " + name + " " + m.CLIENT + "/.LockProbe")
+    check("INSTRUMENTATION_CODE: -1" in reply.splitlines(), "test inspector unavailable")
+    time.sleep(1)
+    return "INSTRUMENTATION_RESULT: performed=yes" in reply.splitlines()
+
+
 def settings_flow(password):
     rpc_modal()
     wait("rpc-test-0")
@@ -182,10 +193,26 @@ def settings_flow(password):
     wait("failover-off")
     print("PASS custom-only starts with no fallback when there are no custom nodes", flush=True)
     host = b"api.mainnet-beta.solana.com"
-    enter_public_endpoint("rpc-http", b"https://" + host)
-    enter_public_endpoint("rpc-ws", b"wss://" + host)
-    tap("rpc-save")
+    # Exercise the native editable fields without requiring the soft keyboard
+    # to fit beside Save. Verify the resulting state after a fresh process.
+    for field, url in (("rpc-http", b"https://" + host), ("rpc-ws", b"wss://" + host)):
+        if not rpc_action(field):
+            enter_public_endpoint(field, url)
+        print("Applied public test URL to masked input", field, flush=True)
+    if not rpc_action("rpc-save"):
+        tap("rpc-save")
+    for attempt in range(3):
+        time.sleep(1)
+        nodes = m.screen(launcher=True)
+        if "rpc-test-0" in nodes:
+            break
+        if "node-invalid" in nodes:
+            raise SystemExit("App rejected public test endpoint configuration")
+        if "no-nodes" in nodes:
+            print("No entry on screen, retrying Save by visible button", flush=True)
+            tap("rpc-save")
     wait("rpc-test-0")
+    print("PASS custom endpoint shown in place of empty state", flush=True)
     wait("node-edit")
     os.environ.pop("TEST_RPC_SCREEN")
     cold_unlock(password)
