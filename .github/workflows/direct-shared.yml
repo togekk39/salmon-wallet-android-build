@@ -2,7 +2,7 @@ name: Direct shared regression and original coverage thresholds
 on:
   push:
     branches: [codex/direct-rpc]
-    paths: [.github/workflows/direct-shared.yml, 'tests/shared/**', tests/direct/upstream-unit.patch, scripts/shared-summary.py, 'patches/mwa/*.patch']
+    paths: [.github/workflows/direct-shared.yml, 'tests/shared/**', 'tests/direct/*', 'tests/chain/*', scripts/shared-summary.py, 'patches/mwa/*.patch']
 permissions:
   contents: read
 env:
@@ -47,7 +47,9 @@ jobs:
           cd work/upstream/packages/shared
           pnpm exec tsc --noEmit
           echo "PASS shared types including direct contract tests"
-          status=0
-          pnpm exec vitest run --coverage --maxWorkers=2 > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
-          python3 -I ../../../../scripts/shared-summary.py "$RUNNER_TEMP/regression.log"
-          exit "$status"
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Measure all unit tests and real isolated chain tests together
+        env:
+          DIRECT_MEASURE: 'true'
+          METADATA_TEST: 'true'
+        run: bash tests/direct/validator.sh

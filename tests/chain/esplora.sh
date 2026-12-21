@@ -40,6 +40,12 @@ for n in {1..40}; do
   fi
   sleep 1
 done
+if [[ ${DIRECT_MEASURE:-} == true ]]; then
+  [[ ${DIRECT_BTC:-} != true && ${METADATA_TEST:-} == true ]]
+  BTC_TEST_CORE="$daemon" bash "$root/tests/shared/measure.sh"
+  [[ $("${cli[@]}" getconnectioncount) == 0 ]]
+  exit 0
+fi
 if [[ ${DIRECT_BTC:-} == true ]]; then
   BTC_TEST_CORE="$daemon" bash tests/ledger/run.sh
   [[ $("${cli[@]}" getconnectioncount) == 0 ]]
