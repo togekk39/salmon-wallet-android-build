@@ -31,7 +31,7 @@ concurrency:
 env:
   CI: 'true'
   MWA_AUTOMATIC: ${{ inputs.automatic && 'true' || 'false' }}
-  PIN: ${{ inputs.sha || 'd8ca47db6d9e4d16091184f1c94b98623c515765' }}
+  PIN: ${{ inputs.sha || '7400656b72a9a9bd58364e3165eb5b5c24dd8bcb' }}
   VERSION: ${{ inputs.version || '1.5.0' }}
   CODE: ${{ inputs.code || '1' }}
   CHANNEL: ${{ inputs.channel || 'pr' }}

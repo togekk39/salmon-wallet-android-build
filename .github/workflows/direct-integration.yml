@@ -10,7 +10,7 @@ env:
   CODE: '7'
   MWA_AUTOMATIC: 'true'
   CI: 'true'
-  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
 jobs:
   providers:
     runs-on: ubuntu-24.04

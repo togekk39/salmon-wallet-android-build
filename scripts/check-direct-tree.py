@@ -9,7 +9,7 @@ import tempfile
 import direct_lock
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "d8ca47db6d9e4d16091184f1c94b98623c515765"
+PIN = "7400656b72a9a9bd58364e3165eb5b5c24dd8bcb"
 
 
 def check(condition, reason):
