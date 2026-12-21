@@ -60,16 +60,26 @@ for provider in ('api.mainnet-beta.solana.com', 'api.devnet.solana.com', 'api.te
     except Exception as exc:
         errors.append(provider)
         print('UNAVAILABLE', provider, type(exc).__name__, getattr(exc,'code',''))
-for url in ('https://docs.coingecko.com/llms.txt', 'https://docs.solanamobile.com/llms.txt',
+for url in ('https://docs.coingecko.com/llms.txt', 'https://docs.coingecko.com/llms-full.txt',
+            'https://support.coingecko.com/api/v2/help_center/en-us/articles/4538809413433.json',
+            'https://support.coingecko.com/api/v2/help_center/articles/search.json?query=attribution', 'https://docs.solanamobile.com/llms.txt',
             'https://dev.jup.ag/docs/api-setup', 'https://dev.jup.ag/docs/api-rate-limit',
             'https://dev.jup.ag/docs/legal/sdk-api-license-agreement', 'https://docs.coingecko.com/reference/authentication',
             'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://docs.coingecko.com/docs/attribution-guide',
             'https://www.coingecko.com/en/api_terms', 'https://www.coingecko.com/en/api/pricing', 'https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license'):
     try:
         parser = Text()
-        parser.feed(read(url))
+        content = read(url)
+        if 'help_center/' in url:
+            result = json.loads(content)
+            articles = [result['article']] if 'article' in result else result['results']
+            content = ' '.join(item.get('body','') for item in articles if item.get('result_type','article')=='article')
+        parser.feed(content)
         data = re.sub(r'\s+', ' ', ' '.join(parser.output))
         print('DOCUMENT', url, len(data))
+        if 'coingecko.com/' in url:
+            for match in list(re.finditer(r'(.{0,65}(?:attribution|redistribut|license|commercial use|api_terms|powered by coingecko|terms of use).{0,215})', data, re.I))[:15]:
+                print('  attribution', re.sub('[^a-zA-Z0-9 .,/()-]', '', match[0]))
         if 'license-agreement' in url:
             for match in list(re.finditer(r'(?i)\b(?:Licensee (?:shall|may|must)|subject to|provided that|commercial use)[^.;]{12,240}', data))[:12]:
                 print('  license', re.sub('[^a-zA-Z0-9 .,/()-]', '', match[0]))
