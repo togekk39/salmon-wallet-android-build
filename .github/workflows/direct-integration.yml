@@ -41,6 +41,11 @@ jobs:
       - name: Test Solana on isolated Agave with real blocks
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: bash tests/direct/validator.sh
+      - name: Finalize transfers against current public mint layouts on a private Agave fork
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          ISSUER_FORK: 'true'
+        run: bash tests/direct/validator.sh
       - name: Optional market reads and policy enforcement
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |

@@ -16,6 +16,13 @@ cd "$temp"
 curl -fsSL --max-time 150 --retry 2 --proto '=https' --proto-redir '=https' https://github.com/anza-xyz/agave/releases/download/v2.3.13/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o agave.tbz
 echo 'c43539ebdf6942472e8b87635d6ea55f428a51e3d0219f7b6f720fc6b19fade0  agave.tbz' | sha256sum -c -
 tar -xjf agave.tbz solana-release/bin/solana-test-validator
+if [[ ${ISSUER_FORK:-} == true ]]; then
+  cd "$root/work/upstream"
+  node_modules/.bin/esbuild ../../tests/chain/issuer.ts --bundle --platform=node --format=esm --packages=external \
+    --outfile=.direct-issuer.mjs --log-level=error
+  timeout 260 node .direct-issuer.mjs "$temp"
+  exit 0
+fi
 HOME="$temp" SOLANA_METRICS_CONFIG="" RAYON_NUM_THREADS=3 solana-release/bin/solana-test-validator \
  --bind-address 127.0.0.1 --rpc-port 18899 --faucet-port 18990 --gossip-port 18992 \
  --ledger "$temp/av-ledger" --limit-ledger-size 10000 --quiet >validator.log 2>&1 &
