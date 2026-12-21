@@ -209,21 +209,29 @@ def read_warning(*, launcher=False, choice=None):
 
 
 def fingerprint_prompt():
-    # The synthetic sensor belongs to this job's empty AOSP test device.
-    window = adb("shell", "dumpsys window windows | grep -Ei 'mCurrentFocus=.*(Biometric|Fingerprint)' | wc -l")
-    if window != "0" and window.isdigit():
-        return True
-    return adb("shell", "dumpsys biometric | grep -Ec 'CurrentSession: .*AuthSession|CurrentSession: .*state|AuthSession: .*State' || true") not in ("", "0")
+    # On Android 36 the prompt may live inside the SystemUI shade. Only
+    # report the presence of a current OS session, not its contents.
+    command = """if dumpsys biometric | grep -Ei 'current[ _]?session|authsession' |
+      grep -Eiv '(:|=) *(null|none)|previous|finished|history' | grep -q .; then echo session
+      elif dumpsys window windows | grep -Eiq 'mCurrentFocus=.*(Biometric|Fingerprint)'; then echo focus
+      elif dumpsys fingerprint | grep -Eiq 'current.*FingerprintAuthenticationClient'; then echo sensor
+      elif uiautomator dump /proc/self/fd/1 2>/dev/null | grep -Eiq 'com.android.systemui:id/(biometric|fingerprint|auth_)'; then echo systemui
+      else echo absent; fi"""
+    return adb("shell", command)
 
 
 def touch_virtual_sensor():
     check(os.getenv("DIRECT_BIOMETRIC") == "true", "expected enrollment test")
     require_test_avd()
-    for _ in range(35):
-        if fingerprint_prompt():
+    for _ in range(9):
+        status = fingerprint_prompt()
+        if status in ("session", "focus", "sensor", "systemui"):
+            print("Android biometric prompt observed through", status, flush=True)
             break
         time.sleep(0.8)
     else:
+        ui_status()
+        print("Known wallet controls", sorted(screen(launcher=True)), flush=True)
         raise SystemExit("Android biometric prompt absent")
     adb("emu", "finger", "touch", "1")
     time.sleep(2)
