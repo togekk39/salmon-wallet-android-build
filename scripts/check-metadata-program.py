@@ -3,6 +3,8 @@ import base64
 import hashlib
 import json
 import urllib.request
+import sys
+from pathlib import Path
 
 PROGRAM = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
 LOADER = "BPFLoaderUpgradeab1e11111111111111111111111"
@@ -46,4 +48,9 @@ def metadata():
 
 
 if __name__ == "__main__":
-    metadata()
+    code = metadata()
+    if len(sys.argv) > 1:
+        if hashlib.sha256(code).hexdigest() != "31f0a627dba051a938de650464e55cc5397a4be0fd496929c1f9cf02fe5e9011":
+            raise SystemExit("Program update requires review")
+        with Path(sys.argv[1]).open("xb") as output:
+            output.write(code)

@@ -1172,6 +1172,10 @@ assert.equal(
 console.log(
   "PASS device-built UTF-8 Memo, exact content on Agave, only fee debited and oversized input refused",
 );
+if (process.env.METADATA_TEST === "true") {
+  const { classic } = await import("./classic");
+  await classic({ r, sender, receiver, submit, settled, chain, genesisHash: id });
+}
 const previous = posts;
 const expired = await r.getLatestBlockhash().send();
 await estimateFee(r, sender, receiver.address, SOL_ADDRESS, 0.01, opts);

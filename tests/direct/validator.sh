@@ -23,8 +23,14 @@ if [[ ${ISSUER_FORK:-} == true ]]; then
   timeout 260 node .direct-issuer.mjs "$temp"
   exit 0
 fi
+programs=()
+if [[ ${METADATA_TEST:-} == true ]]; then
+  # Only on the disposable local Solana test validator. Never distribute a BPF binary.
+  python3 -I "$root/scripts/check-metadata-program.py" "$temp/token-metadata.so"
+  programs=(--bpf-program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s "$temp/token-metadata.so")
+fi
 HOME="$temp" SOLANA_METRICS_CONFIG="" RAYON_NUM_THREADS=3 solana-release/bin/solana-test-validator \
- --bind-address 127.0.0.1 --rpc-port 18899 --faucet-port 18990 --gossip-port 18992 \
+ "${programs[@]}" --bind-address 127.0.0.1 --rpc-port 18899 --faucet-port 18990 --gossip-port 18992 \
  --ledger "$temp/av-ledger" --limit-ledger-size 10000 --quiet >validator.log 2>&1 &
 validator=$!
 for _ in {1..60}; do

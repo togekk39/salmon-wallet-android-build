@@ -40,6 +40,8 @@ jobs:
         run: bash tests/chain/esplora.sh
       - name: Test Solana on isolated Agave with real blocks
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          METADATA_TEST: 'true'
         run: bash tests/direct/validator.sh
       - name: Finalize transfers against current public mint layouts on a private Agave fork
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
