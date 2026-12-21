@@ -1,0 +1,20 @@
+name: AOSP fingerprint enrollment prerequisites
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-biometrics.yml, tests/biometric/enroll.py, tests/ledger/check-image.sh]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Enroll one emulator fingerprint in Android Settings before any apps are installed
+        env:
+          DIRECT_BIOMETRIC: 'true'
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash tests/ledger/check-image.sh
