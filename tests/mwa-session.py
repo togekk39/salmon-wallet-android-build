@@ -17,7 +17,11 @@ adb, offline = smoke.adb, smoke.offline
 WALLET = smoke.PKG = "io.github.togekk39.salmonwallet.mwatest"
 CLIENT = "io.github.togekk39.mwaclient"
 HOLD = "confirm-dialog-hold"
+GRIDS = {12: "create-seed-12-words", 24: "create-seed-24-words"}
+LENGTHS = {12: "seed-length-12", 24: "seed-length-24"}
+START = "seed-warning-continue-button"
 IDS = (*smoke.IDS, HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+       *GRIDS.values(), *LENGTHS.values(),
        "lock-screen", "lock-overlay", "lock-biometric-button", "lock-notice", "update-required",
        "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
 # English AOSP test image. Match only these exact, known labels inside the AVD.
@@ -177,19 +181,26 @@ def catalog():
         offline()
 
 
+def read_warning(*, launcher=False, choice=None):
+    # Returning from the phrase may preserve the enabled button but reset the scroll offset.
+    for _ in range(8):
+        nodes = wait(START, "seed-warning-body", launcher=launcher)
+        if START in nodes and (choice is None or choice in nodes):
+            break
+        check("seed-warning-body" in nodes, "warning scroll area unavailable")
+        x, y, height, _ = nodes["seed-warning-body"]
+        adb("shell", f"input swipe {x} {y + height//3} {x} {y - height//3} 450")
+    if choice is not None:
+        tap(choice, launcher=launcher)
+    tap(START, launcher=launcher)
+
+
 def create(password):
     print("Creating disposable AVD wallet", flush=True)
     smoke.start()
     wait(smoke.CREATE, timeout=90)
     tap(smoke.CREATE)
-    button = "seed-warning-continue-button"
-    for _ in range(5):
-        nodes = wait(button, "seed-warning-body")
-        if button in nodes:
-            break
-        x, y, height, _ = nodes["seed-warning-body"]
-        adb("shell", f"input swipe {x} {y + height//3} {x} {y - height//3} 450")
-    tap(button)
+    read_warning()
     tap("create-backed-up-button")  # Only this no-assets AVD. Never copy the phrase.
     tap("onboarding-networks-option-solana-only")
     enter("password-input", password)
@@ -393,9 +404,11 @@ def upgrade(path, password):
         else:
             raise SystemExit("Post-upgrade unlocked home unavailable: " + ", ".join(sorted(controls)))
     print("PASS retained lock unlocked and home visible", flush=True)
+    if new >= 6:
+        check_phrase_lengths()
 
 
-def main():
+def require_test_avd():
     check(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("SMOKE_RUNNER") == "github-hosted"
           and os.getenv("RUNNER_OS") == "Linux" and os.getenv("CHANNEL") == "mwa-test",
           "requires hosted test job")
@@ -403,6 +416,31 @@ def main():
           and "1" in (adb("shell", "getprop ro.boot.qemu"), adb("shell", "getprop ro.kernel.qemu")),
           "requires disposable API 36 emulator")
     offline()
+
+
+def check_phrase_lengths():
+    # Only after all retention checks, reset this CI emulator's disposable wallet.
+    # The prior APK (e.g. c5) may not yet have a phrase length selector.
+    require_test_avd()
+    check(adb("shell", "am get-current-user") == "0", "expected primary AVD user")
+    check(adb("shell", "pm clear --user 0 " + WALLET) == "Success", "test wallet reset")
+    smoke.start()
+    wait(smoke.CREATE, timeout=90, launcher=True)
+    tap(smoke.CREATE, launcher=True)
+    for choice, expected in ((None, 24), (12, 12), (24, 24)):
+        # Only allowlisted resource IDs from LockProbe. Never inspect individual cells.
+        read_warning(launcher=True, choice=LENGTHS.get(choice))
+        nodes = wait(*GRIDS.values(), launcher=True)
+        check(set(GRIDS.values()) & nodes.keys() == {GRIDS[expected]}, "unexpected phrase length")
+        adb("shell", "input keyevent BACK")
+        time.sleep(0.7)
+    adb("shell", "am force-stop " + WALLET)
+    offline()
+    print("PASS fresh onboarding: 24 words by default, 12 and 24 selectable", flush=True)
+
+
+def main():
+    require_test_avd()
     smoke.installed()
     # Give both warning and consent sheets room on a headless AOSP image.
     adb("shell", "wm size 1080x2400")

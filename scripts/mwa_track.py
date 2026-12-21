@@ -138,6 +138,8 @@ def resolve(env):
         summary(f"### MWA c{old['versionCode']} → c{pending['versionCode']}\n\n"
                 f"[Review upstream changes]({pending['compareUrl']}) · {len(pending['files'])} files · "
                 f"{len(pending['sensitiveFiles'])} sensitive. Previous APK: {pending['sourceOfPrevious']}.\n\n"
+                f"[Review Android build changes](https://github.com/{REPO}/compare/{old['recipe']}...{pending['recipe']}) · "
+                "New wallets use 24 words by default and can select 12.\n\n"
                 "Inspect review.json before local signing. Only use the MWA-verified artifact from a successful run.")
     else:
         summary(f"### No upstream change · MWA c{old['versionCode']}\n\n"
