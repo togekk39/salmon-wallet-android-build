@@ -33,3 +33,26 @@ for error,pattern in (
 ):
     if re.search(pattern,clean):
         print("Observed",error)
+
+# Failed module evaluation can occur before any test is run. Never print arbitrary
+# exception strings, object values, code snippets, paths or dependency output.
+tracked_frames = set()
+for row in re.finditer(r"^\s+at .*?(?:\(|\s)([A-Za-z0-9@_./()-]{3,200}\.(?:jsx?|tsx?)):(\d{1,7}):\d+\)?\s*$", clean, re.M):
+    name = row[1]
+    candidate = (mobile / name).resolve()
+    if candidate.is_relative_to(root) and candidate.relative_to(root).as_posix() in tracked:
+        frame = (candidate.relative_to(root).as_posix(),row[2])
+        if frame not in tracked_frames and len(tracked_frames)<16:
+            tracked_frames.add(frame)
+            print("Jest application frame", *frame)
+for marker in ("SyntaxError","ReferenceError","TypeError","RangeError","URIError","AggregateError",
+               "not defined","is not a function","Cannot read properties","not a constructor",
+               "invalid hook call","unexpected token","Cannot use import statement","unexpected identifier",
+               "not available","not installed","failed to run","Cannot access","Could not locate",
+               "No tests found","not supported","Missing","TurboModuleRegistry","expo-modules-core",
+               "Cannot find package","not found in","Native module","SecurityError","out-of-scope",
+               "must be in","must be defined","Cannot resolve","TextEncoder","webcrypto",
+               "crypto.getRandomValues","import.meta","install a polyfill","TextDecoder","localStorage"):
+    count=clean.lower().count(marker.lower())
+    if count:
+        print("Jest diagnostic",marker,count)
