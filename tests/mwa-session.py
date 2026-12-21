@@ -18,6 +18,7 @@ WALLET = smoke.PKG = "io.github.togekk39.salmonwallet.mwatest"
 CLIENT = "io.github.togekk39.mwaclient"
 HOLD = "confirm-dialog-hold"
 IDS = (*smoke.IDS, HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+       "lock-screen", "lock-overlay", "lock-biometric-button", "lock-notice", "update-required",
        "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
 # English AOSP test image. Match only these exact, known labels inside the AVD.
 # No raw text, content descriptions, mnemonic, address or XML is exported.
@@ -58,9 +59,25 @@ def screen():
             if x2 > x1 and y2 > y1:
                 controls[parts[0]] = ((x1+x2)//2, (y1+y2)//2, y2-y1, parts[1:3] == ["true", "true"])
     check(not controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
-                                 "lock-error", "lock-throttle-notice", "wallet-init-error"},
+                                 "lock-error", "lock-throttle-notice", "wallet-init-error", "update-required"},
           "unexpected signing request, refusal or wallet error")
     return controls
+
+
+def ui_status():
+    # Diagnostics remain on-device, except for a small allowlist of fixed names.
+    command = r"""uiautomator dump /proc/self/fd/1 2>&1 | tr '<' '\n' |
+sed -nE '
+/package="io[.]github[.]togekk39[.]salmonwallet[.]mwatest"/s/^.*$/wallet-ui/p
+/package="android"/s/^.*$/system/p
+/package="com[.]android[.]launcher3"/s/^.*$/launcher/p
+/package="io[.]github[.]togekk39[.]mwaclient"/s/^.*$/client/p
+/idle state/s/^.*$/not-idle/p
+/null root/s/^.*$/no-root/p
+/^hierarchy /s/^.*$/tree/p' | sort -u"""
+    allowed = {"tree", "wallet-ui", "system", "launcher", "client", "not-idle", "no-root"}
+    print("Android UI", sorted(allowed.intersection(adb("exec-out", command).splitlines())), flush=True)
+    diagnose()
 
 
 def wait(*names, timeout=40):
@@ -70,6 +87,7 @@ def wait(*names, timeout=40):
         if nodes.keys() & set(names):
             return nodes
         time.sleep(0.6)
+    ui_status()
     raise SystemExit("MWA UI timeout waiting for " + ", ".join(names)
                      + " (known controls " + ", ".join(sorted(nodes)) + ")")
 
@@ -323,13 +341,21 @@ def upgrade(path, password):
     result = adb("install", "-r", str(path.resolve()), timeout=180)
     new, new_uid = smoke.installed()
     check("Success" in result.splitlines() and uid == new_uid and new > old, "in-place upgrade")
-    smoke.start()
-    check(smoke.LOCK in wait(smoke.LOCK, smoke.CREATE, smoke.HOME, timeout=90), "expected retained lock")
-    enter(smoke.LOCK, password)
-    with catalog():  # Process restart invalidated the in-memory network catalog.
+    print(f"PASS in-place upgrade {old} to {new}, same package UID", flush=True)
+    # Use the launcher intent after installation. The fresh process has no cached catalog.
+    with catalog():
+        response = adb("shell", f"am start -W -a android.intent.action.MAIN "
+                       f"-c android.intent.category.LAUNCHER -n {WALLET}/.MainActivity")
+        check("Status: ok" in response, "launcher after upgrade")
+        time.sleep(4)
+        foreground("MainActivity")
+        controls = wait(smoke.LOCK, smoke.CREATE, timeout=55)
+        check(smoke.LOCK in controls, "expected retained lock")
+        print("PASS password lock retained after upgrade", flush=True)
+        enter(smoke.LOCK, password)
         tap("lock-unlock-button")
-        wait(smoke.HOME, timeout=120)
-    print("PASS higher versionCode, same package UID and retained lock unlocked", flush=True)
+        wait(smoke.HOME, timeout=90)
+    print("PASS retained lock unlocked and home visible", flush=True)
     session(password, upgraded=True)
 
 
