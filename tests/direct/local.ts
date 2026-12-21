@@ -8,7 +8,8 @@ import {generateKeyPairSigner,lamports,createSolanaRpc} from '@solana/kit';
 import {endpoints,genesis,initialPolicy,RpcEndpointManager} from '../../work/upstream/packages/shared/src/direct/endpoints';
 import {directSolana,SolanaRpcProvider} from '../../work/upstream/packages/shared/src/direct/rpc';
 import {solanaBalances,solanaHistory} from '../../work/upstream/packages/shared/src/direct/solana';
-import {createTransfer,estimateFee,SOL_ADDRESS} from '../../work/upstream/packages/shared/src/blockchain/solana/transfer';
+import {confirmSolanaSignature} from '../../work/upstream/packages/shared/src/blockchain/solana/confirm';
+import {createTransfer,estimateFee,SOL_ADDRESS,resendTransaction} from '../../work/upstream/packages/shared/src/blockchain/solana/transfer';
 
 const tmp=process.argv[2];
 const base='http://127.0.0.1:18899';
@@ -20,6 +21,8 @@ assert(!Object.values(genesis).includes(id));
 genesis[chain]=id;
 const traffic=new Set<string>();
 let posts=0;
+const transfers=new Set<string>();
+let loseResponse=false;
 const server=createServer({key:readFileSync(tmp+'/server.key'),cert:readFileSync(tmp+'/server.crt')},async(req,res)=>{
  traffic.add(req.url!);
  // Only failures are injected. All successful results come from Agave.
@@ -29,8 +32,10 @@ const server=createServer({key:readFileSync(tmp+'/server.key'),cert:readFileSync
  if(req.url==='/500'||req.url==='/429'){res.writeHead(+req.url.slice(1),{'Retry-After':'2'}).end();return}
  const chunks=[];for await (const b of req)chunks.push(b);
  const body=Buffer.concat(chunks);
- if(JSON.parse(body.toString()).method==='sendTransaction')posts++;
+ const json=JSON.parse(body.toString());
+ if(json.method==='sendTransaction'){posts++;transfers.add(json.params[0]);}
  const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body});
+ if(loseResponse&&json.method==='sendTransaction'){loseResponse=false;await r.text();res.destroy();return}
  res.writeHead(r.status,{'content-type':'application/json'}).end(await r.text());
 });
 const sockets=new Set<import('node:net').Socket>();
@@ -85,6 +90,15 @@ async function settled(sig:string){
  }
  throw Error('timeout waiting for ledger');
 }
+async function confirmed(result){
+ const {txId,wireTransaction,lastValidBlockHeight}=result;
+ await confirmSolanaSignature({rpc:r,rpcSubscriptions:provider.subscriptions},txId,lastValidBlockHeight,{
+   resend:async()=>{
+     const status=(await r.getSignatureStatuses([txId],{searchTransactionHistory:true}).send()).value[0];
+     if(status===null)await resendTransaction(r,wireTransaction);
+   }});
+ await settled(txId);
+}
 const airdrop=await r.requestAirdrop(sender.address,lamports(2_000_000_000n)).send();
 await settled(airdrop);
 const checkBalance=async who=>(await solanaBalances(chain,who))[0].amount;
@@ -95,19 +109,21 @@ assert(rent>0n);
 const multiple=await r.getMultipleAccounts([sender.address,receiver.address],{encoding:'base64'}).send();
 assert.equal(multiple.value[0].lamports,2_000_000_000n);
 console.log('PASS SOL, token program scans, multiple accounts and rent');
-const signal=AbortSignal.timeout(30000);
+const signal=AbortSignal.timeout(100000);
 const stream=await provider.subscriptions.accountNotifications(receiver.address,{encoding:'base64',commitment:'confirmed'}).subscribe({abortSignal:signal});
 const event=stream[Symbol.asyncIterator]().next();
 const fee=await estimateFee(r,sender,receiver.address,SOL_ADDRESS,0.01,{version:0,review:true});
 assert(fee>0&&posts===0);
+loseResponse=true;
 const payment=await createTransfer(r,sender,receiver.address,SOL_ADDRESS,0.01,{version:0,review:true});
-await settled(payment.txId);
+await confirmed(payment);
+assert(!loseResponse);
 assert.equal(await checkBalance(receiver.address),1e7);
-assert.equal(posts,1);
+assert.equal(transfers.size,1);
 assert.equal((await event).value.value.lamports,10000000n);
 const history=await solanaHistory(chain,receiver.address);
 assert(history.transactions.some(t=>t.signature===payment.txId&&t.type==='receive'));
-console.log('PASS on-device fee, SOL signing, one submission, confirmation, accountSubscribe and history');
+console.log('PASS on-device fee, SOL signing, one unique signed payload despite lost RPC response, confirmation, accountSubscribe and history');
 import {appendTransactionMessageInstructions,createTransactionMessage,pipe,setTransactionMessageFeePayerSigner,setTransactionMessageLifetimeUsingBlockhash,signTransactionMessageWithSigners,getBase64EncodedWireTransaction,getSignatureFromTransaction} from '@solana/kit';
 import {getCreateAccountInstruction} from '@solana-program/system';
 import {TOKEN_2022_PROGRAM_ADDRESS,getInitializeNonTransferableMintInstruction,getMintSize,getInitializeMint2Instruction,findAssociatedTokenPda,getCreateAssociatedTokenIdempotentInstruction,getMintToInstruction} from '@solana-program/token-2022';
@@ -117,7 +133,7 @@ await assert.rejects(createTransfer(r,sender,receiver.address,SOL_ADDRESS,0.01,o
 await estimateFee(r,sender,receiver.address,SOL_ADDRESS,0.01,opts);
 await assert.rejects(createTransfer(r,sender,receiver.address,SOL_ADDRESS,0.02,opts),/direct.simulation/);
 await assert.rejects(estimateFee(r,sender,receiver.address,SOL_ADDRESS,50,opts),/direct.simulation/);
-assert.equal(posts,1);
+assert.equal(transfers.size,1);
 console.log('PASS prevent replay, changed intent and failed simulation before signing');
 const dropped=stream[Symbol.asyncIterator]().next().catch(()=>({done:true}));
 for(const socket of sockets)socket.destroy();
@@ -151,7 +167,7 @@ for(const [program,blocked] of [[SPL,false],[TOKEN_2022_PROGRAM_ADDRESS,false],[
   getMintToInstruction({mint:mint.address,token:ata,mintAuthority:sender,amount:5_000_000n},{programAddress:program})]);
  assert.equal((await change).value.value.account.owner,program);
  assert((await back).value.value.lamports>0n);
- const before=posts;
+ const before=posts,unique=transfers.size;
  const transferOptions={...opts,decimals:6,amountText:'1.234567'};
  const quote=()=>estimateFee(r,sender,receiver.address,mint.address,1.234567,transferOptions);
  if(blocked){
@@ -161,8 +177,8 @@ for(const [program,blocked] of [[SPL,false],[TOKEN_2022_PROGRAM_ADDRESS,false],[
  }
  assert((await quote())>0);
  const transfer=await createTransfer(r,sender,receiver.address,mint.address,1.234567,transferOptions);
- await settled(transfer.txId);
- assert.equal(posts,before+1);
+ await confirmed(transfer);
+ assert.equal(transfers.size,unique+1);
  const [dest]=await findAssociatedTokenPda({owner:receiver.address,mint:mint.address,tokenProgram:program});
  assert.equal((await r.getTokenAccountBalance(dest,{commitment:'confirmed'}).send()).value.amount,'1234567');
  const balances=await solanaBalances(chain,receiver.address);

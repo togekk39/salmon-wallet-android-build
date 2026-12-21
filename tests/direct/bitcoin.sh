@@ -7,7 +7,12 @@ tmp=$(mktemp -d "$PWD/.btc-test.XXXXXXXX")
 cli="$tmp/bitcoin-29.0/bin/bitcoin-cli"
 cleanup() {
   if [[ -s $tmp/chain/regtest/bitcoind.pid ]]; then
-    "$cli" -regtest -datadir="$tmp/chain" stop -wait >/dev/null || return 1
+    "$cli" -regtest -datadir="$tmp/chain" stop >/dev/null || return 1
+    for _ in {1..30}; do
+      [[ -e $tmp/chain/regtest/bitcoind.pid ]] || break
+      sleep 1
+    done
+    [[ ! -e $tmp/chain/regtest/bitcoind.pid ]] || return 1
   fi
   rm -rf -- "$tmp"
 }
