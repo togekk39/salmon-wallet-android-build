@@ -39,7 +39,7 @@ m.IDS += ("screen-header-back-button", "balance-chain-selector", "balance-chain-
 m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis", "rpc-done",
           "settings-unverified-tokens-toggle", "developer-on", "unverified-on",
           "balance-chain-selector-option-solana-localnet", "balance-chain-selector-option-bitcoin-regtest")
-m.IDS += ("onboarding-networks-option-solana-bitcoin", "token-row-BTC",
+m.IDS += ("onboarding-networks-option-solana-bitcoin", "funded-btc",
           "settings-item-developer-networks", "settings-item-unverifiedTokens", "settings-item-help",
           "settings-item-security", "settings-item-language", "settings-item-about", "settings-item-trusted-apps")
 local = os.getenv("DIRECT_LOCAL") == "true"
@@ -498,14 +498,11 @@ def local_network(password):
         if enabled not in wait(toggle):
             tap(toggle)
             wait(enabled)
-    # Prefer the wallet's own back affordance. Check persistence by force
-    # stopping and unlocking after the single transfer, before declaring success.
     m.offline()
-    time.sleep(4)
-    print("Developer settings confirmed, returning through wallet header", flush=True)
-    tap("screen-header-back-button")
-    wait("wallet-header-copy-address")
-    print("PASS returned to the unlocked wallet using the Settings back button", flush=True)
+    time.sleep(6)
+    print("Developer toggles confirmed on screen", flush=True)
+    cold_unlock(password)
+    print("PASS developer settings changed, verifying chain selection after restart", flush=True)
     tab = "balance-chain-selector-option-" + chain
     for _ in range(6):
         controls = m.screen(launcher=True)
@@ -573,8 +570,8 @@ def payment_flow(password):
             os.environ["TEST_SOLANA_MINT"] = mint
         wait("balance-as-of", timeout=110)
         if bitcoin:
-            wait("token-row-BTC")
-            print("PASS Android shows imported regtest BTC account via local Esplora", flush=True)
+            wait("funded-btc")
+            print("PASS Android shows exact 50 BTC in the imported Regtest account via local Esplora", flush=True)
         else:
             wait("token-row-SOL")
             wait("test-spl")
@@ -587,7 +584,13 @@ def payment_flow(password):
         wait("send-review-screen")
         controls=wait("send-confirm-button","send-review-insufficient","send-failure",timeout=60)
         check("send-confirm-button" in controls, "no approved fee preview")
+        time.sleep(2)
+        controls=wait("send-confirm-button","send-failure")
+        check("send-confirm-button" in controls, "no enabled confirmation")
         evidence=inspect("review")
+        print("Review controls",sorted(key for key in controls if key.startswith("send-")),flush=True)
+        print("Review exact matches",[k for k in ("amount","recipient","network","reviewAmount","reviewRecipient","reviewNetwork")
+                                  if "INSTRUMENTATION_RESULT: "+k+"=yes" in evidence],flush=True)
         for field in ("amount","recipient","network"):
             check("INSTRUMENTATION_RESULT: "+field+"=yes" in evidence, "review mismatch "+field)
         tally,blocked=report()

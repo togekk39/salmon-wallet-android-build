@@ -49,7 +49,7 @@ public final class LockProbe extends Instrumentation {
         "send-recipient-input","send-continue-button","send-selected-token","send-amount-input","send-review-button",
         "send-confirm-address","send-confirm-amount","send-review-network","send-confirm-button","send-review-fee",
         "send-review-insufficient","send-failure","tx-success-continue-button","send-recipient-screen","send-review-screen",
-        "send-amount-screen","token-row-SOL","token-row-BTC","test-spl","settings-developer-networks-toggle");
+        "send-amount-screen","token-row-SOL","test-spl","funded-btc","send-review-summary","settings-developer-networks-toggle");
     private final Bundle result = new Bundle();
     private int visited;
     private boolean accountTest;
@@ -125,7 +125,7 @@ public final class LockProbe extends Instrumentation {
         for (int n=0; n<node.getChildCount(); ++n) findFixture(node.getChild(n), depth+1);
     }
     private boolean containsExact(AccessibilityNodeInfo node, String expected, int depth) {
-        if(node==null || depth>8 || node.isPassword() || !node.isVisibleToUser() || !WALLET.equals(node.getPackageName()))return false;
+        if(node==null || depth>18 || node.isPassword() || !node.isVisibleToUser() || !WALLET.equals(node.getPackageName()))return false;
         if(expected.equals(String.valueOf(node.getText())) || expected.equals(String.valueOf(node.getContentDescription()))) return true;
         for(int i=0;i<node.getChildCount();i++)if(containsExact(node.getChild(i),expected,depth+1))return true;
         return false;
@@ -152,6 +152,14 @@ public final class LockProbe extends Instrumentation {
         boolean solana = paymentMint!=null && paymentMint.matches("[1-9A-HJ-NP-Za-km-z]{32,44}");
         boolean payment = solana || bitcoin;
         if(solana && id!=null && id.equals("token-row-"+paymentMint.substring(0,4)+"…"+paymentMint.substring(paymentMint.length()-4)))id="test-spl";
+        // A BTC price card is absent by design with third-party services disabled.
+        // Match only the expected amount in the native balance header, never export text.
+        if(bitcoin && "balance-amount".equals(id) && containsExact(node,"50 BTC",0)) id="funded-btc";
+        if(payment && destination!=null && "send-review-screen".equals(id)) {
+            result.putString("reviewAmount",containsExact(node,bitcoin ? "0.001 BTC" : "0.001 SOL",0)?"yes":"no");
+            result.putString("reviewRecipient",containsExact(node,destination,0)?"yes":"no");
+            result.putString("reviewNetwork",containsExact(node,bitcoin ? "bitcoin-regtest" : localLedger ? "solana-localnet" : "solana-devnet",0)?"yes":"no");
+        }
         boolean testField=payment && id!=null && PAYMENT.contains(id);
         if (!testField && (id == null || !KNOWN.contains(id))) id = rpcControl(node);
         if (id != null && (testField || KNOWN.contains(id)) && node.isVisibleToUser() && node.isEnabled()) {
