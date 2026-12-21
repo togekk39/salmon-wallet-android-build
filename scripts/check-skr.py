@@ -43,6 +43,14 @@ for account in idl.get("types", []):
             text = " ".join(row.get("docs", []))
             print("FIELD", account["name"], row["name"], row["type"],
                   re.sub(r"[^a-zA-Z0-9.,* ()/_+-]","",text)[:185])
+for row in idl.get("events", []):
+    print("EVENT", row["name"])
+for item in idl.get("types", []):
+    if "event" in item["name"].lower():
+        print("DETAIL",item["name"]," ".join(f["name"] for f in item["type"]["fields"]))
+for item in idl.get("instructions", []):
+    if item["name"] in ("stake","unstake","claim","request_unstake"):
+        print("INSTRUCTION",item["name"]," ".join(" ".join(item.get("docs",[])).split())[:380])
 for item in idl.get("constants",[]):
     if "scale" in item["name"].lower():
         print("SCALE",item["name"], item["value"])
