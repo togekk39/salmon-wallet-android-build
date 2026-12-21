@@ -1,0 +1,6 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50854541313/job/156959939723
+PASS exact public mint bytes on isolated genesis USDC 6 decimals SHA256 a05e8ef90d71ae1fd89791657ed36107d3e4a6f3877287a25690d3e8e7ba0f0a
+PASS local genesis allocation USDC simulation, signing, finality, exact debit and receipt, ATA rent. Units 1002003
+PASS exact public mint bytes on isolated genesis Jupiter-listed AAPLx 8 decimals SHA256 0dd2b117b2b8f65fa118a505f052424add1e29e72ee305a59033114c55a6154a
+PASS local genesis allocation Jupiter-listed AAPLx simulation, signing, finality, exact debit and receipt, ATA rent. Units 12452652
+PASS SKR public position, guardian, program-derived addresses, liquid and staked units, no estimated APY or fake history

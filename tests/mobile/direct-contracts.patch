@@ -1,0 +1,674 @@
+diff --git a/apps/mobile/__tests__/app/create-seed-copy.test.tsx b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+index 496009c..096ec21 100644
+--- a/apps/mobile/__tests__/app/create-seed-copy.test.tsx
++++ b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+@@ -18,6 +18,7 @@ const mockPush = jest.fn();
+ const mockRemoveStashItem = jest.fn();
+ 
+ jest.mock('expo-router', () => ({
++  useLocalSearchParams: jest.requireActual('expo-router/build/hooks/useLocalSearchParams').useLocalSearchParams,
+   router: { back: jest.fn(), push: (...args: unknown[]) => mockPush(...args) },
+   // Focus happens once here, on mount.
+   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+diff --git a/apps/mobile/__tests__/app/nft-screens.test.tsx b/apps/mobile/__tests__/app/nft-screens.test.tsx
+index 79814f4..823b966 100644
+--- a/apps/mobile/__tests__/app/nft-screens.test.tsx
++++ b/apps/mobile/__tests__/app/nft-screens.test.tsx
+@@ -183,10 +183,10 @@ beforeEach(() => {
+ });
+ 
+ describe('the NFT detail screen', () => {
+-  it('shows everything the sheet showed: media, description, traits and chain facts', () => {
++  it('keeps NFT facts available and withholds external media by default', () => {
+     render(<NftDetailScreen />);
+ 
+-    expect(screen.getByTestId('nft-detail-image')).toBeTruthy();
++    expect(screen.queryByTestId('nft-detail-image')).toBeNull();
+     // The description is the header's subtitle now, not a card.
+     expect(screen.queryByTestId('nft-detail-description')).toBeNull();
+     expect(screen.getByTestId('nft-detail-attributes')).toBeTruthy();
+diff --git a/apps/mobile/__tests__/app/onboarding-grid.test.ts b/apps/mobile/__tests__/app/onboarding-grid.test.ts
+index 8e840cf..9deeec5 100644
+--- a/apps/mobile/__tests__/app/onboarding-grid.test.ts
++++ b/apps/mobile/__tests__/app/onboarding-grid.test.ts
+@@ -45,8 +45,13 @@ describe('the (auth) screens', () => {
+     expect(read('seed-vault.tsx')).not.toContain('/(auth)/networks');
+   });
+ 
+-  it.each(screens)('%s composes on OnboardingLayout', (file) => {
+-    expect(read(file)).toContain('<OnboardingLayout');
++  it.each(screens)('%s uses OnboardingLayout or the retired consent redirect', (file) => {
++    if (file === 'analytics-consent.tsx') {
++      expect(read(file)).toContain('<Redirect href="/(app)/(tabs)"');
++      expect(read(file)).not.toContain('useAnalyticsConsent');
++    } else {
++      expect(read(file)).toContain('<OnboardingLayout');
++    }
+   });
+ 
+   it.each(screens)('%s does not build a container of its own', (file) => {
+diff --git a/apps/mobile/__tests__/app/send-screens.test.tsx b/apps/mobile/__tests__/app/send-screens.test.tsx
+index 89e8fbf..a1de1db 100644
+--- a/apps/mobile/__tests__/app/send-screens.test.tsx
++++ b/apps/mobile/__tests__/app/send-screens.test.tsx
+@@ -498,6 +498,7 @@ describe('the review screen — what a payment request locks (spec 033 US3)', ()
+     mockFlow.token = USDC_TOKEN;
+     mockFlow.amount = '1';
+     mockFlow.liveBalance = 1;
++    mockFlow.estimatedFee = '0.000005';
+     render(<SendReviewScreen />);
+     expect(screen.getByTestId('send-review-requested-by')).toBeTruthy();
+     expect(screen.getByText('Café')).toBeTruthy();
+@@ -531,6 +532,7 @@ describe('the review screen — a recipient no key controls', () => {
+     mockFlow.token = SOL_TOKEN;
+     mockFlow.amount = '1';
+     mockFlow.liveBalance = 2.5;
++    mockFlow.estimatedFee = '0.000005';
+     mockFlow.recipientWarning = 'send.validation.off_curve_no_funds';
+     render(<SendReviewScreen />);
+     expect(screen.getByTestId('send-review-recipient-warning')).toBeTruthy();
+@@ -551,11 +553,13 @@ describe('the review screen — the address row', () => {
+     mockFlow.recipient = { address: 'Dest111111111111111111111111111111111111111' };
+   });
+ 
+-  it('shows no second address row when "To" already is the address', () => {
++  it('always shows the full destination even without a contact', () => {
+     mockFlow.request = null;
+     render(<SendReviewScreen />);
+-    expect(screen.getByTestId('send-review-to')).toBeTruthy();
+-    expect(screen.queryByTestId('send-confirm-address')).toBeNull();
++    expect(screen.queryByTestId('send-review-to')).toBeNull();
++    expect(screen.getByTestId('send-confirm-address')).toBeTruthy();
++    expect(screen.getByText(mockFlow.recipient.address)).toBeTruthy();
++    expect(screen.getByTestId('send-confirm-button').props.accessibilityState.disabled).toBe(true);
+   });
+ 
+   it('shows the address under a contact name', () => {
+diff --git a/apps/mobile/__tests__/app/settings-appearance-row.test.tsx b/apps/mobile/__tests__/app/settings-appearance-row.test.tsx
+index da98543..dfc36f7 100644
+--- a/apps/mobile/__tests__/app/settings-appearance-row.test.tsx
++++ b/apps/mobile/__tests__/app/settings-appearance-row.test.tsx
+@@ -43,12 +43,7 @@ jest.mock('@salmon/shared', () =>
+     s: (value: number) => value,
+     vs: (value: number) => value,
+     spacing: { screenGutter: 20, xl: 20 },
+-    semantic: {
+-      text: { secondary: '#A7B1C4', tertiary: '#8B96AD' },
+-      status: { danger: '#FF6B85', dangerTint: '#3A1420' },
+-      border: { default: '#58637B' },
+-      accent: { ink: '#FF5C45' },
+-    },
++    semantic: jest.requireActual('../../test-utils/themeTokens').semantic,
+     getSettingsItemTestId: (id: string) => `settings-item-${id}`,
+     // The real table: the screen is one rendering of it, so the rows under test
+     // are the rows that ship.
+diff --git a/apps/mobile/__tests__/app/settings-developer-rows.test.tsx b/apps/mobile/__tests__/app/settings-developer-rows.test.tsx
+index cbe3941..3db8f0c 100644
+--- a/apps/mobile/__tests__/app/settings-developer-rows.test.tsx
++++ b/apps/mobile/__tests__/app/settings-developer-rows.test.tsx
+@@ -63,12 +63,7 @@ jest.mock('@salmon/shared', () =>
+     s: (value: number) => value,
+     vs: (value: number) => value,
+     spacing: { screenGutter: 20, xl: 20 },
+-    semantic: {
+-      text: { secondary: '#A7B1C4', tertiary: '#8B96AD' },
+-      status: { danger: '#FF6B85', dangerTint: '#3A1420' },
+-      border: { default: '#58637B' },
+-      accent: { ink: '#FF5C45' },
+-    },
++    semantic: jest.requireActual('../../test-utils/themeTokens').semantic,
+     getSettingsItemTestId: (id: string) => `settings-item-${id}`,
+     // The real table: the screen is one rendering of it, so the rows under test
+     // are the rows that ship.
+diff --git a/apps/mobile/__tests__/app/settings-remove-all.test.tsx b/apps/mobile/__tests__/app/settings-remove-all.test.tsx
+index db81634..45115b6 100644
+--- a/apps/mobile/__tests__/app/settings-remove-all.test.tsx
++++ b/apps/mobile/__tests__/app/settings-remove-all.test.tsx
+@@ -60,12 +60,7 @@ jest.mock('@salmon/shared', () =>
+     s: (value: number) => value,
+     vs: (value: number) => value,
+     spacing: { screenGutter: 20, xl: 20 },
+-    semantic: {
+-      text: { secondary: '#A7B1C4', tertiary: '#8B96AD' },
+-      status: { danger: '#FF6B85', dangerTint: '#3A1420' },
+-      border: { default: '#58637B' },
+-      accent: { ink: '#FF5C45' },
+-    },
++    semantic: jest.requireActual('../../test-utils/themeTokens').semantic,
+     getSettingsItemTestId: (id: string) => `settings-item-${id}`,
+     // The real table: the screen is one rendering of it, so the rows under test
+     // are the rows that ship.
+diff --git a/apps/mobile/__tests__/app/settings-remove-refused.test.tsx b/apps/mobile/__tests__/app/settings-remove-refused.test.tsx
+index bcc0be7..c99686f 100644
+--- a/apps/mobile/__tests__/app/settings-remove-refused.test.tsx
++++ b/apps/mobile/__tests__/app/settings-remove-refused.test.tsx
+@@ -61,12 +61,7 @@ jest.mock('@salmon/shared', () =>
+     s: (value: number) => value,
+     vs: (value: number) => value,
+     spacing: { screenGutter: 20, xl: 20 },
+-    semantic: {
+-      text: { secondary: '#A7B1C4', tertiary: '#8B96AD' },
+-      status: { danger: '#FF6B85', dangerTint: '#3A1420' },
+-      border: { default: '#58637B' },
+-      accent: { ink: '#FF5C45' },
+-    },
++    semantic: jest.requireActual('../../test-utils/themeTokens').semantic,
+     getSettingsItemTestId: (id: string) => `settings-item-${id}`,
+     // The real table: the screen is one rendering of it, so the rows under test
+     // are the rows that ship.
+diff --git a/apps/mobile/__tests__/app/settings-token-list-row.test.tsx b/apps/mobile/__tests__/app/settings-token-list-row.test.tsx
+index 188fd85..1a17e1b 100644
+--- a/apps/mobile/__tests__/app/settings-token-list-row.test.tsx
++++ b/apps/mobile/__tests__/app/settings-token-list-row.test.tsx
+@@ -74,12 +74,7 @@ jest.mock('@salmon/shared', () =>
+     s: (value: number) => value,
+     vs: (value: number) => value,
+     spacing: { screenGutter: 20, xl: 20 },
+-    semantic: {
+-      text: { secondary: '#A7B1C4', tertiary: '#8B96AD' },
+-      status: { danger: '#FF6B85', dangerTint: '#3A1420' },
+-      border: { default: '#58637B' },
+-      accent: { ink: '#FF5C45' },
+-    },
++    semantic: jest.requireActual('../../test-utils/themeTokens').semantic,
+     // The real table and test ids: the rows under test are the rows that ship.
+     ...jest.requireActual('../../../../packages/shared/src/settings/registry'),
+     useAccountsContext: () => [
+diff --git a/apps/mobile/__tests__/app/success-check-derived.test.tsx b/apps/mobile/__tests__/app/success-check-derived.test.tsx
+index ce70b47..6cfc48d 100644
+--- a/apps/mobile/__tests__/app/success-check-derived.test.tsx
++++ b/apps/mobile/__tests__/app/success-check-derived.test.tsx
+@@ -98,9 +98,9 @@ describe('SuccessScreen — check derivables', () => {
+     expect(screen.getByTestId('sheet-answer')).toBeTruthy();
+   });
+ 
+-  it('still enters the wallet through the consent step', () => {
++  it('enters the wallet without asking for analytics consent', () => {
+     render(<SuccessScreen />);
+     fireEvent.press(screen.getByTestId('success-go-to-wallet-button'));
+-    expect(mockReplace).toHaveBeenCalledWith('/(auth)/analytics-consent');
++    expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)');
+   });
+ });
+diff --git a/apps/mobile/__tests__/root-layout.test.tsx b/apps/mobile/__tests__/root-layout.test.tsx
+index 716e130..3e8c450 100644
+--- a/apps/mobile/__tests__/root-layout.test.tsx
++++ b/apps/mobile/__tests__/root-layout.test.tsx
+@@ -177,6 +177,10 @@ describe('RootLayout mobile lock lifecycle', () => {
+ 
+   beforeEach(() => {
+     jest.clearAllMocks();
++    // Tests visit different auth routes in randomized order. Always start on Home.
++    const { useSegments, useGlobalSearchParams } = require('expo-router');
++    useSegments.mockReturnValue(['(app)', '(tabs)']);
++    useGlobalSearchParams.mockReturnValue({});
+     mockUseStoreUpdateGate.mockReturnValue({ checking: false, required: false });
+     listeners = {};
+     mockUseAccountsContext.mockReturnValue([
+@@ -276,7 +280,7 @@ describe('RootLayout mobile lock lifecycle', () => {
+ 
+   // Spec 042: an app open is the return after the leave the lock rule saw, so
+   // opens and locks agree; an iOS overlay is neither.
+-  it('counts one app open per return the lock rule saw as a leave', async () => {
++  it('locks after a real leave without reporting any open event', async () => {
+     jest.spyOn(AppState, 'addEventListener').mockImplementation((eventType: any, listener: any) => {
+       listeners[eventType] ??= [];
+       listeners[eventType].push(listener);
+@@ -300,7 +304,7 @@ describe('RootLayout mobile lock lifecycle', () => {
+     emit('background');
+     emit('active');
+     await waitFor(() => expect(mockLockAccounts).toHaveBeenCalledTimes(1));
+-    expect(opens()).toBe(1);
++    expect(opens()).toBe(0);
+   });
+ 
+   it('does not lock on iOS-style inactive transitions alone', async () => {
+@@ -506,30 +510,28 @@ describe('RootLayout mobile lock lifecycle', () => {
+     expect(router.replace).not.toHaveBeenCalled();
+   });
+ 
+-  it('blocks with the update screen when the store minimum is newer than this build', async () => {
++  it('ignores a store minimum and never directs the user to an external update', async () => {
+     const { router } = jest.requireMock('expo-router');
+     const { Linking } = jest.requireActual('react-native');
+     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+     mockUseStoreUpdateGate.mockReturnValue({ checking: false, required: true });
+ 
+-    const { getByTestId, queryByTestId } = render(<RootLayout />);
+-
+-    expect(getByTestId('update-required')).toBeTruthy();
+-    // The gate precedes the init-failed screen and every route.
+-    expect(queryByTestId('wallet-init-error')).toBeNull();
++    const { queryByTestId, toJSON } = render(<RootLayout />);
++    expect(queryByTestId('update-required')).toBeNull();
++    expect(toJSON()).not.toBeNull();
++    expect(mockUseStoreUpdateGate).not.toHaveBeenCalled();
+     expect(router.replace).not.toHaveBeenCalled();
+-
+-    fireEvent.press(getByTestId('update-required'));
+-    expect(openURL).toHaveBeenCalledWith('https://apps.example/ios');
++    expect(openURL).not.toHaveBeenCalled();
+     openURL.mockRestore();
+   });
+ 
+-  it('holds the splash while the store minimum is still being read', async () => {
++  it('never holds the splash for a remote store query', async () => {
+     mockUseStoreUpdateGate.mockReturnValue({ checking: true, required: false });
+ 
+     const { toJSON } = render(<RootLayout />);
+ 
+-    expect(toJSON()).toBeNull();
++    expect(toJSON()).not.toBeNull();
++    expect(mockUseStoreUpdateGate).not.toHaveBeenCalled();
+   });
+ 
+   it('does not block when accounts loaded despite a secondary error', async () => {
+diff --git a/apps/mobile/src/analytics/app-analytics.test.ts b/apps/mobile/src/analytics/app-analytics.test.ts
+index 51b761d..825ba44 100644
+--- a/apps/mobile/src/analytics/app-analytics.test.ts
++++ b/apps/mobile/src/analytics/app-analytics.test.ts
+@@ -69,11 +69,6 @@ async function sent({ shared }: Modules): Promise<AnalyticsBatch[]> {
+   );
+ }
+ 
+-const opens = (batches: AnalyticsBatch[]) =>
+-  batches.flatMap((b) => b.events).filter((e) => e.event === 'app_opened').length;
+-
+-const PRODUCTION_API = 'https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod';
+-const STAGING_API = 'https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging';
+ const originalEnv = process.env;
+ 
+ beforeEach(() => {
+@@ -87,58 +82,58 @@ beforeEach(() => {
+ });
+ 
+ afterEach(() => {
++  expect(fetchMock).not.toHaveBeenCalled();
+   jest.useRealTimers();
+   process.env = originalEnv;
+ });
+ 
+ describe('platform', () => {
+-  it('is ios on an iPhone', async () => {
++  it('reports no platform on an iPhone', async () => {
+     const modules = load('ios');
+ 
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+ 
+-    const [batch] = await sent(modules);
+-    expect(batch.context).toMatchObject({ platform: 'ios', appVersion: '1.5.0' });
+-    expect(batch.events.map((e) => e.event)).toEqual(['app_opened']);
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ 
+-  it('is seeker on an Android phone with a secure Seed Vault', async () => {
++  it('reports no platform on an Android phone with a secure Seed Vault', async () => {
+     const modules = load('android');
+     modules.isSeedVaultAvailable.mockResolvedValue(true);
+ 
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+ 
+-    const [batch] = await sent(modules);
+-    expect(batch.context.platform).toBe('seeker');
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ 
+-  it('is android on any other Android phone', async () => {
++  it('sends no platform on any other Android phone', async () => {
+     const modules = load('android');
+     modules.isSeedVaultAvailable.mockResolvedValue(false);
+ 
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+ 
+-    const [batch] = await sent(modules);
+-    expect(batch.context.platform).toBe('android');
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ 
+-  it('is android when the Seed Vault check throws', async () => {
++  it('sends no platform when the Seed Vault check throws', async () => {
+     const modules = load('android');
+     modules.isSeedVaultAvailable.mockRejectedValue(new Error('native module missing'));
+ 
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+ 
+-    const [batch] = await sent(modules);
+-    expect(batch.context.platform).toBe('android');
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ 
+   // The consent prompt, the Settings toggle and the deferred onboarding events
+   // all wait for the client to be ready, which waits for the platform.
+-  it('is android once the bound passes when the Seed Vault check never answers', async () => {
++  it('sends no platform once the bound passes when the Seed Vault check never answers', async () => {
+     jest.useFakeTimers();
+     const modules = load('android');
+     modules.isSeedVaultAvailable.mockReturnValue(new Promise(() => {}));
+@@ -156,24 +151,24 @@ describe('platform', () => {
+     await jest.advanceTimersByTimeAsync(1);
+     expect(ready).toBe(true);
+ 
+-    const [batch] = await sent(modules);
+-    expect(batch.context.platform).toBe('android');
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+     expect(modules.app.SEEKER_CHECK_TIMEOUT_MS).toBeLessThanOrEqual(2_000);
+   });
+ });
+ 
+ describe('opens', () => {
+-  it('counts the cold open once per process', async () => {
++  it('sends no cold open', async () => {
+     const modules = load('ios');
+     modules.app.startAnalytics('1.5.0');
+ 
+     modules.app.trackColdOpen();
+     modules.app.trackColdOpen();
+ 
+-    expect(opens(await sent(modules))).toBe(1);
++    expect(await sent(modules)).toEqual([]);
+   });
+ 
+-  it('counts a return after the lock rule saw the app leave, in a new session', async () => {
++  it('sends neither an open nor a wallet switch after locking', async () => {
+     const modules = load('ios');
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+@@ -185,13 +180,11 @@ describe('opens', () => {
+     modules.app.noteAppLeft();
+     modules.emit('active');
+ 
+-    const [first, second] = await sent(modules);
+-    expect(first.events.map((e) => e.event)).toEqual(['app_opened', 'wallet_switched']);
+-    expect(second.events.map((e) => e.event)).toEqual(['app_opened']);
+-    expect(second.context.sessionId).not.toBe(first.context.sessionId);
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ 
+-  it('counts each return once', async () => {
++  it('does not transmit repeated returns', async () => {
+     const modules = load('ios');
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+@@ -200,7 +193,7 @@ describe('opens', () => {
+     modules.emit('active');
+     modules.emit('active');
+ 
+-    expect(opens(await sent(modules))).toBe(2);
++    expect(await sent(modules)).toEqual([]);
+   });
+ 
+   it('does not count an iOS overlay (inactive, then active)', async () => {
+@@ -211,7 +204,7 @@ describe('opens', () => {
+     modules.emit('inactive');
+     modules.emit('active');
+ 
+-    expect(opens(await sent(modules))).toBe(1);
++    expect(await sent(modules)).toEqual([]);
+   });
+ 
+   it('does not count a return the lock rule did not see as a leave (Seed Vault screen)', async () => {
+@@ -223,10 +216,10 @@ describe('opens', () => {
+     modules.emit('background');
+     modules.emit('active');
+ 
+-    expect(opens(await sent(modules))).toBe(1);
++    expect(await sent(modules)).toEqual([]);
+   });
+ 
+-  it('does not count the Mobile Wallet Adapter sheet coming up, and counts the next return', async () => {
++  it('does not count the Mobile Wallet Adapter sheet coming up, or the next return', async () => {
+     const modules = load('android');
+     modules.isSeedVaultAvailable.mockResolvedValue(false);
+     modules.app.startAnalytics('1.5.0');
+@@ -235,18 +228,17 @@ describe('opens', () => {
+     modules.app.noteAppLeft();
+     modules.app.setMwaOnScreen(true);
+     modules.emit('active');
+-    expect(opens(await sent(modules))).toBe(1);
++    expect(await sent(modules)).toEqual([]);
+ 
+     modules.app.noteAppLeft();
+     modules.app.setMwaOnScreen(false);
+     modules.emit('active');
+-    expect(opens(await sent(modules))).toBe(2);
++    expect(await sent(modules)).toEqual([]);
+   });
+ });
+ 
+-// FR-021: a consent given before the v2 text keeps the v1 catalog, which has no opens.
+ describe('consent given under the v1 text', () => {
+-  it('sends no open, cold or returning, and still sends the v1 events', async () => {
++  it('sends no open, cold or returning, and sends no v1 events', async () => {
+     const modules = load('ios', null, null);
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+@@ -255,11 +247,11 @@ describe('consent given under the v1 text', () => {
+     modules.emit('active');
+ 
+     const batches = await sent(modules);
+-    expect(batches.flatMap((b) => b.events).map((e) => e.event)).toEqual(['wallet_switched']);
++    expect(batches).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ });
+ 
+-// FR-014: only a build the public installs from a store reaches production.
+ // EAS bakes the `production` channel into `production`, `production-apk` and
+ // `dapp-store`; every other build reports another channel or none.
+ describe('build routing', () => {
+@@ -273,21 +265,20 @@ describe('build routing', () => {
+     return fetchMock.mock.calls.map((call) => (call as unknown as [string])[0]);
+   }
+ 
+-  it('posts a store build to production', async () => {
+-    expect(await postedTo('production')).toEqual([`${PRODUCTION_API}/v1/events`]);
++  it('never posts to production', async () => {
++    expect(await postedTo('production')).toEqual([]);
+   });
+ 
+   it.each([null, 'staging', 'dapp-store-test'])(
+-    'posts a build on channel %s to staging',
++    'withholds events on channel %s',
+     async (channel) => {
+-      expect(await postedTo(channel)).toEqual([`${STAGING_API}/v1/events`]);
++      expect(await postedTo(channel)).toEqual([]);
+     }
+   );
+ });
+ 
+-// FR-015: what the app recorded leaves when it goes to the background, not 30 s later.
+ describe('background', () => {
+-  it('sends what is queued once when the app goes to the background', async () => {
++  it('does not flush data to the network on background', async () => {
+     const modules = load('ios');
+     modules.app.startAnalytics('1.5.0');
+     modules.app.trackColdOpen();
+@@ -298,9 +289,7 @@ describe('background', () => {
+     modules.emit('inactive');
+     modules.emit('background');
+ 
+-    expect(fetchMock).toHaveBeenCalledTimes(1);
+-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+-    const batch = JSON.parse(init.body) as AnalyticsBatch;
+-    expect(batch.events.map((e) => e.event)).toEqual(['app_opened']);
++    expect(await sent(modules)).toEqual([]);
++    expect(fetchMock).not.toHaveBeenCalled();
+   });
+ });
+diff --git a/apps/mobile/src/components/BalanceHeader/BalanceHeader.test.tsx b/apps/mobile/src/components/BalanceHeader/BalanceHeader.test.tsx
+index 49638c2..bac7bb2 100644
+--- a/apps/mobile/src/components/BalanceHeader/BalanceHeader.test.tsx
++++ b/apps/mobile/src/components/BalanceHeader/BalanceHeader.test.tsx
+@@ -516,6 +516,19 @@ describe('BalanceHeader on a test network', () => {
+     expect(view.getByText('••••')).toBeTruthy();
+   });
+ 
++  it.each([
++    ['bitcoin-mainnet', 'bitcoin', 0.0678, '0.0678 BTC'],
++    ['solana-mainnet', 'solana', 3.45, '3.45 SOL'],
++    ['solana-mainnet', 'solana', 0, '0 SOL'],
++  ] as const)('reports an unpriced %s in native units', (id, blockchain, nativeAmount, expected) => {
++    const assets = [{ network: { id, blockchain, name: id }, nativeAmount, usdTotal: undefined }];
++    const view = render(<BalanceHeader blockchains={assets} activeIndex={0} />);
++    expect(view.getByText(expected)).toBeTruthy();
++    expect(view.queryByText('$0')).toBeNull();
++    view.rerender(<BalanceHeader blockchains={assets} activeIndex={0} hiddenBalance />);
++    expect(view.queryByText(expected)).toBeNull();
++  });
++
+   it('keeps the USD headline and the change line on mainnet', () => {
+     const view = render(<BalanceHeader blockchains={BLOCKCHAINS} activeIndex={0} />);
+ 
+diff --git a/apps/mobile/src/components/TransactionConfirmation/RequesterRow.test.tsx b/apps/mobile/src/components/TransactionConfirmation/RequesterRow.test.tsx
+index ed3d6c9..f9c9b65 100644
+--- a/apps/mobile/src/components/TransactionConfirmation/RequesterRow.test.tsx
++++ b/apps/mobile/src/components/TransactionConfirmation/RequesterRow.test.tsx
+@@ -3,7 +3,7 @@
+  * globe takes its place the moment it fails.
+  */
+ import React from 'react';
+-import { fireEvent, render } from '@testing-library/react-native';
++import { render } from '@testing-library/react-native';
+ 
+ jest.mock('@salmon/shared', () =>
+   require('../../../test-utils/sharedWith').sharedWith({
+@@ -69,7 +69,7 @@ jest.mock('../../icons', () => ({ GlobeIcon: () => null }));
+ import { RequesterRow } from './RequesterRow';
+ 
+ describe('RequesterRow', () => {
+-  it('draws the merchant icon over https, the domain as the title and the label as a claim under it', () => {
++  it('withholds even an HTTPS merchant icon by default, the domain as the title and the label as a claim under it', () => {
+     const { getByTestId, queryByTestId } = render(
+       <RequesterRow
+         name="Corner Café"
+@@ -77,12 +77,10 @@ describe('RequesterRow', () => {
+         domain="merchant.example"
+       />
+     );
+-    expect(getByTestId('requester-icon').props.source).toEqual({
+-      uri: 'https://merchant.example/logo.svg',
+-    });
++    expect(queryByTestId('requester-icon')).toBeNull();
+     expect(getByTestId('row-title').props.children).toBe('merchant.example');
+     expect(getByTestId('row-subtitle').props.children).toBe('solanaPay.claimsName: Corner Café');
+-    expect(queryByTestId('requester-globe')).toBeNull();
++    expect(getByTestId('requester-bubble')).toBeTruthy();
+   });
+ 
+   it('never loads an http icon', () => {
+@@ -97,7 +95,7 @@ describe('RequesterRow', () => {
+     expect(getByTestId('requester-globe')).toBeTruthy();
+   });
+ 
+-  it('falls back to the globe when the icon fails to load', () => {
++  it('retains a non-image bubble for a remote SVG and preserves the merchant origin', () => {
+     const { getByTestId, queryByTestId } = render(
+       <RequesterRow
+         name="Corner Café"
+@@ -105,9 +103,9 @@ describe('RequesterRow', () => {
+         domain="merchant.example"
+       />
+     );
+-    fireEvent(getByTestId('requester-icon'), 'error');
++    expect(getByTestId('row-title').props.children).toBe('merchant.example');
+     expect(queryByTestId('requester-icon')).toBeNull();
+-    expect(getByTestId('requester-globe')).toBeTruthy();
++    expect(getByTestId('requester-bubble')).toBeTruthy();
+   });
+ 
+   it('shows the domain alone when the merchant gave no name', () => {
+diff --git a/apps/mobile/src/components/WalletHeader/WalletHeader.test.tsx b/apps/mobile/src/components/WalletHeader/WalletHeader.test.tsx
+index a244d99..206953b 100644
+--- a/apps/mobile/src/components/WalletHeader/WalletHeader.test.tsx
++++ b/apps/mobile/src/components/WalletHeader/WalletHeader.test.tsx
+@@ -346,10 +346,13 @@ describe('WalletHeader identity change', () => {
+       />
+     );
+ 
+-  it('puts the account picture on the left, where the wallet switcher is', () => {
++  it('keeps a remote avatar private and still shows the wallet switcher', () => {
+     renderHeader('https://example.test/avatar.png');
+ 
+-    expect(screen.getByTestId('header-avatar-image')).toBeTruthy();
++    expect(screen.queryByTestId('header-avatar-image')).toBeNull();
++    expect(screen.getByTestId('wallet-header-account-switcher')).toBeTruthy();
++    expect(screen.getByTestId('wallet-header-account-name')).toBeTruthy();
++    expect(screen.getByTestId('wallet-header-copy-address')).toBeTruthy();
+   });
+ 
+   it('falls back to the brand mark when the account has no picture', () => {
+diff --git a/apps/mobile/__tests__/app/pending-phrase.test.tsx b/apps/mobile/__tests__/app/pending-phrase.test.tsx
+index cedc345..70fb768 100644
+--- a/apps/mobile/__tests__/app/pending-phrase.test.tsx
++++ b/apps/mobile/__tests__/app/pending-phrase.test.tsx
+@@ -12,12 +12,14 @@ const PHRASE =
+   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+ 
+ const mockPush = jest.fn();
++let mockWordCount: string | undefined;
+ 
+ jest.mock('react-i18next', () => ({
+   useTranslation: () => ({ t: (key: string) => key }),
+ }));
+ 
+ jest.mock('expo-router', () => ({
++  useLocalSearchParams: () => ({ wordCount: mockWordCount }),
+   router: { back: jest.fn(), push: (...args: unknown[]) => mockPush(...args) },
+   // Focus happens once here, on mount.
+   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+@@ -83,18 +85,24 @@ import RecoverWalletScreen from '../../app/(auth)/recover';
+ const pending = () => getStashItem<string>(STASH_KEYS.PENDING_MNEMONIC);
+ 
+ beforeEach(() => {
++  mockWordCount = undefined;
+   initStash('mobile');
+ });
+ 
+ describe('create', () => {
+-  it('shows one twelve-word phrase, the same across renders', () => {
++  it.each([
++    [undefined, 24],
++    ['12', 12],
++    ['24', 24],
++  ] as const)('keeps one phrase across renders for selection %s', (selection, count) => {
++    mockWordCount = selection;
+     const { rerender } = render(<CreateWalletScreen />);
+     const shown = screen.getByTestId('shown-phrase').props.children as string;
+ 
+     rerender(<CreateWalletScreen />);
+ 
+-    expect(shown.split(' ')).toHaveLength(12);
+-    expect(screen.getByTestId('shown-phrase').props.children).toBe(shown);
++    expect(shown.split(' ').length).toBe(count);
++    expect(screen.getByTestId('shown-phrase').props.children === shown).toBe(true);
+   });
+ 
+   it('shows a new phrase on each arrival', () => {
+@@ -104,7 +112,7 @@ describe('create', () => {
+ 
+     render(<CreateWalletScreen />);
+ 
+-    expect(screen.getByTestId('shown-phrase').props.children).not.toBe(shown);
++    expect(screen.getByTestId('shown-phrase').props.children === shown).toBe(false);
+   });
+ 
+   it('takes the phrase out of the stash when it gains focus', async () => {
+@@ -122,7 +130,7 @@ describe('create', () => {
+     fireEvent.press(screen.getByTestId('create-backed-up-button'));
+ 
+     await waitFor(() => expect(mockPush).toHaveBeenCalled());
+-    expect(await pending()).toBe(shown);
++    expect((await pending()) === shown).toBe(true);
+   });
+ });
+ 

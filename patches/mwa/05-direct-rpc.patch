@@ -1,0 +1,5001 @@
+diff --git a/apps/mobile/app/(app)/(tabs)/index.tsx b/apps/mobile/app/(app)/(tabs)/index.tsx
+index ce74d30..6b95bc8 100644
+--- a/apps/mobile/app/(app)/(tabs)/index.tsx
++++ b/apps/mobile/app/(app)/(tabs)/index.tsx
+@@ -332,6 +332,7 @@ export default function HomeScreen() {
+     loading,
+     hasData,
+     state: balanceState,
++    lastUpdated,
+     refresh,
+     error: balanceError,
+     hiddenBalance,
+@@ -816,6 +817,14 @@ export default function HomeScreen() {
+         networkId={currentNetworkId}
+         avatarUrl={activeAccount?.avatar}
+       />
++      {!!lastUpdated && !hiddenBalance && !isTaskEngaged && (
++        <Text
++          testID="balance-as-of"
++          style={{ textAlign: 'center', fontSize: 12, color: semantic.text.secondary }}
++        >
++          {t('direct.snapshot', { time: new Date(lastUpdated).toLocaleString() })}
++        </Text>
++      )}
+       {/* The balance, the sub-tabs, the content and the FAB are CONTENT, not
+           chrome: when a task engages the shell they leave with the verb at
+           full depth (the chrome's half depth is the header row's business, not
+diff --git a/apps/mobile/app/(app)/send/review.tsx b/apps/mobile/app/(app)/send/review.tsx
+index cc27a91..8a164b8 100644
+--- a/apps/mobile/app/(app)/send/review.tsx
++++ b/apps/mobile/app/(app)/send/review.tsx
+@@ -24,8 +24,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
+ import {
+   fontFamilyNative,
+   fontSize,
+-  formatTokenAmount,
+-  getShortAddress,
+   isSendRequestUnderfunded,
+   s,
+   sendRequestReviewRows,
+@@ -68,7 +66,10 @@ export default function SendReviewScreen() {
+     submit,
+     reset,
+     estimatedFee,
++    tokenCosts,
++    reviewNetwork,
+     estimateFee,
++    retryFee,
+     request,
+     liveBalance,
+     recipientWarning,
+@@ -101,7 +102,7 @@ export default function SendReviewScreen() {
+   };
+ 
+   const isSending = sendHook.status === 'creating' || sendHook.status === 'sending';
+-  const confirmDisabled = isSending || insufficient;
++  const confirmDisabled = isSending || insufficient || !estimatedFee || sendHook.feeEstimateFailed;
+ 
+   // What the transfer will actually pay. When a `.sol` domain was typed, the
+   // resolved address is the destination — showing the domain here would ask
+@@ -124,7 +125,7 @@ export default function SendReviewScreen() {
+     router.replace('/');
+   }, [reset, router]);
+ 
+-  const amountDisplay = token ? `${formatTokenAmount(parseFloat(amount))} ${token.symbol}` : '';
++  const amountDisplay = token ? `${amount} ${token.symbol}` : '';
+ 
+   return (
+     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+@@ -178,19 +179,49 @@ export default function SendReviewScreen() {
+             }
+           />
+           <KeyValueRow
+-            testID="send-review-to"
+-            label={t('transactions.to')}
+-            value={recipient?.name ?? getShortAddress(destinationAddress) ?? destinationAddress}
++            testID="send-review-network"
++            label={t('direct.networkName')}
++            value={reviewNetwork ?? '—'}
+           />
+-          {/* The address gets its own row only when "To" shows a contact's name;
+-              otherwise "To" already is the address. */}
+           {!!recipient?.name && (
+             <KeyValueRow
+-              testID="send-confirm-address"
+-              label={t('send.screens.address')}
+-              value={getShortAddress(destinationAddress) ?? destinationAddress}
++              testID="send-review-to"
++              label={t('transactions.to')}
++              value={recipient.name}
+             />
+           )}
++          <KeyValueRow
++            testID="send-confirm-address"
++            layout="stacked"
++            valueFont="mono"
++            label={t('send.screens.address')}
++            value={destinationAddress}
++          />
++          {!!tokenCosts && token && (
++            <>
++              <KeyValueRow
++                layout="stacked"
++                valueFont="mono"
++                label={t('direct.mint')}
++                value={token.address}
++              />
++              <KeyValueRow layout="stacked" label={t('direct.units')} value={tokenCosts.rawUnits} />
++              {tokenCosts.withheldUnits !== '0' && (
++                <KeyValueRow
++                  layout="stacked"
++                  label={t('direct.withheld')}
++                  value={tokenCosts.withheldUnits}
++                />
++              )}
++              {tokenCosts.rentLamports !== '0' && (
++                <KeyValueRow
++                  layout="stacked"
++                  label={t('direct.rent')}
++                  value={tokenCosts.rentLamports}
++                />
++              )}
++            </>
++          )}
+           {resolvedFromDomain !== null && (
+             <KeyValueRow
+               testID="send-confirm-resolved-from"
+@@ -202,19 +233,28 @@ export default function SendReviewScreen() {
+           <KeyValueRow
+             testID="send-review-fee"
+             label={t('token.send.networkFee')}
+-            value={estimatedFee ? `~${estimatedFee}` : '—'}
++            value={
++              estimatedFee
++                ? `~${estimatedFee} ${reviewNetwork?.startsWith('bitcoin') ? 'BTC' : 'SOL'}`
++                : '—'
++            }
+             valueTone={estimatedFee ? 'primary' : 'secondary'}
+           />
+         </Card>
+ 
+-        {/* Estimation failure keeps the row visible as a notice instead of
+-            hiding it; confirming stays enabled, exactly as before. */}
+         {sendHook.feeEstimateFailed && !estimatedFee && (
+-          <WarningNotice
+-            tone="warning"
+-            title={t('send.fee_estimate_failed')}
+-            style={styles.notice}
+-          />
++          <>
++            <WarningNotice
++              tone="error"
++              title={t(
++                sendHook.errorDetail === 'direct.unsupported'
++                  ? 'direct.unsupported'
++                  : 'direct.simulation'
++              )}
++              style={styles.notice}
++            />
++            <PrimaryButton onPress={retryFee}>{t('direct.retry')}</PrimaryButton>
++          </>
+         )}
+ 
+         {insufficient && (
+diff --git a/apps/mobile/app/(app)/settings/index.tsx b/apps/mobile/app/(app)/settings/index.tsx
+index d3e2a90..602da9f 100644
+--- a/apps/mobile/app/(app)/settings/index.tsx
++++ b/apps/mobile/app/(app)/settings/index.tsx
+@@ -6,6 +6,7 @@
+  * `Card` group of `ListRow`s, each row a leading `IconBubble` and a trailing
+  * value or chevron. Every entry pushes its own sub-screen.
+  */
++import { RpcSettings } from '../../../src/settings/RpcSettings';
+ import React, { useCallback, useMemo, useState } from 'react';
+ import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+ import { useTranslation } from 'react-i18next';
+@@ -363,6 +364,7 @@ export default function SettingsScreenIndex() {
+         contentContainerStyle={[styles.scrollContent, { paddingBottom: vs(spacing.screenGutter) }]}
+         showsVerticalScrollIndicator={false}
+       >
++        <RpcSettings />
+         {SETTINGS_GROUPS.map((group) => (
+           <View key={group.titleKey} style={styles.section}>
+             <SectionLabel variant="caps" style={group.isDanger ? styles.dangerLabel : undefined}>
+@@ -371,7 +373,7 @@ export default function SettingsScreenIndex() {
+             {/* A plain group, not a card: every row already draws its own,
+                 and a card of cards paints the membrane twice. */}
+             <View testID={`settings-section-${group.titleKey}`} style={styles.sectionCard}>
+-              {group.rows.map(renderRow)}
++              {group.rows.filter((row) => row.id !== 'analytics').map(renderRow)}
+             </View>
+           </View>
+         ))}
+diff --git a/apps/mobile/app/(auth)/analytics-consent.tsx b/apps/mobile/app/(auth)/analytics-consent.tsx
+index b741b24..060a505 100644
+--- a/apps/mobile/app/(auth)/analytics-consent.tsx
++++ b/apps/mobile/app/(auth)/analytics-consent.tsx
+@@ -1,142 +1,4 @@
+-/**
+- * AnalyticsConsentScreen - First-run, opt-in pseudonymous-analytics consent.
+- *
+- * Shown after the success screen — the final onboarding step before the
+- * wallet home. Success's one exit funnels through here, so consent is asked
+- * exactly once and cannot be skipped. Either choice persists via
+- * `resolveConsentPrompt` and enters the app.
+- *
+- * Composed on the onboarding slot grid. The metrics glyph is the screen's
+- * only icon and sits in the `mark` slot, where the fish sat before the owner
+- * restructured this screen (2026-08-18): glyph on top, title, then the body
+- * copy immediately after it — the hole between title and copy is gone — with
+- * the "turn it off any time" line in `assist` and Accept bottom-most.
+- * Declining is the chrome band's affordance — drawn as an X, not a back
+- * chevron, because declining advances the flow rather than backing out.
+- */
+-
+-import {
+-  componentSizes,
+-  fontFamilyNative,
+-  fontScaleCap,
+-  fontSize,
+-  lineHeight,
+-  s,
+-  useAnalyticsConsent,
+-  type Semantic,
+-} from '@salmon/shared';
+-import {
+-  OnboardingLayout,
+-  OnboardingTitle,
+-  PrimaryButton,
+-  ScreenHeader,
+-} from '../../src/components';
+-import { ChartBarIcon } from '../../src/icons';
+-import { useSemantic, useThemedStyles } from '../../src/theme/useThemedStyles';
+-import { router } from 'expo-router';
+-import { useCallback } from 'react';
+-import { Trans, useTranslation } from 'react-i18next';
+-import { ScrollView, StyleSheet, Text } from 'react-native';
+-
+-/** The glyph fills the top slot: the grid's own mark size for `content`. */
+-const ICON_SIZE = componentSizes.logoSizeSmall;
+-
+-export default function AnalyticsConsentScreen() {
+-  const { t } = useTranslation();
+-  const styles = useThemedStyles(stylesFor);
+-  const semantic = useSemantic();
+-  const { resolveConsentPrompt } = useAnalyticsConsent();
+-
+-  const resolve = useCallback(
+-    (enabled: boolean) => {
+-      void resolveConsentPrompt(enabled);
+-      router.replace('/(app)/(tabs)');
+-    },
+-    [resolveConsentPrompt]
+-  );
+-
+-  return (
+-    <OnboardingLayout
+-      testID="analytics-consent-screen"
+-      variant="contentTight"
+-      float
+-      chrome={
+-        <ScreenHeader
+-          onBack={() => resolve(false)}
+-          glyph="close"
+-          backLabel={t('settings.analytics_prompt_close')}
+-          testID="analytics-consent-decline"
+-        />
+-      }
+-      /*
+-        The metrics glyph takes the top slot the fish used to hold — one icon
+-        on the screen, not two, and the same asset the body carried before.
+-      */
+-      mark={<ChartBarIcon size={ICON_SIZE} color={semantic.text.primary} />}
+-      title={<OnboardingTitle>{t('settings.analytics_prompt_title')}</OnboardingTitle>}
+-      body={
+-        <ScrollView contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
+-          {/*
+-            The longest description in the flow at roughly seven lines. It is
+-            not a "mini description" and must not be forced into that slot, so
+-            it lives in `body` — which is the give — with the empty description
+-            and secondary bands collapsed by `contentTight`, so the copy starts
+-            one title line under the title instead of below a reserved void and
+-            the footnote sits directly over Accept.
+-
+-            Centred inside its band rather than pinned to its top: this is the
+-            one screen of its variant and `body` now holds every point the two
+-            collapsed bands gave back, so anchoring the copy up left the icon,
+-            title and copy clustered high over a hole. The band already owns
+-            the space — the copy is centred in it, not padded down into it.
+-          */}
+-          <Text style={styles.copy} maxFontSizeMultiplier={fontScaleCap.chrome}>
+-            <Trans
+-              i18nKey="settings.analytics_prompt_body"
+-              components={{ bold: <Text style={styles.bold} /> }}
+-            />
+-          </Text>
+-        </ScrollView>
+-      }
+-      assist={
+-        <Text style={styles.foot} maxFontSizeMultiplier={fontScaleCap.chrome}>
+-          <Trans
+-            i18nKey="settings.analytics_prompt_footnote"
+-            components={{ bold: <Text style={styles.bold} /> }}
+-          />
+-        </Text>
+-      }
+-      action={
+-        <PrimaryButton onPress={() => resolve(true)} testID="analytics-consent-accept">
+-          {t('settings.analytics_prompt_accept')}
+-        </PrimaryButton>
+-      }
+-    />
+-  );
++import { Redirect } from 'expo-router';
++export default function LegacyConsentRoute() {
++  return <Redirect href="/(app)/(tabs)" />;
+ }
+-
+-const stylesFor = (t: Semantic) =>
+-  StyleSheet.create({
+-    bodyContent: {
+-      flexGrow: 1,
+-      alignItems: 'center',
+-      justifyContent: 'center',
+-    },
+-    copy: {
+-      color: t.text.primary,
+-      fontFamily: fontFamilyNative.regular,
+-      fontSize: s(fontSize.bodyLg),
+-      lineHeight: fontSize.bodyLg * lineHeight.normal,
+-      textAlign: 'center',
+-    },
+-    bold: {
+-      fontFamily: fontFamilyNative.bold,
+-    },
+-    foot: {
+-      color: t.text.secondary,
+-      fontFamily: fontFamilyNative.regular,
+-      fontSize: s(fontSize.body),
+-      lineHeight: fontSize.body * lineHeight.normal,
+-      textAlign: 'center',
+-    },
+-  });
+diff --git a/apps/mobile/app/(auth)/success.tsx b/apps/mobile/app/(auth)/success.tsx
+index f4afd86..b626875 100644
+--- a/apps/mobile/app/(auth)/success.tsx
++++ b/apps/mobile/app/(auth)/success.tsx
+@@ -38,13 +38,8 @@ export default function SuccessScreen() {
+   const { accent } = useSemantic();
+   const derivables = useCheckDerivables();
+ 
+-  /**
+-   * Leave through the analytics-consent step, which is what enters the app.
+-   * Consent comes after success so the first-run ask never interrupts the
+-   * congratulations moment.
+-   */
+   const handleGoToWallet = useCallback(() => {
+-    router.replace('/(auth)/analytics-consent');
++    router.replace('/(app)/(tabs)');
+   }, []);
+ 
+   return (
+diff --git a/apps/mobile/app/_layout.tsx b/apps/mobile/app/_layout.tsx
+index f883e74..10a21fa 100644
+--- a/apps/mobile/app/_layout.tsx
++++ b/apps/mobile/app/_layout.tsx
+@@ -16,7 +16,7 @@ import {
+ import * as SplashScreen from 'expo-splash-screen';
+ import * as SystemUI from 'expo-system-ui';
+ import { useEffect, useState, useRef } from 'react';
+-import { View, StyleSheet, AppState, Linking, Platform } from 'react-native';
++import { View, StyleSheet, AppState } from 'react-native';
+ import 'react-native-reanimated';
+ import { GestureHandlerRootView } from 'react-native-gesture-handler';
+ import { KeyboardProvider } from 'react-native-keyboard-controller';
+@@ -25,14 +25,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
+ import { I18nProvider } from '../src/i18n';
+ 
+ import { AppProviders, useAppFonts } from '../src/providers/AppProviders';
+-import { useMandatoryUpdate } from '../src/updates/useMandatoryUpdate';
+-import { STORE_URLS, useStoreUpdateGate } from '../src/updates/useStoreUpdateGate';
+ import { WalletInitErrorScreen } from '../src/components/WalletInitErrorScreen';
+-import { UpdateRequiredScreen } from '../src/components/UpdateRequiredScreen';
+ import { DEBUG_FORCE_WAIT, DEBUG_FORCE_WAIT_PROPS } from '../src/debug/force-wait';
+ import { PendingActivityBanner } from '../src/components/PendingActivityBanner';
+ import { useSemantic } from '../src/theme/useThemedStyles';
+-import { noteAppLeft, trackColdOpen } from '../src/analytics/app-analytics';
+ import { useSecretClipboardResume } from '../hooks/useSecretClipboard';
+ import { useAppSwitcherProtection } from '../hooks/useSecretScreen';
+ import {
+@@ -74,14 +70,7 @@ export default function RootLayout() {
+     if (error) throw error;
+   }, [error]);
+ 
+-  // A pending update is applied before the app is shown, not on some later
+-  // launch the user may never make. Fails open and is time-bounded — see
+-  // `useMandatoryUpdate`.
+-  const checkingForUpdate = useMandatoryUpdate();
+-  // In parallel: is this build older than the minimum the team publishes for
+-  // the store? If so the navigator never mounts — see `useStoreUpdateGate`.
+-  const storeGate = useStoreUpdateGate();
+-  const ready = loaded && !checkingForUpdate && !storeGate.checking;
++  const ready = loaded;
+ 
+   useEffect(() => {
+     if (ready) {
+@@ -95,7 +84,7 @@ export default function RootLayout() {
+ 
+   return (
+     <AppProviders>
+-      <RootLayoutNav updateRequired={storeGate.required} />
++      <RootLayoutNav />
+     </AppProviders>
+   );
+ }
+@@ -141,15 +130,7 @@ function navigationTheme(mode: ThemeMode) {
+   };
+ }
+ 
+-/** The store listing for this build's platform; the update gate's one exit. */
+-function openStore(): void {
+-  const url = STORE_URLS[Platform.OS === 'android' ? 'android' : 'ios'];
+-  Linking.openURL(url).catch((error) => {
+-    console.warn('[updates] could not open the store:', error);
+-  });
+-}
+-
+-function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
++function RootLayoutNav() {
+   const { mode } = useTheme();
+   const navTheme = navigationTheme(mode);
+   // The bar's glyphs are the inverse of the ground under them: light glyphs on
+@@ -169,9 +150,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+   const appStateRef = useRef(AppState.currentState);
+   const lockInFlightRef = useRef(false);
+ 
+-  // Mounts after the update gate, so an update applied at launch is one open.
+-  useEffect(() => trackColdOpen(), []);
+-
+   // Inactivity timeout disabled on mobile — lock is handled by AppState (background).
+   // The timeout only makes sense on web/extension where tabs stay open indefinitely.
+   useInactivityTimeout({
+@@ -197,7 +175,7 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+ 
+     // While a gate is up (update required, init failed), don't redirect into
+     // the auth flow: the navigator is not mounted.
+-    if (updateRequired || initFailed) {
++    if (initFailed) {
+       return;
+     }
+ 
+@@ -266,7 +244,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+     navigationState?.key,
+     hasNavigated,
+     initFailed,
+-    updateRequired,
+   ]);
+ 
+   // Determine if lock screen should be shown
+@@ -315,7 +292,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+ 
+       tryLock();
+       // The next return to the screen is an app open (spec 042).
+-      noteAppLeft();
+     });
+ 
+     // The user can leave Salmon while a Seed Vault screen is on top; no new
+@@ -324,7 +300,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+       setTimeout(() => {
+         if (AppState.currentState !== 'active') {
+           tryLock();
+-          noteAppLeft();
+         }
+       }, SEED_VAULT_CLOSE_SETTLE_MS);
+     });
+@@ -342,21 +317,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+     state.unprotectedAddresses,
+   ]);
+ 
+-  // An unsupported build is not opened at all: this gate precedes the lock
+-  // screen and the init-failed gate, and the store is the only way out.
+-  if (updateRequired) {
+-    return (
+-      <I18nProvider>
+-        <NavigationThemeProvider value={navTheme}>
+-          <StatusBar style={barStyle} />
+-          <View style={styles.container}>
+-            <UpdateRequiredScreen onOpenStore={openStore} />
+-          </View>
+-        </NavigationThemeProvider>
+-      </I18nProvider>
+-    );
+-  }
+-
+   if (initFailed) {
+     return (
+       <I18nProvider>
+diff --git a/apps/mobile/babel.config.js b/apps/mobile/babel.config.js
+index d872de3..fa24a35 100644
+--- a/apps/mobile/babel.config.js
++++ b/apps/mobile/babel.config.js
+@@ -2,6 +2,27 @@ module.exports = function (api) {
+   api.cache(true);
+   return {
+     presets: ['babel-preset-expo'],
+-    plugins: ['react-native-reanimated/plugin'],
++    plugins: [
++      // Prevent app and shared-package diagnostics (including transport errors)
++      // from writing parameters to logcat. Keep thrown errors and UI feedback.
++      function privacyLogs({ types: t }) {
++        return {
++          visitor: {
++            CallExpression(path, state) {
++              if (!/[/\\](apps[/\\]mobile|packages[/\\]shared)[/\\]/.test(state.filename || ''))
++                return;
++              const callee = path.node.callee;
++              if (
++                t.isMemberExpression(callee) &&
++                t.isIdentifier(callee.object, { name: 'console' })
++              ) {
++                path.node.arguments = [t.stringLiteral('Wallet diagnostic (redacted)')];
++              }
++            },
++          },
++        };
++      },
++      'react-native-reanimated/plugin',
++    ],
+   };
+ };
+diff --git a/apps/mobile/index.js b/apps/mobile/index.js
+index 3da5975..97c3016 100644
+--- a/apps/mobile/index.js
++++ b/apps/mobile/index.js
+@@ -170,20 +170,10 @@ initStorage({ platform: 'mobile', adapter });
+ // Initialize stash for session data (in-memory for mobile)
+ initStash('mobile');
+ 
+-// Anonymous, opt-in usage analytics (no events until the user opts in).
+-// app.json is what Expo reads for the version the user sees in Settings, so
+-// reading it here keeps the reported and displayed versions the same value.
+-const { version: appVersion } = require('./app.json').expo;
+-const appAnalytics = require('./src/analytics/app-analytics');
+-appAnalytics.startAnalytics(appVersion);
+-
+ // Android: dApps reach Salmon through Mobile Wallet Adapter in their own
+ // activity (plugins/withMobileWalletAdapter), rendered by this root.
+ if (require('react-native').Platform.OS === 'android') {
+   require('react-native').AppRegistry.registerComponent('MobileWalletAdapterEntrypoint', () => {
+-    // Runs as the activity is created, before it reaches the screen: its
+-    // `active` is the dApp's sheet, not an app open (spec 042).
+-    appAnalytics.setMwaOnScreen(true);
+     return require('./src/mwa/MwaRoot').MwaRoot;
+   });
+ }
+diff --git a/apps/mobile/src/components/AccountAvatar/AccountAvatar.tsx b/apps/mobile/src/components/AccountAvatar/AccountAvatar.tsx
+index a6253e2..f111fea 100644
+--- a/apps/mobile/src/components/AccountAvatar/AccountAvatar.tsx
++++ b/apps/mobile/src/components/AccountAvatar/AccountAvatar.tsx
+@@ -8,7 +8,7 @@
+  */
+ import React, { useState } from 'react';
+ import { StyleSheet, Text } from 'react-native';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import { fontFamilyNative, fontSize, getInitials, type Semantic } from '@salmon/shared';
+ 
+ import { IconBubble } from '../IconBubble';
+diff --git a/apps/mobile/src/components/AccountAvatarPanel/AccountAvatarPanel.tsx b/apps/mobile/src/components/AccountAvatarPanel/AccountAvatarPanel.tsx
+index 10e5407..26e592d 100644
+--- a/apps/mobile/src/components/AccountAvatarPanel/AccountAvatarPanel.tsx
++++ b/apps/mobile/src/components/AccountAvatarPanel/AccountAvatarPanel.tsx
+@@ -17,7 +17,7 @@ import {
+   StyleSheet,
+   useWindowDimensions,
+ } from 'react-native';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import { useTranslation } from 'react-i18next';
+ import {
+   spacing,
+diff --git a/apps/mobile/src/components/NftCard/NftCard.tsx b/apps/mobile/src/components/NftCard/NftCard.tsx
+index 17fe573..50fb1a0 100644
+--- a/apps/mobile/src/components/NftCard/NftCard.tsx
++++ b/apps/mobile/src/components/NftCard/NftCard.tsx
+@@ -27,7 +27,7 @@ import React, { useCallback, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ 
+ import { useSemantic, useThemedStyles } from '../../theme/useThemedStyles';
+ import { usePressMotion } from '../../../hooks/usePressMotion';
+diff --git a/apps/mobile/src/components/NftMedia/NftMedia.tsx b/apps/mobile/src/components/NftMedia/NftMedia.tsx
+index d10a122..276320a 100644
+--- a/apps/mobile/src/components/NftMedia/NftMedia.tsx
++++ b/apps/mobile/src/components/NftMedia/NftMedia.tsx
+@@ -8,7 +8,7 @@
+  */
+ import React, { useState } from 'react';
+ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import { LinearGradient } from 'expo-linear-gradient';
+ import { borderRadius, gradients, type NftMediaPropsBase } from '@salmon/shared';
+ 
+diff --git a/apps/mobile/src/components/PrivateImage.tsx b/apps/mobile/src/components/PrivateImage.tsx
+new file mode 100644
+index 0000000..1d0da62
+--- /dev/null
++++ b/apps/mobile/src/components/PrivateImage.tsx
+@@ -0,0 +1,31 @@
++import { useSyncExternalStore, type ComponentProps } from 'react';
++import { Image as ExpoImage } from 'expo-image';
++import { Image as NativeImage } from 'react-native';
++import { endpoints, isOfficial, PRESET_AVATAR_URLS } from '@salmon/shared';
++
++function allowed(source: unknown): boolean {
++  if (typeof source === 'number') return true;
++  if (Array.isArray(source)) return source.every(allowed);
++  const uri = typeof source === 'string' ? source : (source as { uri?: string } | undefined)?.uri;
++  if (!uri || typeof uri !== 'string') return false;
++  if (PRESET_AVATAR_URLS.includes(uri)) return true;
++  if (/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(uri) || uri.startsWith('file:///'))
++    return true;
++  if (!endpoints.optional?.images) return false;
++  try {
++    const url = new URL(uri);
++    return url.protocol === 'https:' && !url.username && !url.password && !isOfficial(url.hostname);
++  } catch {
++    return false;
++  }
++}
++export function Image(props: ComponentProps<typeof ExpoImage>) {
++  useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  return allowed(props.source) ? <ExpoImage {...props} placeholder={undefined} /> : null;
++}
++export function PrivateNativeImage(props: ComponentProps<typeof NativeImage>) {
++  useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  return allowed(props.source) ? (
++    <NativeImage {...props} src={undefined} srcSet={undefined} />
++  ) : null;
++}
+diff --git a/apps/mobile/src/components/TokenLogo/TokenLogo.tsx b/apps/mobile/src/components/TokenLogo/TokenLogo.tsx
+index 5b3675b..92d3827 100644
+--- a/apps/mobile/src/components/TokenLogo/TokenLogo.tsx
++++ b/apps/mobile/src/components/TokenLogo/TokenLogo.tsx
+@@ -1,4 +1,4 @@
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import React, { useCallback, useState } from 'react';
+ import { type ImageStyle, type ViewStyle } from 'react-native';
+ 
+diff --git a/apps/mobile/src/components/TransactionConfirmation/RequesterRow.tsx b/apps/mobile/src/components/TransactionConfirmation/RequesterRow.tsx
+index 4a9d580..78dce30 100644
+--- a/apps/mobile/src/components/TransactionConfirmation/RequesterRow.tsx
++++ b/apps/mobile/src/components/TransactionConfirmation/RequesterRow.tsx
+@@ -8,7 +8,7 @@
+  */
+ import React from 'react';
+ import { StyleSheet } from 'react-native';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import { createRequesterRow } from '@salmon/shared';
+ 
+ import { GlobeIcon } from '../../icons';
+diff --git a/apps/mobile/src/components/TransactionDetail/TransactionDetailTransfer.tsx b/apps/mobile/src/components/TransactionDetail/TransactionDetailTransfer.tsx
+index c219b2e..ffbbd4f 100644
+--- a/apps/mobile/src/components/TransactionDetail/TransactionDetailTransfer.tsx
++++ b/apps/mobile/src/components/TransactionDetail/TransactionDetailTransfer.tsx
+@@ -1,3 +1,4 @@
++import { PrivateNativeImage as Image } from '../PrivateImage';
+ /**
+  * The transfer half of the transaction detail: the tokens that moved, and an
+  * NFT's metadata when one of them is a collectible.
+@@ -6,7 +7,7 @@
+  * signs, so they are one file.
+  */
+ import React from 'react';
+-import { View, Text, StyleSheet, Image } from 'react-native';
++import { View, Text, StyleSheet } from 'react-native';
+ import { useTranslation } from 'react-i18next';
+ import { CheckCircleIcon, iconSize } from '../../icons';
+ import {
+diff --git a/apps/mobile/src/components/TrustedAppsSelector/TrustedAppsSelector.tsx b/apps/mobile/src/components/TrustedAppsSelector/TrustedAppsSelector.tsx
+index 1d9eda2..1d7af2a 100644
+--- a/apps/mobile/src/components/TrustedAppsSelector/TrustedAppsSelector.tsx
++++ b/apps/mobile/src/components/TrustedAppsSelector/TrustedAppsSelector.tsx
+@@ -1,3 +1,4 @@
++import { PrivateNativeImage as Image } from '../PrivateImage';
+ /**
+  * TrustedAppsSelector - Connected dApps management component for mobile
+  *
+@@ -7,7 +8,7 @@
+  */
+ 
+ import React, { useCallback } from 'react';
+-import { Image, View, StyleSheet } from 'react-native';
++import { View, StyleSheet } from 'react-native';
+ import { GlobeIcon, TrashIcon, iconSize } from '../../icons';
+ import { useTranslation } from 'react-i18next';
+ 
+diff --git a/apps/mobile/src/components/WalletHeader/WalletHeader.tsx b/apps/mobile/src/components/WalletHeader/WalletHeader.tsx
+index ae6f6dd..bcdd4d9 100644
+--- a/apps/mobile/src/components/WalletHeader/WalletHeader.tsx
++++ b/apps/mobile/src/components/WalletHeader/WalletHeader.tsx
+@@ -36,7 +36,7 @@ import React, { useCallback, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+ import { useSafeAreaInsets } from 'react-native-safe-area-context';
+-import { Image } from 'expo-image';
++import { Image } from '../PrivateImage';
+ import Reanimated, { useReducedMotion } from 'react-native-reanimated';
+ import { CheckIcon } from '../../icons';
+ import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+diff --git a/apps/mobile/src/providers/AppProviders.tsx b/apps/mobile/src/providers/AppProviders.tsx
+index 94c120d..5034991 100644
+--- a/apps/mobile/src/providers/AppProviders.tsx
++++ b/apps/mobile/src/providers/AppProviders.tsx
+@@ -1,3 +1,4 @@
++import * as SecureStore from 'expo-secure-store';
+ import FontAwesome from '@expo/vector-icons/FontAwesome';
+ import {
+   AccountsProvider,
+@@ -8,7 +9,8 @@ import {
+   PhraseBackupProvider,
+   QueryClientProvider,
+   registerSeedVault,
+-  setApiPlatform,
++  endpoints,
++  isOfficial,
+   setMerchantFetch,
+   ThemeProvider,
+ } from '@salmon/shared';
+@@ -23,14 +25,42 @@ import { deauthorizeSeed, SEED_VAULT_MAX_PER_REQUEST, seedVaultBridge } from '..
+ // Process-wide setup, here because both React roots (the app's navigator and
+ // the dApp approval activity) load this module before rendering anything.
+ 
+-// The backend's availability gate reads the platform on every request
+-// (spec 018); named once, before any screen asks for anything.
+-setApiPlatform(Platform.OS === 'ios' ? 'ios' : 'android');
+-
+-// Solana Pay merchants (spec 043) are asked through expo/fetch, which honours
+-// `redirect: 'error'`; React Native's own fetch follows every redirect, to
+-// plain http or a device on the local network included.
+-setMerchantFetch(expoFetch as unknown as typeof fetch);
++// Load encrypted policy before the first transport is allowed, in either React root.
++const fetchDirect = expoFetch as unknown as typeof fetch;
++void endpoints.init(
++  {
++    read: (key) => SecureStore.getItemAsync(key),
++    write: (key, value) =>
++      SecureStore.setItemAsync(key, value, {
++        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
++      }),
++  },
++  fetchDirect
++);
++setMerchantFetch(async (input, init) => {
++  const url = new URL(
++    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
++  );
++  if (!endpoints.optional?.merchants || url.protocol !== 'https:' || isOfficial(url.hostname))
++    throw new Error('Merchant networking is off');
++  const local = new AbortController();
++  const signal = endpoints.signal;
++  const close = () => local.abort();
++  if (init?.signal?.aborted) close();
++  init?.signal?.addEventListener('abort', close);
++  signal.addEventListener('abort', close);
++  try {
++    return await fetchDirect(input, {
++      ...init,
++      signal: local.signal,
++      redirect: 'error',
++      credentials: 'omit',
++    });
++  } finally {
++    init?.signal?.removeEventListener('abort', close);
++    signal.removeEventListener('abort', close);
++  }
++});
+ 
+ // Seed Vault wallets (spec 037) sign through the device's Seed Vault, which
+ // only Android has; everywhere else they refuse to sign as unavailable.
+diff --git a/apps/mobile/src/settings/RpcSettings.tsx b/apps/mobile/src/settings/RpcSettings.tsx
+new file mode 100644
+index 0000000..98af123
+--- /dev/null
++++ b/apps/mobile/src/settings/RpcSettings.tsx
+@@ -0,0 +1,292 @@
++import {
++  endpoints,
++  initialPolicy,
++  publicNodes,
++  type Policy,
++  type RpcChain,
++  type RpcNode,
++} from '@salmon/shared';
++import { useState, useSyncExternalStore } from 'react';
++import {
++  Modal,
++  View,
++  Text,
++  Pressable,
++  Switch,
++  ScrollView,
++  TextInput,
++  StyleSheet,
++  ActivityIndicator,
++} from 'react-native';
++import { useTranslation } from 'react-i18next';
++import { SafeAreaView } from 'react-native-safe-area-context';
++import { useSemantic } from '../theme/useThemedStyles';
++
++const chains = Object.keys(publicNodes) as RpcChain[];
++const host = (url: string) => new URL(url).host;
++export function RpcSettings() {
++  const { t } = useTranslation();
++  const colors = useSemantic();
++  const tr = (key: string) => t('direct.' + key);
++  const [open, setOpen] = useState(false);
++  const [network, setNetwork] = useState<RpcChain>('solana-mainnet');
++  const [editing, edit] = useState<number | null>(null);
++  const [url, setUrl] = useState('');
++  const [ws, setWs] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [notice, setNotice] = useState('');
++  useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  const policy = endpoints.current ?? { ...initialPolicy(), customOnly: true };
++  const custom = policy.nodes[network] ?? [];
++  const servers = custom.length || policy.customOnly ? custom : publicNodes[network];
++  const text = { color: colors.text.primary };
++  const accent = { color: colors.accent.ink };
++  const box = { backgroundColor: colors.surface.raised, borderColor: colors.border.raised };
++  const clear = () => {
++    edit(null);
++    setUrl('');
++    setWs('');
++    setNotice('');
++  };
++  const close = () => {
++    if (!busy) {
++      clear();
++      setOpen(false);
++    }
++  };
++  async function commit(changes: Partial<Policy>) {
++    if (busy) return;
++    setBusy(true);
++    try {
++      await endpoints.save({ ...policy, ...changes });
++      clear();
++      setNotice(tr('saved'));
++    } catch {
++      setNotice(tr('invalid'));
++    } finally {
++      setBusy(false);
++    }
++  }
++  function update(nodes: RpcNode[]) {
++    return commit({ nodes: { ...policy.nodes, [network]: nodes } });
++  }
++  async function probe(node: RpcNode) {
++    setBusy(true);
++    try {
++      const ms = await endpoints.probe(network, node);
++      setNotice(tr('healthy') + ' · ' + ms + ' ms');
++    } catch {
++      setNotice(tr('probeFailed'));
++    } finally {
++      setBusy(false);
++    }
++  }
++  function button(label: string, action: () => void, selected = false, id?: string) {
++    return (
++      <Pressable
++        key={id ?? label}
++        testID={id}
++        accessibilityRole="button"
++        disabled={busy}
++        onPress={action}
++        style={[styles.button, box, selected && { borderColor: colors.accent.ink }]}
++      >
++        <Text style={[styles.label, selected ? accent : text]}>{label}</Text>
++      </Pressable>
++    );
++  }
++  function toggle(field: 'customOnly' | 'images' | 'merchants' | 'failover') {
++    const restricted = policy.customOnly && (field === 'images' || field === 'merchants');
++    return (
++      <View style={styles.toggle}>
++        <Text style={[styles.flex, text]}>{tr(field)}</Text>
++        <Switch
++          accessibilityLabel={tr(field)}
++          value={!restricted && policy[field]}
++          disabled={busy || restricted}
++          onValueChange={(value) => commit({ [field]: value })}
++        />
++      </View>
++    );
++  }
++  return (
++    <View style={styles.section}>
++      <Text style={[styles.heading, text]}>{tr('network')}</Text>
++      {button(tr('title'), () => setOpen(true), true, 'rpc-endpoints')}
++      <Modal visible={open} onRequestClose={close} animationType="slide">
++        <SafeAreaView style={[styles.flex, { backgroundColor: colors.surface.bedrock }]}>
++          <View style={styles.header}>
++            <Text style={[styles.heading, styles.flex, text]}>{tr('title')}</Text>
++            {button(tr('done'), close)}
++          </View>
++          {busy ? (
++            <ActivityIndicator />
++          ) : (
++            !!notice && (
++              <Text accessibilityLiveRegion="polite" style={[styles.notice, text]}>
++                {notice}
++              </Text>
++            )
++          )}
++          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
++            {!endpoints.current && <Text style={text}>{tr('locked')}</Text>}
++            <Text style={text}>{tr('explain')}</Text>
++            {toggle('customOnly')}
++            {toggle('failover')}
++            <View style={styles.wrap}>
++              {chains.map((id) =>
++                button(
++                  id,
++                  () => {
++                    clear();
++                    setNetwork(id);
++                  },
++                  network === id
++                )
++              )}
++            </View>
++            <Text style={[styles.heading, text]}>
++              {network.startsWith('bitcoin') ? 'Bitcoin · Esplora' : 'Solana · JSON-RPC'}
++            </Text>
++            {!servers.length && <Text style={text}>{tr('none')}</Text>}
++            {servers.map((node, i) => {
++              const health = endpoints.status(network, node);
++              return (
++                <View key={i} style={[styles.box, box]}>
++                  <Text style={[styles.label, accent]}>
++                    {i === 0 ? tr('primary') : tr('fallback') + ' ' + i} · {host(node.http)}
++                  </Text>
++                  <Text style={text}>
++                    {custom.length ? tr('custom') : tr('public')} ·{' '}
++                    {i > 0 && !policy.failover
++                      ? tr('off')
++                      : health
++                        ? tr(health.state) + ' · ' + health.ms + ' ms'
++                        : tr('untested')}
++                  </Text>
++                  <View style={styles.wrap}>
++                    {(i === 0 || policy.failover) &&
++                      button(tr('test'), () => probe(node), false, 'rpc-test-' + i)}
++                    {!!custom.length &&
++                      i > 0 &&
++                      button(tr('promote'), () =>
++                        update([node, ...custom.filter((_, j) => i !== j)])
++                      )}
++                    {!!custom.length &&
++                      button(tr('edit'), () => {
++                        edit(i);
++                        setUrl(node.http);
++                        setWs(node.ws ?? '');
++                        setNotice('');
++                      })}
++                    {!!custom.length &&
++                      button(tr('delete'), () => update(custom.filter((_, j) => i !== j)))}
++                  </View>
++                </View>
++              );
++            })}
++            <Text style={text}>{tr('rules')}</Text>
++            <TextInput
++              testID="rpc-http"
++              value={url}
++              onChangeText={setUrl}
++              accessibilityLabel="HTTPS"
++              placeholder="https://"
++              placeholderTextColor={colors.text.secondary}
++              style={[styles.input, text, box]}
++              secureTextEntry
++              autoCapitalize="none"
++              autoCorrect={false}
++              autoComplete="off"
++              editable={!busy}
++            />
++            {network.startsWith('solana') && (
++              <TextInput
++                testID="rpc-ws"
++                value={ws}
++                onChangeText={setWs}
++                accessibilityLabel="WSS"
++                placeholder="wss://"
++                placeholderTextColor={colors.text.secondary}
++                style={[styles.input, text, box]}
++                secureTextEntry
++                autoCapitalize="none"
++                autoCorrect={false}
++                autoComplete="off"
++                editable={!busy}
++              />
++            )}
++            <View style={styles.wrap}>
++              {button(
++                editing === null ? tr('add') : tr('save'),
++                () => {
++                  const next = [...custom];
++                  next[editing ?? next.length] = { http: url.trim(), ws: ws.trim() || undefined };
++                  void update(next);
++                },
++                true,
++                'rpc-save'
++              )}
++              {button(tr('cancel'), clear)}
++            </View>
++            <Text style={[styles.heading, text]}>{tr('privacy')}</Text>
++            {button(tr('optionalOff'), () =>
++              commit({ images: false, merchants: false, prices: 'off' })
++            )}
++            {toggle('images')}
++            {toggle('merchants')}
++            <Text style={text}>{tr('prices')}</Text>
++            <View style={styles.wrap}>
++              {(['off', 'jupiter', 'coingecko'] as const)
++                .filter((p) => !policy.customOnly || p === 'off')
++                .map((p) =>
++                  button(
++                    p === 'off' ? tr('off') : p === 'jupiter' ? 'Jupiter' : 'CoinGecko',
++                    () => commit({ prices: p }),
++                    policy.customOnly ? p === 'off' : policy.prices === p
++                  )
++                )}
++            </View>
++            <Text style={[styles.heading, text]}>{tr('services')}</Text>
++            {chains.map((id) => (
++              <Text key={id} style={text}>
++                {id} ·{' '}
++                {endpoints
++                  .list(id)
++                  .map((n) => host(n.http))
++                  .join(', ') || tr('none')}
++              </Text>
++            ))}
++            <Text style={text}>{tr('external')}</Text>
++          </ScrollView>
++        </SafeAreaView>
++      </Modal>
++    </View>
++  );
++}
++const styles = StyleSheet.create({
++  flex: { flex: 1 },
++  section: { gap: 10, paddingVertical: 16 },
++  heading: { fontSize: 18, fontWeight: '600' },
++  header: {
++    paddingHorizontal: 18,
++    paddingVertical: 10,
++    flexDirection: 'row',
++    alignItems: 'center',
++    gap: 8,
++  },
++  content: { padding: 18, gap: 14, paddingBottom: 72 },
++  label: { fontSize: 15, fontWeight: '600' },
++  toggle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
++  wrap: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
++  notice: { paddingHorizontal: 18, paddingVertical: 8 },
++  box: { padding: 14, gap: 10, borderWidth: 1, borderRadius: 14 },
++  button: {
++    borderWidth: 1,
++    borderRadius: 12,
++    paddingHorizontal: 14,
++    minHeight: 46,
++    justifyContent: 'center',
++  },
++  input: { padding: 14, fontSize: 16, borderWidth: 1, borderRadius: 12 },
++});
+diff --git a/packages/shared/package.json b/packages/shared/package.json
+index 435aeec..a53e8a7 100644
+--- a/packages/shared/package.json
++++ b/packages/shared/package.json
+@@ -27,6 +27,7 @@
+     "@solana/errors": "^8.4.0",
+     "@solana/kit": "^8.4.0",
+     "@solana/offchain-messages": "^8.4.0",
++    "@solana/rpc-spec-types": "8.4.0",
+     "@solana/transaction-confirmation": "^8.4.0",
+     "@tanstack/react-query": "5.104.0",
+     "@zxcvbn-ts/core": "^4.2.0",
+diff --git a/packages/shared/src/analytics/transport.ts b/packages/shared/src/analytics/transport.ts
+index f1e4fa8..434947c 100644
+--- a/packages/shared/src/analytics/transport.ts
++++ b/packages/shared/src/analytics/transport.ts
+@@ -1,21 +1,7 @@
+-/**
+- * Default HTTP transport. Posts a batch to `{base}/v1/events`, where `{base}`
+- * depends on whether this is a store build (see {@link getAnalyticsUrl}).
+- *
+- * It uses `fetch` with `keepalive`, so a request started as an extension window
+- * closes still arrives (axios' XHR is cancelled on unload), and a `text/plain`
+- * body with no other header, so a cross-origin call needs no CORS preflight; the
+- * backend parses the JSON whatever the content type.
+- *
+- * A non-2xx answer or a timeout throws so the client can re-queue; it does not
+- * log, to avoid analytics noise polluting the console or crash reporter.
+- */
+-
+-import { getAnalyticsUrl } from '../api';
+ import type { AnalyticsBatch, AnalyticsTransport } from './types';
+ 
+ /** Endpoint path on salmon-api. Follows the existing `/v1/...` convention. */
+-export const EVENTS_ENDPOINT = '/v1/events';
++export const EVENTS_ENDPOINT = 'disabled';
+ 
+ /** The backend refused the batch itself (a 4xx other than 408 or 429): resending it cannot help. */
+ export class AnalyticsIngestRefusedError extends Error {
+@@ -30,35 +16,8 @@ export function isRetryable(error: unknown): boolean {
+   return !(error instanceof AnalyticsIngestRefusedError);
+ }
+ 
+-/** Timeout for an analytics POST. Short: delivery is best-effort. */
+-const ANALYTICS_POST_TIMEOUT_MS = 10_000;
+-
+-/** Creates the HTTP transport. Leaving out `storeBuild` can only send to staging. */
+-export function createHttpTransport(storeBuild = false): AnalyticsTransport {
+-  const url = `${getAnalyticsUrl(storeBuild)}${EVENTS_ENDPOINT}`;
+-
+-  return {
+-    async send(batch: AnalyticsBatch): Promise<void> {
+-      const controller = new AbortController();
+-      const timer = setTimeout(() => controller.abort(), ANALYTICS_POST_TIMEOUT_MS);
+-      try {
+-        const response = await fetch(url, {
+-          method: 'POST',
+-          keepalive: true,
+-          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+-          body: JSON.stringify(batch),
+-          signal: controller.signal,
+-        });
+-        const { status } = response;
+-        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+-          throw new AnalyticsIngestRefusedError(status);
+-        }
+-        if (!response.ok) throw new Error(`analytics ingest answered ${status}`);
+-      } finally {
+-        clearTimeout(timer);
+-      }
+-    },
+-  };
++export function createHttpTransport(_storeBuild = false): AnalyticsTransport {
++  throw new Error('Telemetry disabled');
+ }
+ 
+ /** A transport that records batches in memory. Useful for tests and previews. */
+diff --git a/packages/shared/src/api/client.ts b/packages/shared/src/api/client.ts
+index 3ed3871..97e35ca 100644
+--- a/packages/shared/src/api/client.ts
++++ b/packages/shared/src/api/client.ts
+@@ -11,7 +11,7 @@ import axios, {
+   AxiosResponse,
+   InternalAxiosRequestConfig,
+ } from 'axios';
+-import { getApiUrl, getStaticApiUrl, Environment } from './config';
++import { getStaticApiUrl, Environment } from './config';
+ 
+ // ============================================================================
+ // Request/Response Types
+@@ -250,133 +250,11 @@ export function resolveRetryDelay({
+  * Create a configured axios instance with interceptors
+  */
+ export function createApiClient(config: ApiClientConfig = {}): AxiosInstance {
+-  const {
+-    baseUrl,
+-    environment,
+-    timeout = 10000,
+-    retries = 2,
+-    headers = {},
+-    debug = false,
+-    onError,
+-    onRequest,
+-    onResponse,
+-    skipContentTypeHeaders = false,
+-  } = config;
+-
+-  // Resolve base URL
+-  const resolvedBaseUrl = baseUrl ?? getApiUrl(environment);
+-
+-  // Build headers - skip Content-Type and Accept for static/CDN requests
+-  const defaultHeaders = skipContentTypeHeaders
+-    ? { ...headers }
+-    : {
+-        'Content-Type': 'application/json',
+-        Accept: 'application/json',
+-        ...headers,
+-      };
+-
+-  // Create axios instance
+-  const client = axios.create({
+-    baseURL: resolvedBaseUrl,
+-    timeout,
+-    headers: defaultHeaders,
++  // Deny even absolute URLs and per-request adapters before dispatch.
++  const client = axios.create({ timeout: config.timeout ?? 10000 });
++  client.interceptors.request.use(() => {
++    throw new ApiError('Service unavailable in direct RPC mode', 403, 'OFFICIAL_SERVICE_DISABLED');
+   });
+-
+-  // Request interceptor
+-  client.interceptors.request.use(
+-    (incoming: InternalAxiosRequestConfig) => {
+-      const requestConfig = withPlatformHeader(incoming);
+-      if (debug) {
+-        console.log(`[API Request] ${requestConfig.method?.toUpperCase()} ${requestConfig.url}`, {
+-          params: requestConfig.params,
+-          data: requestConfig.data,
+-        });
+-      }
+-
+-      // Apply custom request interceptor if provided
+-      if (onRequest) {
+-        return onRequest(requestConfig);
+-      }
+-
+-      return requestConfig;
+-    },
+-    (error: AxiosError) => {
+-      if (debug) {
+-        console.error('[API Request Error]', error.message);
+-      }
+-      return Promise.reject(error);
+-    }
+-  );
+-
+-  // Bounded retry for idempotent requests that failed without a response
+-  // (status 0: DNS, TLS, dropped connection, timeout), with a 5xx, or with a
+-  // 429. Backoff with jitter so a backend hiccup does not turn every client
+-  // into a synchronized retry storm.
+-  //
+-  // 429 is the backend's per-IP rate limiter, which now enforces rather than
+-  // only counting. It answers with `Retry-After` in seconds, so that value is
+-  // honoured instead of the generic backoff: retrying earlier than the server
+-  // asked only burns another slot in the same window. The wait is still
+-  // capped, because a long Retry-After is better surfaced to the user than
+-  // slept through behind a spinner.
+-  client.interceptors.response.use(undefined, async (error: AxiosError<ApiErrorResponse>) => {
+-    const config = error.config as
+-      (InternalAxiosRequestConfig & { _retryCount?: number }) | undefined;
+-    if (!config) return Promise.reject(error);
+-
+-    const attempt = config._retryCount ?? 0;
+-    const delay = resolveRetryDelay({
+-      method: config.method,
+-      status: error.response?.status ?? 0,
+-      attempt,
+-      retries,
+-      headers: error.response?.headers,
+-    });
+-
+-    if (delay === null) return Promise.reject(error);
+-
+-    config._retryCount = attempt + 1;
+-    await new Promise((resolve) => setTimeout(resolve, delay));
+-    return client.request(config);
+-  });
+-
+-  // Response interceptor
+-  client.interceptors.response.use(
+-    (response: AxiosResponse) => {
+-      if (debug) {
+-        console.log(`[API Response] ${response.status} ${response.config.url}`, {
+-          data: response.data,
+-        });
+-      }
+-
+-      // Apply custom response interceptor if provided
+-      if (onResponse) {
+-        return onResponse(response);
+-      }
+-
+-      return response;
+-    },
+-    (error: AxiosError<ApiErrorResponse>) => {
+-      const apiError = transformError(error);
+-
+-      if (debug) {
+-        console.error('[API Response Error]', {
+-          status: apiError.status,
+-          message: apiError.message,
+-          code: apiError.code,
+-          details: apiError.details,
+-        });
+-      }
+-
+-      // Call custom error handler if provided
+-      if (onError) {
+-        onError(apiError);
+-      }
+-
+-      return Promise.reject(apiError);
+-    }
+-  );
+-
+   return client;
+ }
+ 
+diff --git a/packages/shared/src/api/config.ts b/packages/shared/src/api/config.ts
+index c358953..19c2cb7 100644
+--- a/packages/shared/src/api/config.ts
++++ b/packages/shared/src/api/config.ts
+@@ -15,136 +15,15 @@ export type Environment = 'local' | 'staging' | 'production';
+ // Valid environment values for type guards
+ const VALID_ENVIRONMENTS: Environment[] = ['local', 'staging', 'production'];
+ 
+-// Default ports and hosts for local development
+-const DEFAULT_LOCAL_HOST = 'localhost';
+-
+-/** What the Android emulator maps to the host machine's loopback interface. */
+-const ANDROID_EMULATOR_HOST = '10.0.2.2';
+-const DEFAULT_LOCAL_PORT = 3000;
+-
+-// API URL configuration by environment
+-// Note: Local uses /local prefix because serverless-offline adds it to all routes
+-const API_URLS: Record<Environment, string> = {
+-  local: `http://${DEFAULT_LOCAL_HOST}:${DEFAULT_LOCAL_PORT}/local`,
+-  staging: 'https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging',
+-  production: 'https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod',
+-};
+-
+-// Static API URL configuration by environment
+-// Note: Local uses /local prefix because serverless-offline adds it to all routes
+-const STATIC_API_URLS: Record<Environment, string> = {
+-  local: `http://${DEFAULT_LOCAL_HOST}:${DEFAULT_LOCAL_PORT}/local`,
+-  staging: 'https://vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging',
+-  production: 'https://d1fh2pwo7kzely.cloudfront.net',
+-};
+-
+-/**
+- * Get environment variable value, supporting both Expo (mobile) and Vite (extension/web) formats
+- *
+- * IMPORTANT: babel-preset-expo only inlines STATIC dot-notation references to process.env.
+- * Dynamic access like process.env[key] is NOT replaced and returns undefined at runtime.
+- * The static map below ensures each EXPO_PUBLIC_* variable is referenced with dot notation
+- * so babel can inline the values. The resulting JS object supports dynamic key lookup.
+- *
+- * For Vite environments:
+- * - process.env is defined as a real JSON object at build time (via vite.config.ts define)
+- * - Both static and dynamic access work, so the fallback path handles Vite correctly
+- */
+-function getEnvVar(name: string): string | undefined {
+-  // Static dot-notation references required for babel-preset-expo inline replacement.
+-  // Each value is inlined at compile time in Expo/Metro builds.
+-  // In Vite builds these resolve to undefined (no EXPO_PUBLIC_ vars), falling through below.
+-  // In tests (Node.js) these read from the real process.env object at call time.
+-  const expoValue = (
+-    {
+-      SALMON_ENV: process.env.EXPO_PUBLIC_SALMON_ENV,
+-      API_HOST: process.env.EXPO_PUBLIC_API_HOST,
+-      API_PORT: process.env.EXPO_PUBLIC_API_PORT,
+-      API_URL: process.env.EXPO_PUBLIC_API_URL,
+-      STATIC_API_URL: process.env.EXPO_PUBLIC_STATIC_API_URL,
+-      ANALYTICS_URL: process.env.EXPO_PUBLIC_ANALYTICS_URL,
+-    } as Record<string, string | undefined>
+-  )[name];
+-
+-  if (expoValue) return expoValue;
+-
+-  // Vite replaces STATIC `process.env.VITE_*` member accesses at build time via
+-  // its `define`. A DYNAMIC `process.env[`VITE_${name}`]` is NOT statically
+-  // replaced — and the `process` shim leaves its env empty — so the web build
+-  // silently fell back to prod. The static map below is required for Vite.
+-  const viteValue = (
+-    {
+-      SALMON_ENV: process.env.VITE_SALMON_ENV,
+-      API_HOST: process.env.VITE_API_HOST,
+-      API_PORT: process.env.VITE_API_PORT,
+-      API_URL: process.env.VITE_API_URL,
+-      STATIC_API_URL: process.env.VITE_STATIC_API_URL,
+-      ANALYTICS_URL: process.env.VITE_ANALYTICS_URL,
+-    } as Record<string, string | undefined>
+-  )[name];
+-
+-  if (viteValue) return viteValue;
+-
+-  // Fallback: dynamic access for Node.js (tests, SSR) where process.env is real.
+-  if (typeof process !== 'undefined' && process.env) {
+-    return process.env[`VITE_${name}`] || process.env[name];
+-  }
+-
+-  return undefined;
++// The legacy REST client is not a transport in the direct build. No environment
++// value can re-enable an official host or install a remote network catalog.
++const API_URLS: Record<Environment, string> = { local: '', staging: '', production: '' };
++const STATIC_API_URLS = API_URLS;
++export function getLocalApiUrl(_host?: string, _port?: number): string {
++  throw new Error('Legacy API disabled');
+ }
+-
+-/**
+- * Helper function to construct local API URL for Docker flexibility
+- * Reads from EXPO_PUBLIC_API_HOST/VITE_API_HOST and EXPO_PUBLIC_API_PORT/VITE_API_PORT env vars
+- *
+- * @param host - Optional host override (defaults to env var or localhost)
+- * @param port - Optional port override (defaults to env var or 3000)
+- * @returns The constructed local API URL
+- *
+- * @example
+- * // With no args, uses env vars or defaults
+- * getLocalApiUrl() // "http://localhost:3000"
+- *
+- * // Docker on different host
+- * getLocalApiUrl('host.docker.internal', 3001) // "http://host.docker.internal:3001"
+- *
+- * // Or set EXPO_PUBLIC_API_HOST=host.docker.internal in .env
+- */
+-export function getLocalApiUrl(host?: string, port?: number): string {
+-  const envHost = getEnvVar('API_HOST');
+-  const envPort = getEnvVar('API_PORT');
+-
+-  const explicitHost = host ?? envHost;
+-  let finalHost = explicitHost ?? DEFAULT_LOCAL_HOST;
+-  const finalPort = port ?? (envPort ? parseInt(envPort, 10) : DEFAULT_LOCAL_PORT);
+-
+-  // The Android emulator runs in a VM where localhost/127.0.0.1 is the
+-  // emulator itself, not the host machine; 10.0.2.2 is the alias it maps to
+-  // the host's loopback. A physical Android device reports the same
+-  // `EXPO_OS`, and there 10.0.2.2 resolves to nothing at all — while
+-  // 127.0.0.1 is exactly right, because `adb reverse tcp:3001 tcp:3001`
+-  // makes it reach the host. So the rewrite only applies to the default: a
+-  // host someone typed into `.env` or passed as an argument is a decision,
+-  // and silently replacing it is how a device build ends up unable to reach
+-  // a backend that is running fine.
+-  // Note: process.env.EXPO_OS (without optional chaining) is required for
+-  // babel-preset-expo to inline it at build time.
+-  const expoOS = typeof process !== 'undefined' && process.env ? process.env.EXPO_OS : undefined;
+-  if (explicitHost === undefined && expoOS === 'android') {
+-    finalHost = ANDROID_EMULATOR_HOST;
+-  }
+-
+-  // Note: /local prefix is required because serverless-offline adds it to all routes
+-  return `http://${finalHost}:${finalPort}/local`;
+-}
+-
+-/**
+- * The environment the build declares in SALMON_ENV, or undefined when it
+- * declares none. Policies that loosen a check for development read this, not
+- * `detectEnvironment`, so a build has to say it is local to get them.
+- */
+ export function declaredEnvironment(): Environment | undefined {
+-  const declared = getEnvVar('SALMON_ENV');
++  const declared = process.env.EXPO_PUBLIC_SALMON_ENV;
+   return declared && isValidEnvironment(declared) ? declared : undefined;
+ }
+ 
+@@ -180,75 +59,16 @@ function isValidEnvironment(value: string): value is Environment {
+   return VALID_ENVIRONMENTS.includes(value as Environment);
+ }
+ 
+-/**
+- * Get the API URL for a given environment
+- * Supports environment variable override via EXPO_PUBLIC_API_URL or VITE_API_URL
+- *
+- * For local development with Docker, you can also use:
+- * - EXPO_PUBLIC_API_HOST / VITE_API_HOST
+- * - EXPO_PUBLIC_API_PORT / VITE_API_PORT
+- */
+-export function getApiUrl(env?: Environment): string {
+-  // Check for full URL override first
+-  const override = getEnvVar('API_URL');
+-  if (override) {
+-    return override;
+-  }
+-
+-  const environment = env ?? detectEnvironment();
+-
+-  // For local environment, use the helper to support Docker env vars
+-  if (environment === 'local') {
+-    return getLocalApiUrl();
+-  }
+-
+-  return API_URLS[environment];
++export function getApiUrl(env?: Environment) {
++  return API_URLS[env ?? detectEnvironment()];
+ }
+-
+-/**
+- * Get the static API URL for a given environment
+- * Supports environment variable override via EXPO_PUBLIC_STATIC_API_URL or VITE_STATIC_API_URL
+- */
+-export function getStaticApiUrl(env?: Environment): string {
+-  // Check for environment variable override
+-  const override = getEnvVar('STATIC_API_URL');
+-  if (override) {
+-    return override;
+-  }
+-
+-  const environment = env ?? detectEnvironment();
+-
+-  // For local environment, use the helper to support Docker env vars
+-  if (environment === 'local') {
+-    return getLocalApiUrl();
+-  }
+-
+-  return STATIC_API_URLS[environment];
++export function getStaticApiUrl(env?: Environment) {
++  return STATIC_API_URLS[env ?? detectEnvironment()];
+ }
+-
+-/**
+- * Base URL anonymous usage analytics post to (FR-014): only a store build
+- * reaches production.
+- *
+- * 1. An explicit `EXPO_PUBLIC_ANALYTICS_URL` / `VITE_ANALYTICS_URL` wins, so a
+- *    developer can keep the wallet on its normal backend (e.g. prod, so
+- *    onboarding still loads balances) while events go to a local sink.
+- * 2. A build the public did not install from a store whose API is production
+- *    (a local Release build, `dapp-store-test`, an unpacked extension, an e2e
+- *    run) posts to staging.
+- * 3. Otherwise it follows {@link getApiUrl}: local mode stays local, staging
+- *    stays staging, a store build reaches production.
+- */
+-export function getAnalyticsUrl(storeBuild: boolean): string {
+-  const override = getEnvVar('ANALYTICS_URL');
+-  if (override) return override;
+-  const apiUrl = getApiUrl();
+-  return !storeBuild && apiUrl === API_URLS.production ? API_URLS.staging : apiUrl;
++export function getAnalyticsUrl(_storeBuild: boolean): never {
++  throw new Error('Telemetry disabled');
+ }
+ 
+-/**
+- * API configuration object for backward compatibility
+- */
+ export const apiConfig = {
+   get baseUrl(): string {
+     return getApiUrl();
+diff --git a/packages/shared/src/api/services/bitcoin.ts b/packages/shared/src/api/services/bitcoin.ts
+index a73a20b..8965b6b 100644
+--- a/packages/shared/src/api/services/bitcoin.ts
++++ b/packages/shared/src/api/services/bitcoin.ts
+@@ -1,248 +1,49 @@
+-/**
+- * Bitcoin API Service
+- * Handles all backend communication for Bitcoin operations.
+- *
+- * API Endpoints:
+- * - GET /v1/{networkId}/account/{address}/balance?include=logo - Get balance with logo
+- * - GET /v1/{networkId}/account/{address}/utxo - Get UTXOs
+- * - GET /v1/{networkId}/account/{address}/transactions - Get paginated transactions
+- *
+- * Broadcasting is deliberately NOT a backend endpoint: a signed transaction
+- * never reaches our servers. See `broadcastTransaction` below.
+- */
+-
+ import type {
+-  AccountTransaction,
+-  AccountTransactionListResponse,
+   BitcoinAccountApiFunctions,
+-  BitcoinBalanceItem,
+-  BroadcastTransactionFn,
+-  FetchTransactionHexFn,
+   FetchBitcoinBalanceFn,
+   FetchBitcoinRecentTransactionsFn,
+   FetchUtxosFn,
+-  TransactionPaging,
+-  UTXO,
+-} from '../../types';
+-import { getBitcoinBroadcastRelays, getBitcoinTxHexUrls } from '../../config';
+-import { removeDecimals } from '../../utils/decimals';
+-import { ApiError, apiClient, get } from '../client';
+-
+-// ============================================================================
+-// DI Adapter Functions (for blockchain/bitcoin/transfer module)
+-// ============================================================================
+-
+-export const fetchUtxos: FetchUtxosFn = async (networkId, address) => {
+-  const { data } = await apiClient.get<{ data: UTXO[]; nextPageToken?: string }>(
+-    `/v1/${networkId}/account/${address}/utxo`,
+-    { params: { pageSize: 100 } }
+-  );
+-  return data.data;
+-};
+-
+-/**
+- * How long we wait on a relay before treating it as unreachable.
+- */
+-const BROADCAST_TIMEOUT_MS = 20_000;
+-
+-/**
+- * A relay answers a successful broadcast with the bare txid.
+- */
+-const TXID_PATTERN = /^[0-9a-f]{64}$/i;
+-
+-/**
+- * Error code for a broadcast whose outcome we could not establish: the
+- * transaction may well be relayed and confirming. Never report it as a
+- * failure — the user could resend funds that are already on their way.
+- */
+-const BROADCAST_OUTCOME_UNKNOWN = 'BROADCAST_OUTCOME_UNKNOWN';
+-
+-/** Error code for an input whose previous transaction no relay would give us. */
+-const TX_HEX_UNAVAILABLE = 'TX_HEX_UNAVAILABLE';
+-
+-const TX_HEX_UNAVAILABLE_MESSAGE = 'transaction.errors.inputUnavailable';
+-
+-/** i18n key the send flow renders for an unknown outcome. */
+-const OUTCOME_UNKNOWN_MESSAGE = 'transaction.errors.broadcastUnknown';
+-
+-const outcomeUnknown = () => new ApiError(OUTCOME_UNKNOWN_MESSAGE, 0, BROADCAST_OUTCOME_UNKNOWN);
+-
+-const TX_HEX_PATTERN = /^[0-9a-fA-F]+$/;
+-
+-/**
+- * Reads a previous transaction's raw hex from the public relays.
+- *
+- * A P2PKH input has to carry the whole transaction it spends, and the UTXO
+- * listing cannot supply it: the backend's provider does not expose raw hex on
+- * this plan, so `rawTx` never arrives and every Bitcoin send died at
+- * "missing rawTx" before it could be signed. It is read here instead, from the
+- * same relays the signed transaction goes out to — which keeps the whole
+- * Bitcoin send off our backend rather than putting a second dependency on it.
+- *
+- * The relays are tried in order. A body that is not hex is treated as a miss,
+- * because an error page is a 200 on some proxies.
+- */
+-export const fetchTransactionHex: FetchTransactionHexFn = async (networkId, txid) => {
+-  for (const url of getBitcoinTxHexUrls(networkId, txid)) {
+-    const controller = new AbortController();
+-    const timer = setTimeout(() => controller.abort(), BROADCAST_TIMEOUT_MS);
+-    try {
+-      const response = await fetch(url, { signal: controller.signal });
+-      if (!response.ok) continue;
+-      const body = (await response.text()).trim();
+-      if (TX_HEX_PATTERN.test(body) && body.length > 0) return body;
+-    } catch {
+-      // Unreachable relay: fall through to the next one.
+-    } finally {
+-      clearTimeout(timer);
+-    }
+-  }
+-
+-  throw new ApiError(TX_HEX_UNAVAILABLE_MESSAGE, 0, TX_HEX_UNAVAILABLE);
+-};
+-
+-/**
+- * POSTs the raw hex to one relay.
+- *
+- * Resolves with the txid on success, `null` when the relay could not be
+- * reached or answered 5xx, 408 or 429 (retryable elsewhere, outcome unknown
+- * here), and throws when the relay definitively rejected the transaction
+- * (any other 4xx).
+- */
+-async function postToRelay(url: string, serializedTx: string): Promise<string | null> {
+-  const controller = new AbortController();
+-  const timer = setTimeout(() => controller.abort(), BROADCAST_TIMEOUT_MS);
+-
+-  let response: Response;
++  FetchTransactionHexFn,
++  BroadcastTransactionFn,
++} from '../../types/transfer';
++import { optionalPrices } from '../../direct/market';
++import { bitcoinProvider } from '../../direct/bitcoin';
++import { ApiError } from '../client';
++export const fetchUtxos: FetchUtxosFn = (id, owner) => bitcoinProvider(id).utxos(owner);
++export const fetchTransactionHex: FetchTransactionHexFn = async (id, txid) => {
+   try {
+-    response = await fetch(url, {
+-      method: 'POST',
+-      headers: { 'Content-Type': 'text/plain' },
+-      body: serializedTx,
+-      signal: controller.signal,
+-    });
++    return await bitcoinProvider(id).hex(txid);
+   } catch {
+-    return null;
+-  } finally {
+-    clearTimeout(timer);
++    throw new ApiError('transaction.errors.inputUnavailable', 0, 'TX_HEX_UNAVAILABLE');
+   }
+-
+-  const body = (await response.text().catch(() => '')).trim();
+-
+-  // Rate limited or timed out: the relay never judged the transaction, so
+-  // this is a relay that could not be used, like a 5xx.
+-  if (response.status === 408 || response.status === 429) return null;
+-
+-  // Any other 4xx is the relay having read the transaction and refused it —
+-  // invalid input, fee too low, already spent. That is a real, final rejection
+-  // and its own wording is the most useful thing we can show.
+-  if (response.status >= 400 && response.status < 500) {
+-    throw new ApiError(body || `Broadcast rejected (${response.status})`, response.status);
+-  }
+-
+-  if (!response.ok) return null;
+-
+-  // A 2xx whose body is not a txid means the relay may or may not have taken
+-  // the transaction. Unknown, not failed.
+-  return TXID_PATTERN.test(body) ? body : null;
+-}
+-
+-/**
+- * Broadcasts an already-signed Bitcoin transaction straight from the client to
+- * a public relay.
+- *
+- * The signed transaction never touches the Salmon backend, and nothing but the
+- * raw hex leaves the device — no address, no auth, no analytics.
+- *
+- * Outcomes:
+- * - accepted: the relay returned a txid;
+- * - rejected: a relay answered 4xx — thrown as an `ApiError` carrying the
+- *   relay's own message;
+- * - unknown too: the primary gave no verdict and the fallback refused the hex
+- *   as a duplicate;
+- * - unknown: neither relay could be reached (or answered 5xx / a body we
+- *   cannot read as a txid) — thrown as an `ApiError` with code
+- *   `BROADCAST_OUTCOME_UNKNOWN`, because the transaction may already be
+- *   relayed.
+- */
+-export const broadcastTransaction: BroadcastTransactionFn = async (
+-  networkId,
+-  _address,
+-  serializedTx
+-) => {
+-  const [primary, fallback] = getBitcoinBroadcastRelays(networkId);
+-
+-  const txId = await postToRelay(primary, serializedTx);
+-  if (txId) return { txId, success: true };
+-
+-  // Re-posting the identical hex is harmless: if the primary did relay it, the
+-  // fallback answers with the same txid or a duplicate rejection.
+-  let fallbackTxId: string | null;
++};
++export const broadcastTransaction: BroadcastTransactionFn = async (id, _owner, raw) => {
+   try {
+-    fallbackTxId = await postToRelay(fallback, serializedTx);
+-  } catch (error) {
+-    // The primary never gave a verdict, so a fallback that refuses the hex as
+-    // one it already has ("already in block chain", "txn-already-known") is
+-    // saying the network holds it. That is not a failure to retry.
+-    if (error instanceof ApiError && /already/i.test(error.message)) throw outcomeUnknown();
+-    throw error;
++    return { txId: await bitcoinProvider(id).broadcast(raw), success: true };
++  } catch {
++    throw new ApiError('transaction.errors.broadcastUnknown', 0, 'BROADCAST_OUTCOME_UNKNOWN');
+   }
+-  if (fallbackTxId) return { txId: fallbackTxId, success: true };
+-
+-  throw outcomeUnknown();
+ };
+-
+-// ============================================================================
+-// DI Adapter Functions (for BitcoinAccount creation)
+-// ============================================================================
+-
+-export const fetchBitcoinAccountBalance: FetchBitcoinBalanceFn = async (
+-  networkId: string,
+-  address: string
+-): Promise<BitcoinBalanceItem[]> => {
+-  // The salmon-api balance resource already sets `coingeckoId: 'bitcoin'`
+-  // for the native BTC item via `NATIVE_COINGECKO_ID`, so the FE only needs
+-  // to fill in `uiAmount` (derived from `amount`/`decimals`).
+-  const data = await get<BitcoinBalanceItem[]>(`/v1/${networkId}/account/${address}/balance`, {
+-    params: { include: 'logo' },
+-  });
+-
+-  return data.map((token) => ({
+-    ...token,
+-    uiAmount: removeDecimals(token.amount, token.decimals),
+-  }));
+-};
+-
+-export const fetchBitcoinAccountRecentTransactions: FetchBitcoinRecentTransactionsFn = async (
+-  networkId: string,
+-  address: string,
+-  paging?: TransactionPaging
+-): Promise<AccountTransactionListResponse> => {
+-  const { nextPageToken, pageSize } = paging || {};
+-
+-  const params: Record<string, string | number> = {};
+-  if (nextPageToken) {
+-    params.pageToken = nextPageToken;
+-  }
+-  if (pageSize) {
+-    params.pageSize = pageSize;
+-  }
+-
+-  const raw = await get<{ data: AccountTransaction[]; meta: { nextPageToken?: string } }>(
+-    `/v1/${networkId}/account/${address}/transactions`,
+-    { params }
+-  );
+-
+-  return {
+-    items: raw.data ?? [],
+-    nextPageToken: raw.meta?.nextPageToken ?? undefined,
+-  };
++export const fetchBitcoinAccountBalance: FetchBitcoinBalanceFn = async (id, owner) => {
++  const amount = (await fetchUtxos(id, owner)).reduce((n, u) => n + u.satoshis, 0);
++  if (!Number.isSafeInteger(amount) || amount > 2100000000000000)
++    throw new Error('Invalid BTC balance');
++  return optionalPrices(id, [
++    {
++      amount,
++      decimals: 8,
++      uiAmount: amount / 1e8,
++      symbol: 'BTC',
++      name: 'Bitcoin',
++      coingeckoId: 'bitcoin',
++    },
++  ]);
+ };
+-
+-/**
+- * Pre-wired Bitcoin API functions for account creation.
+- * Centralizes the dependency injection wiring so callers don't repeat it.
+- */
++export const fetchBitcoinAccountRecentTransactions: FetchBitcoinRecentTransactionsFn = (
++  id,
++  owner,
++  paging
++) => bitcoinProvider(id).history(owner, paging);
+ export const bitcoinApiFunctions: BitcoinAccountApiFunctions = {
+   fetchBalance: fetchBitcoinAccountBalance,
+   fetchRecentTransactions: fetchBitcoinAccountRecentTransactions,
+diff --git a/packages/shared/src/api/services/ethereum.ts b/packages/shared/src/api/services/ethereum.ts
+index e7b18f3..e7b0709 100644
+--- a/packages/shared/src/api/services/ethereum.ts
++++ b/packages/shared/src/api/services/ethereum.ts
+@@ -1,18 +1,4 @@
+-/**
+- * Ethereum API Service
+- *
+- * Provides API-based token detection for Ethereum wallets.
+- * Uses external indexing services to detect ALL ERC-20 tokens a user holds,
+- * without needing to know token addresses in advance.
+- *
+- * Supported APIs (in order of preference):
+- * 1. Alchemy Token API - Most reliable, requires API key
+- * 2. Moralis - Good alternative, requires API key
+- * 3. Public fallback - Uses Ethplorer (free, rate limited)
+- *
+- * This enables automatic token detection similar to MetaMask's behavior.
+- */
+-
++// EVM indexing is not enabled by the local Solana/Bitcoin catalog.
+ import { get } from '../client';
+ import { lookupCoingeckoId } from '../../utils/tokens';
+ import { removeDecimals } from '../../utils/decimals';
+@@ -24,209 +10,12 @@ export type { AlchemyTokenBalance, AlchemyTokenMetadata, DetectedERC20Token } fr
+ /**
+  * Response from Ethplorer API (free public API)
+  */
+-interface EthplorerTokenInfo {
+-  address: string;
+-  name: string;
+-  symbol: string;
+-  decimals: string | number;
+-  balance: number;
+-  rawBalance: string;
+-  image?: string;
+-}
+-
+-interface EthplorerAddressInfo {
+-  address: string;
+-  ETH: {
+-    balance: number;
+-    rawBalance: string;
+-  };
+-  tokens?: EthplorerTokenInfo[];
+-}
+-
+-/**
+- * Response from Salmon API token balance endpoint
+- */
+-interface SalmonTokenBalance {
+-  address: string;
+-  name: string;
+-  symbol: string;
+-  decimals: number;
+-  amount: string;
+-  logoURI?: string;
+-  logo?: string;
+-  coingeckoId?: string;
+-}
+-
+-// ============================================================================
+-// Constants
+-// ============================================================================
+-
+-/**
+- * Ethplorer public API base URL (free, 2 req/sec rate limit)
+- */
+-const ETHPLORER_API_URL = 'https://api.ethplorer.io';
+-
+-/**
+- * Ethplorer free API key for public access
+- */
+-const ETHPLORER_API_KEY = 'freekey';
+-
+-// KNOWN_COINGECKO_IDS and lookupCoingeckoId have been moved to
+-// packages/shared/src/utils/tokens.ts
+-
+-// ============================================================================
+-// Primary API Functions
+-// ============================================================================
+-
+-/**
+- * Get all ERC-20 token balances for an Ethereum wallet using Salmon API
+- *
+- * This is the primary method that calls the Salmon backend which proxies
+- * to indexing services like Alchemy/Moralis.
+- *
+- * @param address - Wallet address to query
+- * @param networkId - Network identifier (e.g., 'ethereum-mainnet', 'ethereum-sepolia')
+- * @returns Array of detected tokens with balances
+- */
+ export async function getERC20TokenBalances(
+-  address: string,
+-  networkId: string = 'ethereum-mainnet'
++  _address: string,
++  _networkId?: string
+ ): Promise<DetectedERC20Token[]> {
+-  try {
+-    // Try Salmon API first (proxies to Alchemy/other indexers)
+-    const tokens = await getSalmonApiTokenBalances(address, networkId);
+-    if (tokens.length > 0) {
+-      return tokens;
+-    }
+-
+-    // Fall back to Ethplorer for mainnet
+-    if (networkId === 'ethereum-mainnet') {
+-      return await getEthplorerTokenBalances(address);
+-    }
+-
+-    return [];
+-  } catch (error) {
+-    console.warn('[ethereum-api] Failed to fetch token balances:', error);
+-
+-    // Fall back to Ethplorer for mainnet on error
+-    if (networkId === 'ethereum-mainnet') {
+-      try {
+-        return await getEthplorerTokenBalances(address);
+-      } catch (fallbackError) {
+-        console.warn('[ethereum-api] Ethplorer fallback also failed:', fallbackError);
+-      }
+-    }
+-
+-    return [];
+-  }
+-}
+-
+-/**
+- * Fetch token balances from Salmon API backend.
+- *
+- * Forward-compat: salmon-api does not expose
+- * `/v1/<networkId>/account/<address>/tokens` yet (Ethereum is scaffolded but
+- * inactive on the backend). This call is expected to 404 in production today;
+- * the caller relies on the Ethplorer fallback. Once the BE ships the endpoint,
+- * the fallback path becomes the secondary.
+- *
+- * @param address - Wallet address
+- * @param networkId - Network identifier
+- * @returns Array of detected tokens (empty on 404 — triggers fallback)
+- */
+-async function getSalmonApiTokenBalances(
+-  address: string,
+-  networkId: string
+-): Promise<DetectedERC20Token[]> {
+-  try {
+-    // Forward-compat: BE endpoint not yet served. 404 is the expected path
+-    // today and is swallowed by the catch below to trigger Ethplorer.
+-    const response = await get<SalmonTokenBalance[]>(`/v1/${networkId}/account/${address}/tokens`, {
+-      params: { include: 'logo' },
+-    });
+-
+-    return response
+-      .map((token) => {
+-        const rawBalance = BigInt(token.amount);
+-        const uiAmount = removeDecimals(rawBalance, token.decimals);
+-
+-        return {
+-          address: token.address,
+-          name: token.name,
+-          symbol: token.symbol,
+-          decimals: token.decimals,
+-          balance: token.amount,
+-          uiAmount,
+-          logoUri: token.logoURI || token.logo,
+-          coingeckoId: token.coingeckoId || lookupCoingeckoId(token.address),
+-        };
+-      })
+-      .filter((token) => token.uiAmount > 0);
+-  } catch (error) {
+-    // API endpoint may not exist yet, return empty to trigger fallback
+-    console.debug('[ethereum-api] Salmon API token endpoint not available:', error);
+-    return [];
+-  }
++  throw new Error('Ethereum indexing is unavailable in direct RPC mode');
+ }
+-
+-/**
+- * Fetch token balances from Ethplorer API (public fallback)
+- *
+- * Ethplorer is a free Ethereum blockchain explorer API that provides
+- * token balances without requiring an API key (rate limited to 2 req/sec).
+- *
+- * @param address - Wallet address
+- * @returns Array of detected tokens
+- */
+-async function getEthplorerTokenBalances(address: string): Promise<DetectedERC20Token[]> {
+-  try {
+-    const url = `${ETHPLORER_API_URL}/getAddressInfo/${address}?apiKey=${ETHPLORER_API_KEY}`;
+-
+-    const response = await fetch(url);
+-    if (!response.ok) {
+-      throw new Error(`Ethplorer API error: ${response.status}`);
+-    }
+-
+-    const data: EthplorerAddressInfo = await response.json();
+-
+-    if (!data.tokens || data.tokens.length === 0) {
+-      return [];
+-    }
+-
+-    return data.tokens
+-      .filter((token) => {
+-        // Filter out tokens with zero or invalid balance
+-        const balance = BigInt(token.rawBalance || '0');
+-        return balance > 0n;
+-      })
+-      .map((token) => {
+-        const decimals =
+-          typeof token.decimals === 'string' ? parseInt(token.decimals, 10) : token.decimals;
+-        const rawBalance = token.rawBalance || '0';
+-        const uiAmount = removeDecimals(BigInt(rawBalance), decimals);
+-
+-        return {
+-          address: token.address,
+-          name: token.name || 'Unknown Token',
+-          symbol: token.symbol || 'UNKNOWN',
+-          decimals,
+-          balance: rawBalance,
+-          uiAmount,
+-          logoUri: token.image ? `https://ethplorer.io${token.image}` : undefined,
+-          coingeckoId: lookupCoingeckoId(token.address),
+-        };
+-      })
+-      .filter((token) => token.uiAmount > 0);
+-  } catch (error) {
+-    console.warn('[ethereum-api] Ethplorer API error:', error);
+-    return [];
+-  }
+-}
+-
+-// ============================================================================
+-// DI Adapter (account)
+-// ============================================================================
+-
+ import type {
+   EthereumBalanceItem,
+   EthereumAccountApiFunctions,
+diff --git a/packages/shared/src/api/services/network.ts b/packages/shared/src/api/services/network.ts
+index 9427f34..4cbe56f 100644
+--- a/packages/shared/src/api/services/network.ts
++++ b/packages/shared/src/api/services/network.ts
+@@ -1,62 +1,40 @@
+-/**
+- * Network Service
+- * Migrated from api/client.ts (originally from salmon-wallet-v2/src/adapter/services/network-service.js)
+- *
+- * Provides network configuration from the static API.
+- * Networks define blockchain connection details (RPC URLs, explorer URLs, etc.)
+- *
+- * API Endpoints:
+- * - GET /v1/networks - Get all available networks (static API)
+- */
++import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
++import { BITCOIN_NETWORKS } from '../../blockchain/bitcoin/networks';
++import type { NetworkCatalogEntry } from '../../types/blockchain';
+ 
+-import { apiClient } from '../client';
+-import type { NetworkCatalogEntry } from '../../types';
+-
+-// ============================================================================
+-// Cache
+-// ============================================================================
+-
+-/**
+- * Promise-based cache for networks data
+- * Cached for the lifetime of the application (until error or manual clear)
+- */
+-let networksPromise: Promise<NetworkCatalogEntry[]> | null = null;
+-
+-// ============================================================================
+-// Network Service Functions
+-// ============================================================================
+-
+-/**
+- * Get all available networks from the static API
+- * Results are cached for the lifetime of the application
+- *
+- * Endpoint: GET /v1/networks (static API)
+- *
+- * @returns Promise resolving to array of networks
+- * @throws ApiError if the request fails
+- */
++/** Device-owned catalogue. RPC credentials never become account metadata. */
+ export async function getNetworks(): Promise<NetworkCatalogEntry[]> {
+-  if (networksPromise) {
+-    return networksPromise;
+-  }
+-
+-  networksPromise = apiClient.get<NetworkCatalogEntry[]>('/v1/networks').then(({ data }) => data);
+-
+-  try {
+-    return await networksPromise;
+-  } catch (error) {
+-    // Clear cache on error so it can be retried
+-    networksPromise = null;
+-    throw error;
+-  }
++  const overview = { active: true, features: { send: true, receive: true, list_tokens: true } };
++  const sections = {
++    overview,
++    token_detail: overview,
++    collectibles: { active: false },
++    exchange: { active: false },
++    transactions: { active: true },
++  };
++  return [
++    ...Object.values(SOLANA_NETWORKS).map((n): NetworkCatalogEntry => ({
++      id: n.id,
++      blockchain: 'solana',
++      name: n.name,
++      config: { ...n.config },
++      environment:
++        n.id === 'solana-mainnet' ? 'mainnet' : n.id === 'solana-testnet' ? 'testnet' : 'devnet',
++      enabled: true,
++      sections,
++    })),
++    ...Object.values(BITCOIN_NETWORKS).map((n): NetworkCatalogEntry => ({
++      id: n.id,
++      blockchain: 'bitcoin',
++      name: n.name,
++      config: {},
++      environment: n.environment!,
++      enabled: true,
++      sections,
++    })),
++  ];
+ }
+ 
+-/**
+- * Get a specific network by ID
+- *
+- * @param id - The network identifier to look up
+- * @returns The network configuration or undefined if not found
+- */
+ export async function getNetwork(id: string): Promise<NetworkCatalogEntry | undefined> {
+   const networks = await getNetworks();
+   return networks.find((network) => network.id === id);
+diff --git a/packages/shared/src/api/services/powerups.ts b/packages/shared/src/api/services/powerups.ts
+index 34f71a6..5d9a7af 100644
+--- a/packages/shared/src/api/services/powerups.ts
++++ b/packages/shared/src/api/services/powerups.ts
+@@ -7,7 +7,7 @@
+  * the backend (`Cache-Control: no-store`) and by this module: the answer is
+  * the caller's, so each mount asks again.
+  */
+-import { apiClient } from '../client';
++import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
+ 
+ /** One entry as the backend sends it, before the client's fail-closed parse. */
+ export interface PowerupAvailabilityEntry {
+@@ -19,8 +19,9 @@ export interface PowerupAvailabilityEntry {
+ }
+ 
+ export async function getPowerupAvailability(networkId: string): Promise<unknown> {
+-  const { data } = await apiClient.get<{ data?: unknown }>(
+-    `/v1/${encodeURIComponent(networkId)}/powerups/availability`
+-  );
+-  return data?.data;
++  // Only flows built on this device are eligible.
++  return ['memo', 'payments'].map((id) => ({
++    id,
++    enabled: !!SOLANA_NETWORKS[networkId] && networkId !== 'solana-testnet',
++  }));
+ }
+diff --git a/packages/shared/src/api/services/solana.ts b/packages/shared/src/api/services/solana.ts
+index aecbae3..61261e8 100644
+--- a/packages/shared/src/api/services/solana.ts
++++ b/packages/shared/src/api/services/solana.ts
+@@ -1,24 +1,6 @@
+-/**
+- * Solana API Service
+- * Handles all backend communication for Solana-specific operations.
+- *
+- * API Endpoints:
+- * - GET /v1/{networkId}/account/{address}/transactions - Get paginated transactions
+- * - GET /v1/{networkId}/account/{address}/transactions/{txId} - Get single transaction
+- *
+- * Note: Token list endpoints (verified, batch, search) are in tokens.ts
+- */
+-
+-import { get, apiClient, ApiError } from '../client';
+-import { resolveUiAmount } from '../../utils/decimals';
+-import type { SolanaNetworkId } from '../../types';
+-import type {
+-  SolanaTransaction,
+-  SolanaPagingParams,
+-  SolanaTransactionsResponse,
+-} from '../../types';
+-
+-// Re-export types for backwards compatibility
++import { getSolanaNfts } from './solana-nft';
++import { solanaBalances, solanaHistory } from '../../direct/solana';
++import type { SolanaAccountApiFunctions } from '../../types/transfer';
+ export type {
+   SolanaTokenTransfer,
+   SolanaNativeTransfer,
+@@ -29,140 +11,9 @@ export type {
+   SolanaTransaction,
+   SolanaPagingParams,
+   SolanaTransactionsResponse,
+-} from '../../types';
+-
+-// ============================================================================
+-// API Functions - Transactions
+-// ============================================================================
+-
+-/**
+- * Logs an error the caller is about to receive by throw, unless it is a plain
+- * transport failure.
+- *
+- * A dropped connection is not a fault to report — it is expected, transient,
+- * and already the caller's to handle: react-query turns the throw into an error
+- * state and the screen renders it. Logging it as well means reporting the same
+- * event twice, and on a dev client `console.error` opens a full-screen LogBox
+- * over whatever the user was doing, for a request they never asked for. A
+- * background refresh of the activity list would take over the screen.
+- *
+- * Anything that is not a transport failure still gets its breadcrumb: those are
+- * the ones nobody expects and somebody will want to trace.
+- */
+-function reportUnexpected(scope: string, error: unknown): void {
+-  if (error instanceof ApiError && error.isNetworkError()) return;
+-  console.error(scope, error);
+-}
+-
+-/**
+- * Get paginated transactions for an address
+- *
+- * Endpoint: GET /v1/{networkId}/account/{address}/transactions
+- *
+- * @param networkId - Solana network identifier
+- * @param address - Solana wallet address
+- * @param paging - Optional pagination parameters
+- * @returns Paginated transaction response
+- */
+-export async function getSolanaTransactions(
+-  networkId: SolanaNetworkId,
+-  address: string,
+-  paging?: SolanaPagingParams
+-): Promise<SolanaTransactionsResponse> {
+-  try {
+-    const params: Record<string, string | number> = {};
+-
+-    // Use pageToken/pageSize (new) or before/limit (legacy)
+-    const pageToken = paging?.pageToken || paging?.before;
+-    const pageSize = paging?.pageSize || paging?.limit;
+-
+-    if (pageToken) {
+-      params.pageToken = pageToken;
+-    }
+-    if (pageSize) {
+-      params.pageSize = pageSize;
+-    }
+-    if (paging?.type) {
+-      params.type = paging.type;
+-    }
+-    if (paging?.includeSpam) {
+-      params.includeSpam = 'true';
+-    }
+-
+-    // Backend returns { data: Transaction[], meta: { nextPageToken?: string, hidden?: number } }
+-    // meta.hidden is the count of incoming transfers dropped for being made only of
+-    // unverified fungible tokens, unless `?includeSpam=true` is set.
+-    interface BackendResponse {
+-      data: SolanaTransaction[];
+-      meta?: { nextPageToken?: string; hidden?: number };
+-    }
+-
+-    const { data: response } = await apiClient.get<BackendResponse>(
+-      `/v1/${networkId}/account/${address}/transactions`,
+-      { params }
+-    );
+-
+-    const transactions = response.data || [];
+-    const nextPageToken = response.meta?.nextPageToken;
+-
+-    return {
+-      transactions,
+-      oldestSignature: nextPageToken || null,
+-      hasMore: !!nextPageToken,
+-      hidden: response.meta?.hidden,
+-    };
+-  } catch (error) {
+-    if (error instanceof ApiError && error.isNotFound()) {
+-      return { transactions: [], oldestSignature: null, hasMore: false };
+-    }
+-    reportUnexpected('[SolanaService] Failed to get transactions:', error);
+-    throw error;
+-  }
+-}
+-
+-// ============================================================================
+-// DI adapter (matches BitcoinAccount pattern in bitcoin.ts)
+-// ============================================================================
+-
+-import { getSolanaNfts } from './solana-nft';
+-import { SOL_CONSTANTS } from '../../utils/balance';
+-import type { SolanaAccountApiFunctions, SolanaBalanceItem } from '../../types';
+-
+-export const fetchSolanaAccountBalance: SolanaAccountApiFunctions['fetchBalance'] = async (
+-  networkId,
+-  address,
+-  opts = {}
+-) => {
+-  const params: Record<string, string> = { include: 'logo' };
+-  if (opts.includeSpam) {
+-    params.includeSpam = 'true';
+-  }
+-
+-  // The salmon-api Solana balance provider already merges token metadata
+-  // (logo/name/symbol/coingeckoId/tags), drops zero-amount SPL entries, and
+-  // drops `unknown`-only tagged tokens unless `?includeSpam=true`.
+-  const data = await get<SolanaBalanceItem[]>(`/v1/${networkId}/account/${address}/balance`, {
+-    params,
+-  });
+-
+-  return data.map((token) => ({
+-    ...token,
+-    // Native SOL inherits the canonical tag set so the FE can keep
+-    // tag-based UI logic uniform across natives + SPL tokens.
+-    tags: token.mint ? token.tags : (token.tags ?? [...SOL_CONSTANTS.TAGS]),
+-    // `resolveUiAmount`, not a bare division: a Token-2022 mint with a scaled
+-    // UI amount has a multiplier the raw amount knows nothing about, and the
+-    // backend already applied it. Recomputing from `amount / 10 ** decimals`
+-    // threw that away and showed the wrong balance for exactly those mints.
+-    uiAmount: resolveUiAmount(token),
+-  }));
+-};
+-
+-/**
+- * Pre-wired API functions for SolanaAccount dependency injection.
+- * Pass this to factory functions so SolanaAccount can call the API
+- * without importing this module directly.
+- */
++} from '../../types/transaction';
++export const getSolanaTransactions = solanaHistory;
++export const fetchSolanaAccountBalance = solanaBalances;
+ export const solanaApiFunctions: SolanaAccountApiFunctions = {
+   fetchBalance: fetchSolanaAccountBalance,
+   fetchTransactions: getSolanaTransactions,
+diff --git a/packages/shared/src/api/services/tokens.ts b/packages/shared/src/api/services/tokens.ts
+index 54c51f4..2985cd1 100644
+--- a/packages/shared/src/api/services/tokens.ts
++++ b/packages/shared/src/api/services/tokens.ts
+@@ -1,20 +1,10 @@
+-/**
+- * Token List Service
+- *
+- * Thin wrapper around the salmon-api fungible-token catalog endpoints.
+- * Provider selection (metadata and prices) lives server-side; the client
+- * makes a single call per surface and trusts the backend's curated list.
+- *
+- * API Endpoints:
+- * - GET /v1/{networkId}/ft/verified         - Curated verified token list
+- * - GET /v1/{networkId}/ft/batch?mints=...  - Token metadata for a mint set
+- * - GET /v1/{networkId}/ft/search?query=... - Free-text search
+- */
+-
+-import { apiClient } from '../client';
+-import { SmartCache } from '../../utils/cache';
+-import type { SolanaNetworkId } from '../../types';
+-import type { TokenMetadata } from '../../types';
++import { address, isAddress } from '@solana/kit';
++import { fetchMint, TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
++import { directSolana } from '../../direct/rpc';
++import { metadata, SPL } from '../../direct/solana';
++import { USDC_MINT_BY_NETWORK } from '../../blockchain/solana/known-mints';
++import type { SolanaNetworkId } from '../../types/blockchain';
++import type { TokenMetadata } from '../../types/token';
+ 
+ /**
+  * Canonical fungible-token shape emitted by salmon-api
+@@ -37,22 +27,6 @@ interface BackendToken {
+ }
+ 
+ // ============================================================================
+-// In-memory cache
+-// ============================================================================
+-
+-const tokenListCache = new SmartCache<TokenMetadata[]>({ maxSize: 5, ttl: 5 * 60 * 1000 });
+-const TOKEN_LIST_CACHE_KEY = 'default';
+-
+-// ============================================================================
+-// Normalization
+-// ============================================================================
+-
+-/**
+- * Normalize the canonical backend token payload to the FE TokenMetadata
+- * shape.
+- *
+- * @internal Exported for testing.
+- */
+ export function normalizeBackendTokens(tokens: BackendToken[]): TokenMetadata[] {
+   return tokens.map((token) => ({
+     symbol: token.symbol,
+@@ -82,70 +56,26 @@ export function normalizeBackendTokens(tokens: BackendToken[]): TokenMetadata[]
+ export async function getTokenList(
+   networkId: SolanaNetworkId = 'solana-mainnet'
+ ): Promise<TokenMetadata[]> {
+-  const cached = tokenListCache.get(TOKEN_LIST_CACHE_KEY);
+-  if (cached) {
+-    return cached;
+-  }
+-
+-  const { data } = await apiClient.get<BackendToken[]>(`/v1/${networkId}/ft/verified`);
+-  const tokens = normalizeBackendTokens(data);
+-
+-  const seenSymbols = new Map<string, TokenMetadata>();
+-  const deduplicatedTokens: TokenMetadata[] = [];
+-
+-  tokens.forEach((token) => {
+-    const key = token.symbol;
+-    const existing = seenSymbols.get(key);
+-
+-    const tokenTags = token.tags ?? [];
+-    const existingTags = existing?.tags ?? [];
+-    const isVerified = tokenTags.includes('verified') || tokenTags.includes('strict');
+-    const isCommunity = tokenTags.includes('community');
+-    const existingIsVerified = existingTags.includes('verified') || existingTags.includes('strict');
+-    const existingIsCommunity = existingTags.includes('community');
+-
+-    if (!existing) {
+-      seenSymbols.set(key, token);
+-      deduplicatedTokens.push(token);
+-    } else if (isVerified && !existingIsVerified) {
+-      const index = deduplicatedTokens.findIndex((t) => t.symbol === key);
+-      if (index !== -1) {
+-        deduplicatedTokens[index] = token;
+-        seenSymbols.set(key, token);
+-      }
+-    } else if (isCommunity && !existingIsVerified && !existingIsCommunity) {
+-      const index = deduplicatedTokens.findIndex((t) => t.symbol === key);
+-      if (index !== -1) {
+-        deduplicatedTokens[index] = token;
+-        seenSymbols.set(key, token);
+-      }
+-    }
+-  });
+-
+-  tokenListCache.set(TOKEN_LIST_CACHE_KEY, deduplicatedTokens);
+-  return deduplicatedTokens;
++  const mint = USDC_MINT_BY_NETWORK[networkId];
++  return mint ? [{ address: mint, decimals: 6, ...metadata(networkId, mint, 6) }] : [];
+ }
+-
+-/**
+- * Search tokens by query string. Backend handles search semantics.
+- *
+- * Endpoint: GET /v1/{networkId}/ft/search?query={query}
+- */
+ export async function searchTokens(
+   query: string,
+   networkId: SolanaNetworkId = 'solana-mainnet'
+ ): Promise<TokenMetadata[]> {
+-  if (!query || query.length < 3) {
+-    return [];
+-  }
+-
+-  try {
+-    const { data } = await apiClient.get<BackendToken[]>(`/v1/${networkId}/ft/search`, {
+-      params: { query },
+-    });
+-    return normalizeBackendTokens(data);
+-  } catch (error) {
+-    console.warn('[TokenService] Search endpoint unavailable:', error);
+-    return [];
+-  }
++  const text = query.trim();
++  if (!isAddress(text))
++    return (await getTokenList(networkId)).filter((t) =>
++      t.symbol.toLowerCase().includes(text.toLowerCase())
++    );
++  const mint = await fetchMint(directSolana(networkId).rpc, address(text));
++  if (mint.programAddress !== TOKEN_2022_PROGRAM_ADDRESS && mint.programAddress !== SPL)
++    throw new Error('Unknown token program');
++  return [
++    {
++      address: text,
++      decimals: mint.data.decimals,
++      ...metadata(networkId, text, mint.data.decimals),
++    },
++  ];
+ }
+diff --git a/packages/shared/src/blockchain/solana/confirm.ts b/packages/shared/src/blockchain/solana/confirm.ts
+index 030d0ee..c327a23 100644
+--- a/packages/shared/src/blockchain/solana/confirm.ts
++++ b/packages/shared/src/blockchain/solana/confirm.ts
+@@ -205,7 +205,8 @@ export async function sendExpectingOutcome(
+   signature: Signature
+ ): Promise<Signature> {
+   try {
+-    return await send();
++    await send();
++    return signature;
+   } catch (error) {
+     if (isSolanaError(error)) {
+       const code = error.context.__code as number;
+diff --git a/packages/shared/src/blockchain/solana/known-mints.ts b/packages/shared/src/blockchain/solana/known-mints.ts
+index 4ef316b..a9c5a88 100644
+--- a/packages/shared/src/blockchain/solana/known-mints.ts
++++ b/packages/shared/src/blockchain/solana/known-mints.ts
+@@ -6,7 +6,7 @@
+ import type { SolanaNetworkId } from '../../types';
+ 
+ /** Circle's USDC mint per cluster. */
+-export const USDC_MINT_BY_NETWORK: Readonly<Record<SolanaNetworkId, string>> = {
++export const USDC_MINT_BY_NETWORK: Readonly<Partial<Record<SolanaNetworkId, string>>> = {
+   'solana-mainnet': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+   'solana-devnet': '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+ };
+diff --git a/packages/shared/src/blockchain/solana/networks.ts b/packages/shared/src/blockchain/solana/networks.ts
+index d450d94..226e70d 100644
+--- a/packages/shared/src/blockchain/solana/networks.ts
++++ b/packages/shared/src/blockchain/solana/networks.ts
+@@ -1,4 +1,4 @@
+-import { createSolanaRpc } from '@solana/kit';
++import { directSolana } from '../../direct/rpc';
+ import type { Rpc, RpcSubscriptions, SolanaRpcApi, SolanaRpcSubscriptionsApi } from '@solana/kit';
+ import type { SolanaNetwork, SolanaNetworkId } from '../../types';
+ 
+@@ -10,8 +10,7 @@ export type SolanaRpcSubscriptions = RpcSubscriptions<SolanaRpcSubscriptionsApi>
+ 
+ /**
+  * Pre-defined network configurations for common Solana networks.
+- * RPC URLs here are public fallbacks — useAvailableNetworks merges
+- * the real URLs from the backend API at runtime.
++ * Display metadata only. Direct clients always consult the current RPC policy.
+  */
+ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
+   'solana-mainnet': {
+@@ -32,26 +31,16 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
+       commitment: 'confirmed',
+     },
+   },
++  'solana-testnet': {
++    id: 'solana-testnet',
++    networkId: 'solana-testnet',
++    name: 'Testnet',
++    config: { nodeUrl: 'https://api.testnet.solana.com', commitment: 'confirmed' },
++  },
+ };
+ 
+-const rpcByNodeUrl = new Map<string, SolanaRpc>();
+-
+-/**
+- * A read client for a network, without an account in hand.
+- *
+- * Reads the same `SOLANA_NETWORKS` entry `SolanaReadAccount.getLatestConfig`
+- * reads, which `fetchAndMergeNetworkConfigs` overwrites at runtime — so this
+- * client talks to the backend-supplied node (a keyed provider), not to the
+- * public fallback above. `createSolanaRpc` performs no I/O; the cache only
+- * keeps one client per URL.
+- */
+ export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
+-  const { nodeUrl } = SOLANA_NETWORKS[networkId].config;
+-  const cached = rpcByNodeUrl.get(nodeUrl);
+-  if (cached) return cached;
+-  const rpc = createSolanaRpc(nodeUrl);
+-  rpcByNodeUrl.set(nodeUrl, rpc);
+-  return rpc;
++  return directSolana(networkId).rpc;
+ }
+ 
+ /**
+@@ -68,6 +57,7 @@ export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
+ export const SOLANA_TRANSACTION_VERSION: Readonly<Record<SolanaNetworkId, 0 | 1>> = {
+   'solana-mainnet': 1,
+   'solana-devnet': 1,
++  'solana-testnet': 0,
+ };
+ 
+ /** The version Send builds for a network. */
+diff --git a/packages/shared/src/blockchain/solana/signature-status.ts b/packages/shared/src/blockchain/solana/signature-status.ts
+index 765f9fa..4b4c1c2 100644
+--- a/packages/shared/src/blockchain/solana/signature-status.ts
++++ b/packages/shared/src/blockchain/solana/signature-status.ts
+@@ -30,8 +30,8 @@
+  * @module blockchain/solana/signature-status
+  */
+ 
+-import { createSolanaRpc, signature as toSignature } from '@solana/kit';
+-import { SOLANA_NETWORKS } from './networks';
++import { signature as toSignature } from '@solana/kit';
++import { SOLANA_NETWORKS, solanaRpcFor } from './networks';
+ 
+ /**
+  * Terminal-or-not verdict for one submitted signature.
+@@ -96,7 +96,7 @@ export const getSolanaSignatureOutcomes: SignatureOutcomeLookup = async (
+     return outcomes;
+   }
+ 
+-  const rpc = createSolanaRpc(nodeUrl);
++  const rpc = solanaRpcFor(SOLANA_NETWORKS[networkId].id);
+ 
+   // Chunked rather than truncated: a signature the poller silently dropped is
+   // one the user is never told the outcome of, which is the failure this whole
+diff --git a/packages/shared/src/blockchain/solana/solana-account.ts b/packages/shared/src/blockchain/solana/solana-account.ts
+index d7ddeac..1994bed 100644
+--- a/packages/shared/src/blockchain/solana/solana-account.ts
++++ b/packages/shared/src/blockchain/solana/solana-account.ts
+@@ -168,7 +168,20 @@ export class SolanaAccount extends SolanaReadAccount {
+         // it, which from here is indistinguishable from waiting. Re-sending
+         // the same signed bytes covers that: same blockhash, same signature,
+         // so it cannot pay twice.
+-        wireTransaction ? { resend: () => resendTransaction(rpc, wireTransaction) } : undefined
++        wireTransaction
++          ? {
++              resend: async () => {
++                const current = (
++                  await rpc
++                    .getSignatureStatuses([result.txId as Signature], {
++                      searchTransactionHistory: true,
++                    })
++                    .send()
++                ).value[0];
++                if (current === null) await resendTransaction(rpc, wireTransaction);
++              },
++            }
++          : undefined
+       );
+     }
+     return { txId: result.txId as string };
+@@ -189,13 +202,18 @@ export class SolanaAccount extends SolanaReadAccount {
+     amount: number,
+     opts?: EstimateFeeOptions
+   ): Promise<FeeEstimateResult | null> {
++    let costs: FeeEstimateResult['tokenCosts'];
+     const fee = await estimateSolanaFee(this.getRpc(), this.signer, address(to), token, amount, {
+       ...opts,
++      onCosts: (value) => {
++        costs = value;
++      },
+       version: transactionVersionFor(this.network.networkId),
+     });
+     if (fee === null) return null;
+     const feeInSol = removeDecimals(fee, 9);
+     return {
++      tokenCosts: costs,
+       fee: feeInSol.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''),
+     };
+   }
+diff --git a/packages/shared/src/blockchain/solana/solana-read-account.ts b/packages/shared/src/blockchain/solana/solana-read-account.ts
+index be07880..be0a663 100644
+--- a/packages/shared/src/blockchain/solana/solana-read-account.ts
++++ b/packages/shared/src/blockchain/solana/solana-read-account.ts
+@@ -1,11 +1,7 @@
+-import { address, createSolanaRpc, createSolanaRpcSubscriptions, isAddress } from '@solana/kit';
++import { directSolana, releaseSolana } from '../../direct/rpc';
++import { address, isAddress } from '@solana/kit';
+ import type { Address, Commitment } from '@solana/kit';
+-import {
+-  SOLANA_NETWORKS,
+-  resolveSolanaWsUrl,
+-  type SolanaRpc,
+-  type SolanaRpcSubscriptions,
+-} from './networks';
++import { SOLANA_NETWORKS, type SolanaRpc, type SolanaRpcSubscriptions } from './networks';
+ import {
+   requiresMemo as checkRequiresMemo,
+   calculateTransferFee as calcTransferFee,
+@@ -83,14 +79,6 @@ export class SolanaReadAccount {
+    */
+   readonly canSign: boolean = false;
+ 
+-  /** Cached kit RPC client (lazy initialized) */
+-  private rpc: SolanaRpc | null = null;
+-  /** The nodeUrl used to create the current kit RPC client */
+-  private rpcNodeUrl: string | null = null;
+-  /** Cached kit RPC subscriptions client (lazy initialized) */
+-  private rpcSubscriptions: SolanaRpcSubscriptions | null = null;
+-  /** The wsUrl used to create the current kit subscriptions client */
+-  private rpcWsUrl: string | null = null;
+   /** Injected function to fetch token balances */
+   private fetchBalanceFn: FetchSolanaBalanceFn;
+   /** Injected function to fetch transactions list */
+@@ -130,36 +118,11 @@ export class SolanaReadAccount {
+     };
+   }
+ 
+-  /**
+-   * Gets or creates the kit RPC client for this network.
+-   *
+-   * Sync: `createSolanaRpc` performs no I/O. The cache is keyed on nodeUrl
+-   * because the backend catalog can change it after the account was
+-   * constructed.
+-   */
+   getRpc(): SolanaRpc {
+-    const { nodeUrl } = this.getLatestConfig();
+-    if (!this.rpc || this.rpcNodeUrl !== nodeUrl) {
+-      this.rpc = createSolanaRpc(nodeUrl);
+-      this.rpcNodeUrl = nodeUrl;
+-    }
+-    return this.rpc;
++    return directSolana(this.network.id).rpc;
+   }
+-
+-  /**
+-   * Gets or creates the kit RPC subscriptions client for this network.
+-   *
+-   * Uses the configured `wsUrl` when the backend supplies a same-host one,
+-   * otherwise the endpoint derived from the RPC URL.
+-   */
+   getRpcSubscriptions(): SolanaRpcSubscriptions {
+-    const { nodeUrl, wsUrl } = this.getLatestConfig();
+-    const endpoint = resolveSolanaWsUrl(nodeUrl, wsUrl);
+-    if (!this.rpcSubscriptions || this.rpcWsUrl !== endpoint) {
+-      this.rpcSubscriptions = createSolanaRpcSubscriptions(endpoint);
+-      this.rpcWsUrl = endpoint;
+-    }
+-    return this.rpcSubscriptions;
++    return directSolana(this.network.id).subscriptions;
+   }
+ 
+   /**
+@@ -244,10 +207,7 @@ export class SolanaReadAccount {
+    * Call this when the account is no longer needed.
+    */
+   async disconnect(): Promise<void> {
+-    this.rpc = null;
+-    this.rpcNodeUrl = null;
+-    this.rpcSubscriptions = null;
+-    this.rpcWsUrl = null;
++    releaseSolana(this.network.id);
+   }
+ 
+   // ==========================================================================
+diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
+index 65fae7a..d45551e 100644
+--- a/packages/shared/src/blockchain/solana/transfer.ts
++++ b/packages/shared/src/blockchain/solana/transfer.ts
+@@ -51,6 +51,7 @@ import type {
+   V1TransactionConfig,
+ } from '@solana/kit';
+ import { getTransferSolInstruction } from '@solana-program/system';
++import { endpoints } from '../../direct/endpoints';
+ import { sendExpectingOutcome } from './confirm';
+ import { getAddMemoInstruction } from '@solana-program/memo';
+ import { getSetComputeUnitPriceInstruction } from '@solana-program/compute-budget';
+@@ -61,7 +62,9 @@ import {
+   findAssociatedTokenPda,
+   getCreateAssociatedTokenIdempotentInstruction,
+   getTransferCheckedWithFeeInstruction,
++  getTransferCheckedInstruction,
+   getTransferInstruction,
++  getTokenSize,
+ } from '@solana-program/token-2022';
+ import type { Extension, TransferFee } from '@solana-program/token-2022';
+ 
+@@ -100,6 +103,8 @@ const MEMO_PROGRAM_ADDRESS = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcH
+ export type TransferTransactionVersion = 0 | 1;
+ 
+ export interface TransferOptions {
++  review?: boolean;
++  onCosts?: (costs: { rentLamports: string; withheldUnits: string; rawUnits: string }) => void;
+   /** Simulate transaction instead of sending */
+   simulate?: boolean;
+   /** Message version to build; defaults to 0 (see `SOLANA_TRANSACTION_VERSION`) */
+@@ -155,16 +160,36 @@ export interface TransferResult {
+ /**
+  * Options for estimating transaction fees
+  */
+-export interface EstimateFeeOptions {
+-  /** Token decimals (used as fallback) */
+-  decimals?: number;
+-  /** Message version to estimate on; the same one the send will build */
+-  version?: TransferTransactionVersion;
++export type EstimateFeeOptions = Omit<TransferOptions, 'simulate'>;
++interface Prepared {
++  key: string;
++  rpc: SolanaRpc;
++  transaction: TransferTransactionMessage;
++  policy: number;
++}
++const reviews = new WeakMap<TransactionSigner, Prepared>();
++function reviewKey(to: Address, token: string, amount: number, opts: TransferOptions) {
++  return JSON.stringify([
++    to,
++    token,
++    amount,
++    opts.amountText,
++    opts.version,
++    opts.memo,
++    opts.references,
++    opts.decimals,
++    !!opts.max,
++  ]);
++}
++async function simulateUnsigned(rpc: SolanaRpc, transaction: TransferTransactionMessage) {
++  const bytes = getBase64EncodedWireTransaction(compileTransaction(transaction));
++  const { value } = await rpc
++    .simulateTransaction(bytes, { encoding: 'base64', commitment: 'confirmed', sigVerify: false })
++    .send();
++  if (value.err !== null) throw new Error('direct.simulation');
++  return value;
+ }
+ 
+-/**
+- * Transfer fee information for Token-2022 tokens
+- */
+ export interface TransferFeeInfo {
+   /** Fee amount in token's smallest unit */
+   fee: bigint;
+@@ -346,7 +371,8 @@ function typedBaseUnits(amount: number | string, decimals: number): bigint {
+ 
+ /** A transfer that would move nothing is refused rather than sent. */
+ function assertMovesSomething(rawAmount: bigint): void {
+-  if (rawAmount === 0n) throw new Error('The amount is too small to send');
++  if (rawAmount <= 0n || rawAmount > 18446744073709551615n)
++    throw new Error('The amount is too small to send');
+ }
+ 
+ /**
+@@ -521,11 +547,30 @@ export async function createTransfer(
+   opts: TransferOptions = {}
+ ): Promise<TransferResult> {
+   const { simulate = false } = opts;
+-
+-  const transaction = isNativeSol(token)
+-    ? await createSolTransaction(rpc, signer, to, amount, opts)
+-    : await createSplTransaction(rpc, signer, to, token, amount, opts);
+-
++  const epoch = endpoints.version();
++  let transaction: TransferTransactionMessage;
++  if (opts.review && !simulate) {
++    const held = reviews.get(signer);
++    reviews.delete(signer);
++    if (
++      !held ||
++      held.policy !== epoch ||
++      held.rpc !== rpc ||
++      held.key !== reviewKey(to, token, amount, opts)
++    )
++      throw new Error('direct.simulation');
++    transaction = held.transaction;
++    const { value } = await rpc
++      .isBlockhashValid(transaction.lifetimeConstraint.blockhash, { commitment: 'confirmed' })
++      .send();
++    if (value !== true || epoch !== endpoints.version()) throw new Error('direct.simulation');
++  } else {
++    transaction = isNativeSol(token)
++      ? await createSolTransaction(rpc, signer, to, amount, opts)
++      : await createSplTransaction(rpc, signer, to, token, amount, opts);
++    if (!simulate) await simulateUnsigned(rpc, transaction);
++  }
++  if (epoch !== endpoints.version()) throw new Error('direct.simulation');
+   const { result, wireTransaction } = await executeTransaction(rpc, transaction, simulate);
+   return {
+     txId: result,
+@@ -610,6 +655,11 @@ export async function createSplTransaction(
+     throw new Error(`Token mint ${tokenAddress} not found`);
+   }
+ 
++  if (
++    tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS &&
++    tokenProgram !== 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
++  )
++    throw new Error('direct.unsupported');
+   const [fromTokenAddress] = await findAssociatedTokenPda({
+     owner: signer.address,
+     mint: mintAddress,
+@@ -627,6 +677,53 @@ export async function createSplTransaction(
+     tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
+       ? getExtensions(unwrapOption(mint.data.extensions))
+       : [];
++  const safeMint = new Set([
++    'TransferFeeConfig',
++    'ScaledUiAmountConfig',
++    'InterestBearingConfig',
++    'MetadataPointer',
++    'TokenMetadata',
++    'MintCloseAuthority',
++    'GroupPointer',
++    'GroupMemberPointer',
++    'TokenGroup',
++    'TokenGroupMember',
++  ]);
++  if (extensions.some((e) => !safeMint.has(e.__kind))) throw new Error('direct.unsupported');
++  let newAccount = false;
++  if (opts.review) {
++    if (
++      mint.programAddress !== tokenProgram ||
++      !mint.data.isInitialized ||
++      (opts.decimals !== undefined && decimals !== opts.decimals)
++    )
++      throw new Error('direct.unsupported');
++    const [source, destination] = await Promise.all([
++      fetchMaybeToken(rpc, fromTokenAddress),
++      fetchMaybeToken(rpc, toTokenAddress),
++    ]);
++    if (!source.exists) throw new Error('direct.unsupported');
++    newAccount = !destination.exists;
++    for (const [account, owner] of [
++      [source, signer.address],
++      [destination, to],
++    ] as const) {
++      if (!account.exists) continue;
++      if (
++        account.programAddress !== tokenProgram ||
++        account.data.owner !== owner ||
++        account.data.mint !== mintAddress ||
++        account.data.state !== 1
++      )
++        throw new Error('direct.unsupported');
++      for (const x of getExtensions(unwrapOption(account.data.extensions))) {
++        if (!['ImmutableOwner', 'MemoTransfer', 'TransferFeeAmount', 'CpiGuard'].includes(x.__kind))
++          throw new Error('direct.unsupported');
++        if (owner === to && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
++          throw new Error('direct.unsupported');
++      }
++    }
++  }
+   const transferAmount = await rawTransferAmount(rpc, extensions, amount, decimals, {
+     amountText: opts.amountText,
+     maxSource: opts.max ? fromTokenAddress : undefined,
+@@ -658,9 +755,30 @@ export async function createSplTransaction(
+ 
+   const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
+ 
++  const fee = transferFeeConfig ? await transferFeeFor(rpc, transferFeeConfig, transferAmount) : 0n;
++  if (opts.review && opts.onCosts) {
++    let rent = 0n;
++    if (newAccount) {
++      const bytes =
++        tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
++          ? getTokenSize(
++              transferFeeConfig
++                ? [
++                    { __kind: 'ImmutableOwner' },
++                    { __kind: 'TransferFeeAmount', withheldAmount: 0n },
++                  ]
++                : [{ __kind: 'ImmutableOwner' }]
++            )
++          : getTokenSize();
++      rent = await rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send();
++    }
++    opts.onCosts({
++      rentLamports: rent.toString(),
++      withheldUnits: fee.toString(),
++      rawUnits: transferAmount.toString(),
++    });
++  }
+   if (transferFeeConfig) {
+-    const fee = await transferFeeFor(rpc, transferFeeConfig, transferAmount);
+-
+     instructions.push(
+       withReferences(
+         getTransferCheckedWithFeeInstruction({
+@@ -680,16 +798,28 @@ export async function createSplTransaction(
+   } else {
+     instructions.push(
+       withReferences(
+-        getTransferInstruction(
+-          {
+-            source: fromTokenAddress,
+-            destination: toTokenAddress,
+-            // Same signer-vs-address constraint as above.
+-            authority: signer,
+-            amount: transferAmount,
+-          },
+-          { programAddress: tokenProgram }
+-        ),
++        opts.review
++          ? getTransferCheckedInstruction(
++              {
++                source: fromTokenAddress,
++                mint: mintAddress,
++                destination: toTokenAddress,
++                authority: signer,
++                amount: transferAmount,
++                decimals,
++              },
++              { programAddress: tokenProgram }
++            )
++          : getTransferInstruction(
++              {
++                source: fromTokenAddress,
++                destination: toTokenAddress,
++                // Same signer-vs-address constraint as above.
++                authority: signer,
++                amount: transferAmount,
++              },
++              { programAddress: tokenProgram }
++            ),
+         references
+       )
+     );
+@@ -714,27 +844,11 @@ async function executeTransaction(
+   result: Signature | SimulatedTransferResponse;
+   wireTransaction?: Base64EncodedWireTransaction;
+ }> {
++  if (simulate) return { result: await simulateUnsigned(rpc, transaction) };
++  const epoch = endpoints.version();
+   const signed = await signTransactionMessageWithSigners(transaction);
++  if (epoch !== endpoints.version()) throw new Error('direct.simulation');
+   const wireTransaction = getBase64EncodedWireTransaction(signed);
+-
+-  if (simulate) {
+-    const { value } = await rpc.simulateTransaction(wireTransaction, { encoding: 'base64' }).send();
+-    return { result: value };
+-  }
+-
+-  // skipPreflight: false (default) ensures transactions are simulated before sending.
+-  // This prevents loss of fees on transactions that would fail.
+-  //
+-  // maxRetries: 0 hands re-broadcasting to us. The node's own retry loop runs
+-  // on a cadence we cannot see or stop, and the confirmation wait already
+-  // re-sends these same bytes every couple of seconds
+-  // (`confirmSolanaSignature`), so leaving the default would put two
+-  // uncoordinated loops on one transaction. Solana's retry guide asks for
+-  // exactly this pairing: "set maxRetries to 0 and manually rebroadcast via a
+-  // custom algorithm".
+-  // @see https://solana.com/developers/guides/advanced/retry
+-  // A lost answer can follow a broadcast the node accepted: the caller's
+-  // confirmation wait settles it by this signature (see `sendExpectingOutcome`).
+   const result = await sendExpectingOutcome(
+     () =>
+       rpc
+@@ -793,6 +907,8 @@ export async function estimateFee(
+   amount: number,
+   opts: EstimateFeeOptions = {}
+ ): Promise<number | null> {
++  const policy = endpoints.version();
++  if (opts.review) reviews.delete(signer);
+   const transaction = isNativeSol(token)
+     ? await createSolTransaction(rpc, signer, to, amount, opts)
+     : await createSplTransaction(rpc, signer, to, token, amount, opts);
+@@ -800,6 +916,13 @@ export async function estimateFee(
+   const compiled = compileTransaction(transaction);
+   const message = getBase64Decoder().decode(compiled.messageBytes) as TransactionMessageBytesBase64;
+   const { value } = await rpc.getFeeForMessage(message).send();
++  if (opts.review) {
++    if (value === null || !Number.isSafeInteger(Number(value)))
++      throw new Error('direct.simulation');
++    await simulateUnsigned(rpc, transaction);
++    if (policy !== endpoints.version()) throw new Error('direct.simulation');
++    reviews.set(signer, { transaction, rpc, policy, key: reviewKey(to, token, amount, opts) });
++  }
+   return value === null ? null : Number(value);
+ }
+ 
+diff --git a/packages/shared/src/config/explorers.ts b/packages/shared/src/config/explorers.ts
+index 1828644..0b44c02 100644
+--- a/packages/shared/src/config/explorers.ts
++++ b/packages/shared/src/config/explorers.ts
+@@ -28,6 +28,7 @@ export type NetworkEnvironment =
+   | 'sepolia'
+   | 'solana-mainnet'
+   | 'solana-devnet'
++  | 'solana-testnet'
+   | 'bitcoin-mainnet'
+   | 'bitcoin-testnet'
+   | 'ethereum-mainnet'
+@@ -172,6 +173,12 @@ export const EXPLORERS: ExplorersConfig = {
+     'solana-mainnet': SOLANA_EXPLORERS,
+     devnet: SOLANA_DEVNET_EXPLORERS,
+     'solana-devnet': SOLANA_DEVNET_EXPLORERS,
++    'solana-testnet': {
++      SOLANA: {
++        name: 'Solana Explorer',
++        url: 'https://explorer.solana.com/tx/{txId}?cluster=testnet',
++      },
++    },
+   },
+   BITCOIN: {
+     mainnet: BITCOIN_MAINNET_EXPLORERS,
+diff --git a/packages/shared/src/direct/bitcoin.ts b/packages/shared/src/direct/bitcoin.ts
+new file mode 100644
+index 0000000..83fd710
+--- /dev/null
++++ b/packages/shared/src/direct/bitcoin.ts
+@@ -0,0 +1,169 @@
++import { Transaction, address as bitcoinAddress, networks } from 'bitcoinjs-lib';
++import { endpoints, TransportFailure } from './endpoints';
++import type { BitcoinNetworkId } from '../types/blockchain';
++import type { AccountTransaction, TransactionPaging, UTXO } from '../types/transfer';
++
++function check(value: unknown): asserts value {
++  if (!value) throw new TransportFailure('invalid');
++}
++function txid(value: string) {
++  check(typeof value === 'string' && /^[0-9a-f]{64}$/.test(value));
++  return value;
++}
++function sat(value: number) {
++  check(Number.isSafeInteger(value) && value >= 0 && value <= 2100000000000000);
++  return value;
++}
++type Status = { confirmed: boolean; block_height?: number; block_time?: number };
++type Output = { scriptpubkey_address?: string; value: number };
++type Tx = {
++  txid: string;
++  status: Status;
++  fee: number;
++  vin: { txid: string; vout: number; prevout?: Output }[];
++  vout: Output[];
++};
++export interface BitcoinProvider {
++  utxos(owner: string): Promise<UTXO[]>;
++  history(
++    owner: string,
++    paging?: TransactionPaging
++  ): Promise<{ items: AccountTransaction[]; nextPageToken?: string }>;
++  hex(id: string): Promise<string>;
++  status(id: string): Promise<Status>;
++  broadcast(raw: string): Promise<string>;
++}
++// Esplora endpoints only. Bitcoin Core and Electrum have different trust and wire models.
++export class EsploraProvider implements BitcoinProvider {
++  private readonly chain: BitcoinNetworkId;
++  constructor(id: string) {
++    if (id !== 'bitcoin-mainnet' && id !== 'bitcoin-testnet')
++      throw new TransportFailure('restricted');
++    this.chain = id;
++  }
++  private account(owner: string) {
++    bitcoinAddress.toOutputScript(
++      owner,
++      this.chain === 'bitcoin-mainnet' ? networks.bitcoin : networks.testnet
++    );
++    return '/address/' + encodeURIComponent(owner);
++  }
++  private read<T>(path: string, parse: (s: string) => T) {
++    return endpoints.run(this.chain, async (node, epoch) =>
++      parse(await endpoints.request(node.http.replace(/\/+$/, '') + path, {}, [epoch]))
++    );
++  }
++  async utxos(owner: string) {
++    return this.read(this.account(owner) + '/utxo', (raw) => {
++      const list = JSON.parse(raw);
++      check(Array.isArray(list));
++      const used = new Set<string>();
++      return list.map((v): UTXO => {
++        const key = txid(v.txid) + ':' + sat(v.vout);
++        check(v.vout <= 0xffffffff && !used.has(key));
++        used.add(key);
++        return { txid: v.txid, vout: v.vout, satoshis: sat(v.value) };
++      });
++    });
++  }
++  async hex(id: string) {
++    return this.read('/tx/' + txid(id) + '/hex', (raw) => {
++      const hex = raw.trim();
++      check(/^(?:[a-fA-F0-9]{2})+$/.test(hex) && Transaction.fromHex(hex).getId() === id);
++      return hex;
++    });
++  }
++  async status(id: string) {
++    return this.read('/tx/' + txid(id) + '/status', (raw) => {
++      const result: Status = JSON.parse(raw);
++      check(typeof result.confirmed === 'boolean');
++      if (result.confirmed) sat(result.block_height!);
++      return result;
++    });
++  }
++  async broadcast(raw: string) {
++    const id = Transaction.fromHex(raw).getId();
++    try {
++      await endpoints.run(
++        this.chain,
++        async (node, epoch) => {
++          const text = await endpoints.request(
++            node.http.replace(/\/+$/, '') + '/tx',
++            { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: raw },
++            [epoch],
++            20000
++          );
++          check(text.trim() === id);
++        },
++        true
++      );
++    } catch {
++      // Never re-post or rebuild after an ambiguous failure. Prove admission by txid.
++      try {
++        await this.hex(id);
++      } catch {
++        throw new Error('transaction.errors.broadcastUnknown');
++      }
++    }
++    return id;
++  }
++  async history(owner: string, paging?: TransactionPaging) {
++    const path =
++      this.account(owner) +
++      '/txs' +
++      (paging?.nextPageToken ? '/chain/' + txid(paging.nextPageToken) : '');
++    const list = await this.read(path, (raw) => {
++      const rows: Tx[] = JSON.parse(raw);
++      check(Array.isArray(rows));
++      rows.forEach((row) => {
++        txid(row.txid);
++        check(
++          typeof row.status?.confirmed === 'boolean' &&
++            Array.isArray(row.vin) &&
++            Array.isArray(row.vout)
++        );
++      });
++      return rows;
++    });
++    const confirmed = list.filter((row) => row.status.confirmed);
++    const tip = confirmed.length
++      ? await this.read('/blocks/tip/height', (raw) => sat(Number(raw)))
++      : 0;
++    const items = list.map((row): AccountTransaction => {
++      const inputs = row.vin.map((v) => ({
++        txid: txid(v.txid),
++        vout: v.vout,
++        address: v.prevout?.scriptpubkey_address,
++        value: v.prevout ? sat(v.prevout.value) : 0,
++      }));
++      const outputs = row.vout.map((v, n) => ({
++        n,
++        address: v.scriptpubkey_address,
++        value: sat(v.value),
++      }));
++      const sum = (entries: typeof outputs | typeof inputs) =>
++        entries.reduce((s, v) => s + (v.address === owner ? v.value : 0), 0);
++      const delta = sum(outputs) - sum(inputs);
++      const blockHeight = row.status.confirmed ? sat(row.status.block_height!) : undefined;
++      return {
++        id: row.txid,
++        hash: row.txid,
++        inputs,
++        outputs,
++        amount: Math.abs(delta),
++        type: delta < 0 ? 'send' : 'receive',
++        fee: sat(row.fee),
++        blockHeight,
++        confirmations: blockHeight === undefined ? 0 : Math.max(0, tip - blockHeight + 1),
++        timestamp: row.status.block_time,
++      };
++    });
++    return {
++      items,
++      nextPageToken: confirmed.length >= 25 ? confirmed[confirmed.length - 1].txid : undefined,
++    };
++  }
++}
++export function bitcoinProvider(chain: string): BitcoinProvider {
++  return new EsploraProvider(chain);
++}
+diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
+new file mode 100644
+index 0000000..6f9f30c
+--- /dev/null
++++ b/packages/shared/src/direct/endpoints.ts
+@@ -0,0 +1,396 @@
++import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '@solana/rpc-spec-types';
++import type { BitcoinNetworkId, SolanaNetworkId } from '../types/blockchain';
++
++export type Chain = SolanaNetworkId | BitcoinNetworkId;
++export interface Endpoint {
++  http: string;
++  ws?: string;
++}
++export interface Policy {
++  customOnly: boolean;
++  failover: boolean;
++  prices: 'off' | 'jupiter' | 'coingecko';
++  images: boolean;
++  merchants: boolean;
++  nodes: Partial<Record<Chain, Endpoint[]>>;
++}
++export const genesis: Record<Chain, string> = {
++  'solana-mainnet': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
++  'solana-devnet': 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG',
++  'solana-testnet': '4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY',
++  'bitcoin-mainnet': '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f',
++  'bitcoin-testnet': '000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943',
++};
++export const publicNodes: Record<Chain, Endpoint[]> = {
++  'solana-mainnet': [{ http: 'https://api.mainnet-beta.solana.com' }],
++  'solana-devnet': [{ http: 'https://api.devnet.solana.com' }],
++  'solana-testnet': [{ http: 'https://api.testnet.solana.com' }],
++  'bitcoin-mainnet': [
++    { http: 'https://blockstream.info/api' },
++    { http: 'https://mempool.space/api' },
++  ],
++  'bitcoin-testnet': [
++    { http: 'https://blockstream.info/testnet/api' },
++    { http: 'https://mempool.space/testnet/api' },
++  ],
++};
++export const initialPolicy = (): Policy => ({
++  customOnly: false,
++  failover: true,
++  prices: 'off',
++  images: false,
++  merchants: false,
++  nodes: {},
++});
++export interface LocalStore {
++  read: (key: string) => Promise<string | null>;
++  write: (key: string, value: string) => Promise<void>;
++}
++export function isOfficial(host: string) {
++  const domain = host.toLowerCase().replace(/\.+$/, '');
++  if (domain === 'salmonwallet.io' || domain.endsWith('.salmonwallet.io')) return true;
++  // Reserve the entire service identifier, including regional and alternate host aliases.
++  const reserved = ['te4x28v8e0', 'vdlgzf8qjd', 'd1fh2pwo7kzely'];
++  return domain.split('.').some((label) => reserved.includes(label));
++}
++function clean(raw: string, protocol: string) {
++  if (typeof raw !== 'string' || raw.length > 1024 || /[\s\\#]/.test(raw))
++    throw new Error('Invalid endpoint');
++  const url = new URL(raw);
++  if (
++    url.protocol !== protocol ||
++    !url.hostname ||
++    url.username ||
++    url.password ||
++    isOfficial(url.hostname)
++  )
++    throw new Error('Invalid endpoint');
++  return url;
++}
++export function validatePolicy(policy: Policy) {
++  if (
++    !policy.nodes ||
++    Array.isArray(policy.nodes) ||
++    typeof policy.nodes !== 'object' ||
++    ![policy.customOnly, policy.failover, policy.images, policy.merchants].every(
++      (x) => typeof x === 'boolean'
++    ) ||
++    !['off', 'jupiter', 'coingecko'].includes(policy.prices)
++  )
++    throw new Error('Invalid policy');
++  for (const [chain, nodes] of Object.entries(policy.nodes)) {
++    if (
++      !Object.prototype.hasOwnProperty.call(genesis, chain) ||
++      !Array.isArray(nodes) ||
++      nodes.length > 8
++    )
++      throw new Error('Invalid chain');
++    const seen = new Set<string>();
++    for (const node of nodes) {
++      const url = clean(node.http, 'https:');
++      if (seen.has(url.href)) throw new Error('Duplicate endpoint');
++      seen.add(url.href);
++      if (chain.startsWith('bitcoin-') && (node.ws || url.search))
++        throw new Error('Expected Esplora base URL');
++      if (node.ws && clean(node.ws, 'wss:').hostname !== url.hostname)
++        throw new Error('WebSocket host mismatch');
++    }
++  }
++}
++export class TransportFailure extends Error {
++  constructor(
++    readonly category:
++      'offline' | 'wrongChain' | 'invalid' | 'rate' | 'timeout' | 'restricted' | 'rejected',
++    readonly delay = 0
++  ) {
++    super('RPC ' + category);
++  }
++}
++function retryDelay(header: string | null) {
++  if (!header) return 2000;
++  const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
++  return Number.isFinite(ms) ? Math.max(1000, ms) : 2000;
++}
++export async function requestText(
++  fetcher: typeof fetch,
++  url: string,
++  init: RequestInit,
++  signals: AbortSignal[],
++  timeout = 9000
++) {
++  const stop = new AbortController();
++  const cancel = () => stop.abort();
++  const timer = setTimeout(cancel, timeout);
++  signals.forEach((s) => s.addEventListener('abort', cancel));
++  try {
++    if (signals.some((s) => s.aborted)) throw new TransportFailure('restricted');
++    const r = await fetcher(url, {
++      ...init,
++      signal: stop.signal,
++      redirect: 'error',
++      credentials: 'omit',
++      cache: 'no-store',
++    });
++    if (r.url && new URL(r.url).origin !== new URL(url).origin)
++      throw new TransportFailure('restricted');
++    if (r.redirected) throw new TransportFailure('restricted');
++    if (r.status === 429)
++      throw new TransportFailure('rate', retryDelay(r.headers.get('Retry-After')));
++    if (!r.ok)
++      throw new TransportFailure(
++        r.status >= 400 && r.status < 500 && r.status !== 408 ? 'rejected' : 'offline'
++      );
++    if (Number(r.headers.get('content-length')) > 16_777_216) throw new TransportFailure('invalid');
++    const text = await r.text();
++    if (!text || text.length > 16_777_216 || stop.signal.aborted)
++      throw new TransportFailure('invalid');
++    return text;
++  } catch (e) {
++    if (e instanceof TransportFailure) throw e;
++    throw new TransportFailure(stop.signal.aborted ? 'timeout' : 'offline');
++  } finally {
++    clearTimeout(timer);
++    signals.forEach((s) => s.removeEventListener('abort', cancel));
++  }
++}
++export function parseEnvelope(raw: string, id: unknown) {
++  const data = parseJsonWithBigInts(raw) as Record<string, unknown>;
++  if (
++    !data ||
++    data.jsonrpc !== '2.0' ||
++    String(id) !== String(data.id) ||
++    'result' in data === 'error' in data
++  )
++    throw new TransportFailure('invalid');
++  if ('error' in data) {
++    const err = data.error as { code: bigint; message: string };
++    if (!err || typeof err.message !== 'string' || typeof err.code !== 'bigint')
++      throw new TransportFailure('invalid');
++    if (Number(err.code) === 429) throw new TransportFailure('rate', 2000);
++    if ([-32005, -32603].includes(Number(err.code))) throw new TransportFailure('offline');
++  }
++  return data;
++}
++export type EndpointHealth = {
++  state: 'healthy' | TransportFailure['category'];
++  ms: number;
++  until: number;
++  failures: number;
++};
++const key = 'direct_rpc_v1';
++export class RpcEndpointManager {
++  private policy: Policy | null = null;
++  private store?: LocalStore;
++  private fetcher?: typeof fetch;
++  private epoch = new AbortController();
++  private cache = new Map<string, number>();
++  private verifying = new Map<string, Promise<void>>();
++  private health = new Map<string, EndpointHealth>();
++  private listeners = new Set<() => void>();
++  private pending: Promise<void> | undefined;
++  private revision = 0;
++  constructor(private readonly timeout = 9000) {}
++  subscribe = (fn: () => void) => {
++    this.listeners.add(fn);
++    return () => {
++      this.listeners.delete(fn);
++    };
++  };
++  version = () => this.revision;
++  get signal() {
++    return this.epoch.signal;
++  }
++  get current() {
++    return this.policy;
++  }
++  get storage() {
++    return this.store;
++  }
++  get optional() {
++    return this.policy && !this.policy.customOnly ? this.policy : null;
++  }
++  private apply(p: Policy) {
++    const old = this.epoch;
++    this.epoch = new AbortController();
++    this.cache.clear();
++    this.verifying.clear();
++    this.health.clear();
++    this.policy = JSON.parse(JSON.stringify(p));
++    this.revision++;
++    old.abort();
++    this.listeners.forEach((f) => f());
++  }
++  init(store: LocalStore, fetcher: typeof fetch) {
++    this.store = store;
++    this.fetcher = fetcher;
++    this.pending = (async () => {
++      try {
++        const raw = await store.read(key);
++        const p: Policy = raw === null ? initialPolicy() : JSON.parse(raw);
++        validatePolicy(p);
++        this.apply(p);
++      } catch {
++        this.policy = null;
++        this.revision++;
++        this.listeners.forEach((f) => f());
++      }
++    })();
++    return this.pending;
++  }
++  async save(p: Policy) {
++    await this.pending;
++    validatePolicy(p);
++    if (!this.store) throw new TransportFailure('restricted');
++    const serialized = JSON.stringify(p);
++    await this.store.write(key, serialized);
++    this.apply(JSON.parse(serialized));
++  }
++  list(chain: Chain) {
++    const p = this.policy;
++    if (!p || !Object.prototype.hasOwnProperty.call(genesis, chain)) return [];
++    const nodes = p.nodes[chain] ?? [];
++    const list = nodes.length || p.customOnly ? nodes : publicNodes[chain];
++    return p.failover ? list : list.slice(0, 1);
++  }
++  status(chain: Chain, node: Endpoint) {
++    return this.health.get(chain + ' ' + node.http);
++  }
++  async request(url: string, init: RequestInit, signals: AbortSignal[], timeout = this.timeout) {
++    if (!this.fetcher) throw new TransportFailure('restricted');
++    return requestText(this.fetcher, url, init, [...signals, this.signal], timeout);
++  }
++  private async identity(chain: Chain, node: Endpoint, signal: AbortSignal) {
++    const sol = chain.startsWith('solana-');
++    const value = sol
++      ? parseEnvelope(
++          await this.request(
++            node.http,
++            {
++              method: 'POST',
++              headers: { 'Content-Type': 'application/json' },
++              body: stringifyJsonWithBigInts({
++                id: 'identity',
++                jsonrpc: '2.0',
++                method: 'getGenesisHash',
++                params: [],
++              }),
++            },
++            [signal]
++          ),
++          'identity'
++        ).result
++      : (
++          await this.request(node.http.replace(/\/+$/, '') + '/block-height/0', {}, [signal])
++        ).trim();
++    if (value !== genesis[chain]) throw new TransportFailure('wrongChain');
++  }
++  private async check(chain: Chain, node: Endpoint, signal: AbortSignal, force = false) {
++    const id = chain + ' ' + node.http;
++    if (!force && (this.cache.get(id) ?? 0) > Date.now()) return;
++    const checking = this.verifying.get(id);
++    if (checking) return checking;
++    const test = this.identity(chain, node, signal);
++    this.verifying.set(id, test);
++    try {
++      await test;
++      if (!signal.aborted) this.cache.set(id, Date.now() + 60_000);
++    } finally {
++      if (this.verifying.get(id) === test) this.verifying.delete(id);
++    }
++  }
++  async probe(chain: Chain, node: Endpoint) {
++    await this.pending;
++    if (
++      !this.list(chain).some((x) => x.http === node.http) ||
++      node.ws !== this.list(chain).find((x) => x.http === node.http)?.ws
++    )
++      throw new TransportFailure('restricted');
++    const start = Date.now(),
++      signal = this.signal;
++    try {
++      await this.check(chain, node, signal, true);
++      if (signal.aborted) throw new TransportFailure('restricted');
++      this.good(chain, node, start);
++      return Date.now() - start;
++    } catch (e) {
++      if (!signal.aborted) this.bad(chain, node, e, start);
++      throw e;
++    }
++  }
++  private good(chain: Chain, node: Endpoint, start: number) {
++    this.health.set(chain + ' ' + node.http, {
++      state: 'healthy',
++      ms: Date.now() - start,
++      failures: 0,
++      until: 0,
++    });
++  }
++  private bad(chain: Chain, node: Endpoint, error: unknown, start: number) {
++    const id = chain + ' ' + node.http;
++    const failure = error instanceof TransportFailure ? error : new TransportFailure('invalid');
++    const failures = (this.health.get(id)?.failures ?? 0) + 1;
++    const delay =
++      failure.category === 'wrongChain' ? 300000 : failure.delay || (failures >= 3 ? 30000 : 0);
++    this.health.set(id, {
++      state: failure.category,
++      ms: Date.now() - start,
++      failures,
++      until: Date.now() + delay,
++    });
++    this.cache.delete(id);
++    return failure;
++  }
++  async run<T>(
++    chain: Chain,
++    operation: (node: Endpoint, epoch: AbortSignal) => Promise<T>,
++    write = false,
++    abort?: AbortSignal
++  ) {
++    await this.pending;
++    const signal = this.signal;
++    const nodes = this.list(chain);
++    if (!nodes.length) throw new TransportFailure('restricted');
++    const deadline = Date.now() + this.timeout * 2;
++    let error = new TransportFailure('offline');
++    for (let turn = 0; turn < (write ? 1 : 3); turn++) {
++      for (const node of nodes) {
++        if (signal.aborted || abort?.aborted) throw new TransportFailure('restricted');
++        if (Date.now() > deadline) throw error;
++        const health = this.status(chain, node);
++        if (health && health.until > Date.now()) {
++          error = new TransportFailure(health.state === 'healthy' ? 'offline' : health.state);
++          continue;
++        }
++        const start = Date.now();
++        let dispatched = false;
++        try {
++          await this.check(chain, node, signal);
++          if (signal.aborted || abort?.aborted) throw new TransportFailure('restricted');
++          dispatched = true;
++          const result = await operation(node, signal);
++          if (signal.aborted || abort?.aborted) throw new TransportFailure('restricted');
++          this.good(chain, node, start);
++          return result;
++        } catch (e) {
++          if (signal.aborted || abort?.aborted) throw new TransportFailure('restricted');
++          error = this.bad(chain, node, e, start);
++          if (
++            (write && dispatched) ||
++            error.category === 'rejected' ||
++            error.category === 'restricted'
++          )
++            throw error;
++        }
++      }
++      if (
++        write ||
++        turn === 2 ||
++        nodes.every((n) => (this.status(chain, n)?.until ?? 0) > Date.now())
++      )
++        break;
++      await new Promise((r) => setTimeout(r, 250 * 2 ** turn));
++    }
++    throw error;
++  }
++}
++export const endpoints = new RpcEndpointManager();
+diff --git a/packages/shared/src/direct/market.ts b/packages/shared/src/direct/market.ts
+new file mode 100644
+index 0000000..ac7891d
+--- /dev/null
++++ b/packages/shared/src/direct/market.ts
+@@ -0,0 +1,69 @@
++import { endpoints } from './endpoints';
++import { USDC_MINT_BY_NETWORK } from '../blockchain/solana/known-mints';
++import { SOL_CONSTANTS } from '../utils/balance';
++import type { SolanaBalanceItem, BitcoinBalanceItem } from '../types/transfer';
++
++type Prices = Record<string, number>;
++export interface PriceProvider {
++  read(signal: AbortSignal): Promise<Prices>;
++}
++// Query a constant public list. Never include a wallet, holdings, or a user-entered mint.
++const coingecko: PriceProvider = {
++  async read(signal) {
++    const ids = ['solana', 'bitcoin', 'usd-coin'];
++    const response = JSON.parse(
++      await endpoints.request(
++        'https://api.coingecko.com/api/v3/simple/price?ids=' + ids.join(',') + '&vs_currencies=usd',
++        {},
++        [signal],
++        2000
++      )
++    );
++    return Object.fromEntries(ids.map((id) => [id, response[id]?.usd]));
++  },
++};
++const jupiter: PriceProvider = {
++  async read(signal) {
++    const sol = SOL_CONSTANTS.ADDRESS,
++      usdc = USDC_MINT_BY_NETWORK['solana-mainnet']!;
++    const response = JSON.parse(
++      await endpoints.request(
++        'https://api.jup.ag/price/v3?ids=' + sol + ',' + usdc,
++        {},
++        [signal],
++        2000
++      )
++    );
++    return { solana: response[sol]?.usdPrice, 'usd-coin': response[usdc]?.usdPrice };
++  },
++};
++const sources = { coingecko, jupiter };
++let cache: { revision: number; until: number; prices: Promise<Prices> } | undefined;
++export async function optionalPrices<T extends SolanaBalanceItem | BitcoinBalanceItem>(
++  chain: string,
++  items: T[]
++): Promise<T[]> {
++  const selection = endpoints.optional?.prices;
++  if (!selection || selection === 'off' || !chain.endsWith('-mainnet')) return items;
++  const revision = endpoints.version();
++  if (!cache || cache.revision !== revision || cache.until <= Date.now()) {
++    cache = {
++      revision,
++      until: Date.now() + 60000,
++      prices: sources[selection].read(endpoints.signal),
++    };
++  }
++  try {
++    const values = await cache.prices;
++    if (revision !== endpoints.version()) return items;
++    return items.map((item) => {
++      const price = item.coingeckoId ? values[item.coingeckoId] : undefined;
++      if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return item;
++      const usdBalance = Number(item.uiAmount) * price;
++      return Number.isFinite(usdBalance) ? { ...item, price, usdBalance } : item;
++    });
++  } catch {
++    // Keep raw units, leave fiat amounts absent. Failure is cached for rate limiting.
++    return items;
++  }
++}
+diff --git a/packages/shared/src/direct/rpc.ts b/packages/shared/src/direct/rpc.ts
+new file mode 100644
+index 0000000..ee43218
+--- /dev/null
++++ b/packages/shared/src/direct/rpc.ts
+@@ -0,0 +1,182 @@
++import {
++  createSolanaRpcFromTransport,
++  createSolanaRpcSubscriptionsFromTransport,
++  createDefaultRpcSubscriptionsTransport,
++  createDefaultSolanaRpcSubscriptionsChannelCreator,
++  isAddress,
++  isSignature,
++  type RpcTransport,
++  type RpcSubscriptionsTransport,
++} from '@solana/kit';
++import { stringifyJsonWithBigInts, type RpcResponse } from '@solana/rpc-spec-types';
++import type { SolanaNetworkId } from '../types/blockchain';
++import { endpoints, parseEnvelope, TransportFailure, type RpcEndpointManager } from './endpoints';
++
++function valid(method: string, result: unknown) {
++  const data = result as Record<string, unknown> | null;
++  const value = data?.value;
++  switch (method) {
++    case 'getBalance':
++      return typeof value === 'bigint' && value >= 0n;
++    case 'getAccountInfo':
++      return (
++        value === null ||
++        (!!value &&
++          typeof value === 'object' &&
++          'owner' in value &&
++          typeof value.owner === 'string' &&
++          isAddress(value.owner))
++      );
++    case 'getLatestBlockhash':
++      return (
++        !!value &&
++        typeof value === 'object' &&
++        'blockhash' in value &&
++        typeof value.blockhash === 'string' &&
++        isAddress(value.blockhash) &&
++        'lastValidBlockHeight' in value &&
++        typeof value.lastValidBlockHeight === 'bigint'
++      );
++    case 'getFeeForMessage':
++      return (typeof value === 'bigint' && value >= 0n) || value === null;
++    case 'isBlockhashValid':
++      return typeof value === 'boolean';
++    case 'getSignatureStatuses':
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (s) =>
++            s === null ||
++            (!!s &&
++              typeof s === 'object' &&
++              typeof s.slot === 'bigint' &&
++              'err' in s &&
++              (s.confirmationStatus === null ||
++                ['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)))
++        )
++      );
++    case 'getTokenAccountsByOwner':
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (a) =>
++            typeof a?.pubkey === 'string' &&
++            isAddress(a.pubkey) &&
++            typeof a.account?.owner === 'string' &&
++            isAddress(a.account.owner)
++        )
++      );
++    case 'getMultipleAccounts':
++      return (
++        Array.isArray(value) &&
++        value.every(
++          (a) =>
++            a === null ||
++            (typeof a?.owner === 'string' && isAddress(a.owner) && typeof a.lamports === 'bigint')
++        )
++      );
++    case 'getTokenAccountBalance':
++      return (
++        !!value &&
++        typeof value === 'object' &&
++        'amount' in value &&
++        typeof value.amount === 'string' &&
++        /^\d+$/.test(value.amount)
++      );
++    case 'getTransaction':
++      return result === null || (!!data && !!data.transaction && typeof data.slot === 'bigint');
++    case 'simulateTransaction':
++      return !!value && typeof value === 'object' && 'err' in value;
++    case 'sendTransaction':
++      return typeof result === 'string' && isSignature(result);
++    case 'getSignaturesForAddress':
++      return (
++        Array.isArray(result) &&
++        result.every(
++          (x) =>
++            typeof x?.signature === 'string' &&
++            isSignature(x.signature) &&
++            typeof x.slot === 'bigint'
++        )
++      );
++    case 'getMinimumBalanceForRentExemption':
++    case 'getSlot':
++    case 'getBlockHeight':
++      return typeof result === 'bigint' && result >= 0n;
++    default:
++      return result !== undefined;
++  }
++}
++export class SolanaRpcProvider {
++  constructor(
++    readonly network: SolanaNetworkId,
++    readonly manager: RpcEndpointManager = endpoints
++  ) {}
++  async call(payload: unknown, signal?: AbortSignal) {
++    const { method, id } = payload as { method: string; id: string };
++    const body = stringifyJsonWithBigInts(payload);
++    return this.manager.run(
++      this.network,
++      async (node, epoch) => {
++        const raw = await this.manager.request(
++          node.http,
++          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
++          signal ? [epoch, signal] : [epoch]
++        );
++        const data = parseEnvelope(raw, id);
++        if ('result' in data && !valid(method, data.result)) throw new TransportFailure('invalid');
++        return data;
++      },
++      method === 'sendTransaction' || method === 'requestAirdrop',
++      signal
++    );
++  }
++  readonly transport: RpcTransport = async <T>({ payload, signal }: Parameters<RpcTransport>[0]) =>
++    (await this.call(payload, signal)) as unknown as RpcResponse<T>;
++  readonly rpc = createSolanaRpcFromTransport(this.transport);
++  private readonly wsTransport: RpcSubscriptionsTransport = (opts) =>
++    this.manager.run(
++      this.network,
++      async (node, epoch) => {
++        const url = node.ws ?? node.http.replace(/^https:/, 'wss:');
++        const local = new AbortController();
++        const close = () => local.abort();
++        const clean = () => {
++          epoch.removeEventListener('abort', close);
++          opts.signal.removeEventListener('abort', close);
++        };
++        epoch.addEventListener('abort', close);
++        opts.signal.addEventListener('abort', close);
++        local.signal.addEventListener('abort', clean, { once: true });
++        const timer = setTimeout(close, 9000);
++        try {
++          const transport = createDefaultRpcSubscriptionsTransport({
++            createChannel: createDefaultSolanaRpcSubscriptionsChannelCreator({ url }),
++          });
++          const publisher = await transport({ ...opts, signal: local.signal });
++          publisher.on('error', close, { signal: local.signal });
++          return publisher;
++        } catch {
++          close();
++          throw new TransportFailure('offline');
++        } finally {
++          clearTimeout(timer);
++        }
++      },
++      false,
++      opts.signal
++    );
++  readonly subscriptions = createSolanaRpcSubscriptionsFromTransport(this.wsTransport);
++}
++const providers = new Map<SolanaNetworkId, SolanaRpcProvider>();
++export function releaseSolana(id: SolanaNetworkId) {
++  providers.delete(id);
++}
++export function directSolana(id: SolanaNetworkId) {
++  let provider = providers.get(id);
++  if (!provider) {
++    provider = new SolanaRpcProvider(id);
++    providers.set(id, provider);
++  }
++  return provider;
++}
+diff --git a/packages/shared/src/direct/solana.ts b/packages/shared/src/direct/solana.ts
+new file mode 100644
+index 0000000..9267168
+--- /dev/null
++++ b/packages/shared/src/direct/solana.ts
+@@ -0,0 +1,254 @@
++import { optionalPrices } from './market';
++import { address, isAddress, signature } from '@solana/kit';
++import { TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
++import { USDC_MINT_BY_NETWORK } from '../blockchain/solana/known-mints';
++import type { SolanaNetworkId } from '../types/blockchain';
++import type { SolanaBalanceItem, SolanaAccountApiFunctions } from '../types/transfer';
++import type {
++  SolanaTransaction,
++  TransactionTokenAmount,
++  SolanaPagingParams,
++} from '../types/transaction';
++import { SOL_CONSTANTS } from '../utils/balance';
++import { directSolana } from './rpc';
++import { TransportFailure } from './endpoints';
++
++export const SPL = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
++const programs = [SPL, TOKEN_2022_PROGRAM_ADDRESS];
++type Position = { account: string; mint: string; raw: bigint; decimals: number; ui?: string };
++export function metadata(id: SolanaNetworkId, mint: string, decimals: number) {
++  if (USDC_MINT_BY_NETWORK[id] === mint && decimals === 6)
++    return { symbol: 'USDC', name: 'USD Coin', tags: ['verified'], coingeckoId: 'usd-coin' };
++  // Untrusted on-chain names may impersonate real assets. Identify unknowns by mint.
++  return { symbol: mint.slice(0, 4) + '…' + mint.slice(-4), name: mint, tags: ['unknown'] };
++}
++function check(ok: unknown): asserts ok {
++  if (!ok) throw new TransportFailure('invalid');
++}
++function safe(n: bigint | number) {
++  const value = Number(n);
++  check(Number.isSafeInteger(value) && value >= 0);
++  return value;
++}
++async function positions(id: SolanaNetworkId, owner: string) {
++  const rpc = directSolana(id).rpc;
++  const groups = await Promise.all(
++    programs.map(async (programId) => {
++      const { value } = await rpc
++        .getTokenAccountsByOwner(
++          address(owner),
++          { programId },
++          { encoding: 'jsonParsed', commitment: 'confirmed' }
++        )
++        .send();
++      return value.map(({ pubkey, account }): Position => {
++        const { parsed } = account.data;
++        check(isAddress(pubkey) && account.owner === programId && parsed.type === 'account');
++        const { mint, owner: authority, tokenAmount } = parsed.info;
++        check(authority === owner && isAddress(mint) && /^\d+$/.test(tokenAmount.amount));
++        const decimals = safe(tokenAmount.decimals);
++        check(decimals <= 255);
++        return {
++          account: pubkey,
++          mint,
++          raw: BigInt(tokenAmount.amount),
++          decimals,
++          ui: tokenAmount.uiAmountString,
++        };
++      });
++    })
++  );
++  const all = groups.flat();
++  check(new Set(all.map((p) => p.account)).size === all.length);
++  return all;
++}
++export const solanaBalances: SolanaAccountApiFunctions['fetchBalance'] = async (id, owner) => {
++  const rpc = directSolana(id).rpc;
++  const [native, tokens] = await Promise.all([
++    rpc.getBalance(address(owner), { commitment: 'confirmed' }).send(),
++    positions(id, owner),
++  ]);
++  const items: SolanaBalanceItem[] = [
++    {
++      symbol: 'SOL',
++      name: 'Solana',
++      amount: safe(native.value),
++      decimals: 9,
++      uiAmount: Number(native.value) / 1e9,
++      tags: [...SOL_CONSTANTS.TAGS],
++      coingeckoId: 'solana',
++    },
++  ];
++  const holdings = new Map<string, Position>();
++  for (const p of tokens) {
++    // The upstream UI reserves the wrapped SOL mint for native SOL.
++    // Do not expose a second row that would send lamports instead.
++    if (p.raw === 0n || p.mint === SOL_CONSTANTS.ADDRESS) continue;
++    const held = holdings.get(p.mint);
++    if (!held) {
++      holdings.set(p.mint, { ...p });
++      continue;
++    }
++    check(held.decimals === p.decimals);
++    held.raw += p.raw;
++    held.ui = String(Number(held.ui ?? 0) + Number(p.ui ?? 0));
++  }
++  for (const { mint, raw, decimals, ui } of holdings.values()) {
++    // Amount is a display field in the upstream API. Transaction construction uses
++    // exact text and the chain mint, never an approximate display total.
++    check(ui === undefined || (/^\d+(\.\d+)?$/.test(ui) && Number.isFinite(Number(ui))));
++    items.push({
++      mint,
++      decimals,
++      amount: Number(raw),
++      uiAmount: ui ?? Number(raw) / 10 ** decimals,
++      ...metadata(id, mint, decimals),
++    });
++  }
++  return optionalPrices(id, items);
++};
++
++type TokenDelta = {
++  owner?: string;
++  mint: string;
++  uiTokenAmount: { decimals: number | bigint; amount: string };
++};
++type ParsedTx = {
++  blockTime: number | bigint | null;
++  transaction: { signatures: string[]; message: { accountKeys: { pubkey: string }[] } };
++  meta: {
++    fee: bigint;
++    err: unknown;
++    preBalances: bigint[];
++    postBalances: bigint[];
++    preTokenBalances?: TokenDelta[];
++    postTokenBalances?: TokenDelta[];
++  } | null;
++};
++function describe(
++  id: SolanaNetworkId,
++  owner: string,
++  sig: string,
++  tx: ParsedTx | null,
++  failed: boolean,
++  when: number
++): SolanaTransaction {
++  const inputs: TransactionTokenAmount[] = [],
++    outputs: TransactionTokenAmount[] = [];
++  const row: SolanaTransaction = {
++    id: sig,
++    signature: sig,
++    address: owner,
++    timestamp: when,
++    type: 'unknown',
++    status: failed ? 'failed' : 'completed',
++    inputs,
++    outputs,
++  };
++  if (!tx?.meta) return row;
++  check(tx.transaction.signatures[0] === sig);
++  const { meta } = tx;
++  if (meta.err) row.status = 'failed';
++  row.fee = { amount: safe(meta.fee), decimals: 9, symbol: 'SOL' };
++  const index = tx.transaction.message.accountKeys.findIndex((x) => x.pubkey === owner);
++  function add(delta: bigint, mint: string, decimals: number, symbol: string) {
++    if (!delta) return;
++    (delta > 0n ? inputs : outputs).push({
++      amount: String(delta < 0n ? -delta : delta),
++      contract: mint,
++      decimals,
++      symbol,
++    });
++  }
++  if (index >= 0)
++    add(
++      BigInt(meta.postBalances[index]) -
++        BigInt(meta.preBalances[index]) +
++        (index === 0 ? BigInt(meta.fee) : 0n),
++      SOL_CONSTANTS.ADDRESS,
++      9,
++      'SOL'
++    );
++  const changes = new Map<string, { raw: bigint; decimals: number }>();
++  for (const [sign, balances] of [
++    [-1n, meta.preTokenBalances],
++    [1n, meta.postTokenBalances],
++  ] as const) {
++    for (const t of balances ?? []) {
++      if (t.owner !== owner) continue;
++      check(isAddress(t.mint) && /^\d+$/.test(t.uiTokenAmount.amount));
++      const decimals = safe(t.uiTokenAmount.decimals);
++      changes.set(t.mint, {
++        raw: (changes.get(t.mint)?.raw ?? 0n) + sign * BigInt(t.uiTokenAmount.amount),
++        decimals,
++      });
++    }
++  }
++  for (const [mint, { raw, decimals }] of changes)
++    add(raw, mint, decimals, metadata(id, mint, decimals).symbol);
++  if (inputs.length && !outputs.length) row.type = 'receive';
++  if (outputs.length && !inputs.length) row.type = 'send';
++  return row;
++}
++async function batches<A, B>(values: A[], fn: (a: A) => Promise<B>) {
++  const result: B[] = [];
++  for (let i = 0; i < values.length; i += 3)
++    result.push(...(await Promise.all(values.slice(i, i + 3).map(fn))));
++  return result;
++}
++// Separate cursors because a signature need not occur in the owner's own stream.
++export async function solanaHistory(
++  id: SolanaNetworkId,
++  owner: string,
++  paging: SolanaPagingParams = {}
++) {
++  const rpc = directSolana(id).rpc;
++  const limit = Math.min(25, Math.max(1, paging.limit ?? paging.pageSize ?? 10));
++  const page = paging.pageToken ?? paging.before;
++  const cursors: Record<string, string | null> = page?.startsWith('{') ? JSON.parse(page) : {};
++  const keys = [owner, ...(await positions(id, owner)).map((t) => t.account)];
++  const streams = await batches(keys, async (key) => {
++    const cursor = cursors[key];
++    if (cursor === null) return [];
++    const before = cursor ?? (key === owner && page && !page.startsWith('{') ? page : undefined);
++    return await rpc
++      .getSignaturesForAddress(address(key), {
++        before: before ? signature(before) : undefined,
++        limit,
++        commitment: 'confirmed',
++      })
++      .send();
++  });
++  const rows = Array.from(new Map(streams.flat().map((row) => [row.signature, row])).values());
++  rows.sort((a, b) => Number(b.slot - a.slot));
++  const selected = rows.slice(0, limit);
++  const consumed = new Set(selected.map((x) => x.signature));
++  streams.forEach((list, i) => {
++    let count = 0;
++    for (const r of list) {
++      if (!consumed.has(r.signature)) break;
++      count++;
++      cursors[keys[i]] = r.signature;
++    }
++    if (count === list.length && count < limit) cursors[keys[i]] = null;
++  });
++  const transactions = await batches(selected, async (row) => {
++    const tx = await rpc
++      .getTransaction(row.signature, {
++        encoding: 'jsonParsed',
++        commitment: 'confirmed',
++        maxSupportedTransactionVersion: 1,
++      })
++      .send();
++    return describe(
++      id,
++      owner,
++      row.signature,
++      tx as unknown as ParsedTx | null,
++      !!row.err,
++      Number(row.blockTime ?? tx?.blockTime ?? 0)
++    );
++  });
++  const hasMore = !!selected.length && keys.some((k) => cursors[k] !== null);
++  return { transactions, hasMore, oldestSignature: hasMore ? JSON.stringify(cursors) : null };
++}
+diff --git a/packages/shared/src/hooks/useAccountActivity.ts b/packages/shared/src/hooks/useAccountActivity.ts
+index 0b0e061..602da71 100644
+--- a/packages/shared/src/hooks/useAccountActivity.ts
++++ b/packages/shared/src/hooks/useAccountActivity.ts
+@@ -14,7 +14,8 @@
+  * @module hooks/useAccountActivity
+  */
+ 
+-import { useEffect } from 'react';
++import { useEffect, useSyncExternalStore } from 'react';
++import { endpoints } from '../direct/endpoints';
+ import { address } from '@solana/kit';
+ 
+ import { useSettleAfterTx } from '../query';
+@@ -33,6 +34,7 @@ export function useAccountActivity(
+   avatarAccountId?: string
+ ): void {
+   const settleAfterTx = useSettleAfterTx();
++  const policyRevision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
+ 
+   useEffect(() => {
+     if (!account || !isSolanaAccount(account)) return undefined;
+@@ -59,15 +61,18 @@ export function useAccountActivity(
+         try {
+           const notifications = await account
+             .getRpcSubscriptions()
+-            .logsNotifications({ mentions: [address(receiveAddress)] }, { commitment: 'confirmed' })
++            .accountNotifications(address(receiveAddress), {
++              commitment: 'confirmed',
++              encoding: 'base64',
++            })
+             .subscribe({ abortSignal: abort.signal });
+           for await (const notification of notifications) {
+             void notification;
+             refresh();
+           }
+-        } catch (err) {
++        } catch {
+           if (abort.signal.aborted) return;
+-          console.warn('[useAccountActivity] subscription dropped, reopening:', err);
++          refresh();
+         }
+         await new Promise((resolve) => setTimeout(resolve, RESUBSCRIBE_DELAY_MS));
+       }
+@@ -78,5 +83,5 @@ export function useAccountActivity(
+       abort.abort();
+       clearTimeout(debounce);
+     };
+-  }, [account, avatarAccountId, settleAfterTx]);
++  }, [account, avatarAccountId, settleAfterTx, policyRevision]);
+ }
+diff --git a/packages/shared/src/hooks/useAvailableNetworks.ts b/packages/shared/src/hooks/useAvailableNetworks.ts
+index 5b43f0e..7838b0d 100644
+--- a/packages/shared/src/hooks/useAvailableNetworks.ts
++++ b/packages/shared/src/hooks/useAvailableNetworks.ts
+@@ -51,7 +51,7 @@ export interface UseAvailableNetworksResult {
+  * Mainnet networks are shown first, followed by dev/test networks.
+  */
+ const NETWORK_ORDER = {
+-  solana: ['solana-mainnet', 'solana-devnet'],
++  solana: ['solana-mainnet', 'solana-devnet', 'solana-testnet'],
+   bitcoin: ['bitcoin-mainnet', 'bitcoin-testnet'],
+   ethereum: ['ethereum-mainnet', 'ethereum-sepolia'],
+ };
+diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
+index 25a025b..6879a91 100644
+--- a/packages/shared/src/hooks/useBalance.ts
++++ b/packages/shared/src/hooks/useBalance.ts
+@@ -21,6 +21,9 @@
+  * ```
+  */
+ 
++import { sha256 } from '@noble/hashes/sha256';
++import { Buffer } from 'buffer';
++import { endpoints } from '../direct/endpoints';
+ import { useCallback, useEffect, useState } from 'react';
+ import { useQuery } from '@tanstack/react-query';
+ import type { SolanaReadAccount } from '../blockchain';
+@@ -367,7 +370,45 @@ export function useBalance({
+     await refetch();
+   }, [enabled, refetch]);
+ 
+-  const data = query.data;
++  // Never seed the online query or transaction builder with a snapshot.
++  const key =
++    'balance_' +
++    Buffer.from(sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam])))).toString(
++      'hex'
++    );
++  type Snapshot = { key: string; at: number; balance: WalletBalance };
++  const [cached, setCached] = useState<Snapshot | null>(null);
++  useEffect(() => {
++    if (!enabled || !endpoints.storage) return;
++    if (query.data && query.dataUpdatedAt > 0) {
++      const entry: Snapshot = { key, at: query.dataUpdatedAt, balance: query.data };
++      void endpoints.storage
++        .write(key, JSON.stringify(entry))
++        .catch(() => console.warn('Snapshot unavailable'));
++      return;
++    }
++    let active = true;
++    void endpoints.storage
++      .read(key)
++      .then((raw) => {
++        if (!active || !raw) return;
++        const saved: Snapshot = JSON.parse(raw);
++        if (
++          saved.key === key &&
++          Number.isSafeInteger(saved.at) &&
++          saved.at > 0 &&
++          saved.at <= Date.now() &&
++          Array.isArray(saved.balance?.items)
++        )
++          setCached(saved);
++      })
++      .catch(() => console.warn('Snapshot unreadable'));
++    return () => {
++      active = false;
++    };
++  }, [enabled, key, query.data, query.dataUpdatedAt]);
++  const stored = enabled && cached?.key === key ? cached : null;
++  const data = query.data ?? stored?.balance;
+   const tokens = data?.items ?? [];
+   // The native item carries the chain's own name as its mint (see the three
+   // fetchers above), so the family the network belongs to identifies it.
+@@ -383,7 +424,7 @@ export function useBalance({
+   // skeleton and a settled failure is the error state.
+   const state: BalanceLoadState =
+     data !== undefined ? 'ready' : query.isError && !query.isFetching ? 'error' : 'loading';
+-  const lastUpdated = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : null;
++  const lastUpdated = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : (stored?.at ?? null);
+ 
+   return {
+     balance: data ?? null,
+@@ -395,7 +436,7 @@ export function useBalance({
+       data === undefined ? undefined : Number.isFinite(nativeUiAmount) ? nativeUiAmount : 0,
+     changePercent: data?.last24HoursChangePercent,
+     changeAmount: data?.last24HoursChange,
+-    loading: query.isPending && enabled,
++    loading: !data && query.isPending && enabled,
+     refreshing: query.isFetching && !query.isPending,
+     hasData: data !== undefined,
+     state,
+diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
+index ac84323..c839585 100644
+--- a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
++++ b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
+@@ -30,7 +30,11 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+ 
+     const networksAccounts = activeAccount.networksAccounts ?? {};
+     const missing = Object.keys(networksAccounts)
+-      .map((held) => MIRROR_NETWORK_IDS[held])
++      .flatMap((held) =>
++        held === 'solana-mainnet'
++          ? [MIRROR_NETWORK_IDS[held], 'solana-testnet']
++          : [MIRROR_NETWORK_IDS[held]]
++      )
+       .filter((mirror) => !!mirror && !networksAccounts[mirror]?.some(Boolean));
+     if (missing.length === 0) return;
+     if (attemptedRef.current === activeAccount.id) return;
+diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
+index 0aeb551..d377629 100644
+--- a/packages/shared/src/hooks/useSendFlowState.ts
++++ b/packages/shared/src/hooks/useSendFlowState.ts
+@@ -12,11 +12,12 @@
+  * It owns no platform: the account, the chain and the token list come in as
+  * params; haptics, routing and keyboards stay with the caller.
+  */
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import type { TransferRequest } from '../blockchain';
+-import type { BlockchainType } from '../config';
+-import type { BlockchainAccount } from '../types';
+-import type { SendRecipient, SendRequest, SendToken } from '../types';
++import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
++import { endpoints } from '../direct/endpoints';
++import type { FeeEstimateResult } from '../types/send';
++import type { TransferRequest } from '../blockchain/solana/transfer-request';
++import type { BlockchainAccount, BlockchainType } from '../types/blockchain';
++import type { SendRecipient, SendRequest, SendToken } from '../types/ui/send-sheet';
+ import { SOL_CONSTANTS } from '../utils/balance';
+ import { withinDecimals } from '../utils/decimals';
+ import type { AmountShortcutKey } from './useAmountShortcuts';
+@@ -98,41 +99,58 @@ export function useSendFlowState({
+     [tokens]
+   );
+ 
+-  // The fee, held against the pair it was measured on: Solana charges per
+-  // signature, so the estimate does not move with the amount being typed. The
+-  // pair changing drops the estimate rather than showing yesterday's number.
+-  const [fee, setFee] = useState<{ key: string; value: string } | null>(null);
++  // An approved quote is scoped to the full payment intent.
++  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  const [fee, setFee] = useState<{
++    key: string;
++    value: string;
++    tokenCosts?: FeeEstimateResult['tokenCosts'];
++  } | null>(null);
+   const feeRequestedFor = useRef<string | null>(null);
+-  const feeKey = token && recipient ? `${token.address}:${recipient.address}` : null;
++  const feeKey =
++    token && recipient && account
++      ? JSON.stringify([
++          revision,
++          account.getNetworkId(),
++          account.getReceiveAddress(),
++          token.address,
++          token.decimals,
++          recipient.address,
++          recipient.resolvedAddress,
++          amount,
++          maxFor,
++          request,
++        ])
++      : null;
+   const estimatedFee = fee && fee.key === feeKey ? fee.value : null;
+-
+-  // The estimate is not keyed on the amount, but the call still carries one,
+-  // so the latest is kept beside the request rather than in its closure.
+-  const amountRef = useRef(amount);
+-  useEffect(() => {
+-    amountRef.current = amount;
+-  }, [amount]);
++  const retryFee = useCallback(() => {
++    feeRequestedFor.current = null;
++    setFee(null);
++    sendHook.reset();
++  }, [sendHook]);
+ 
+   const estimateFee = useCallback(() => {
+     if (!token || !recipient || !feeKey) return;
+     // No estimate without an amount: the adapters build the transfer to price
+     // it, and `parseFloat('')` is NaN.
+-    if (!(parseFloat(amountRef.current) > 0)) return;
++    if (!(parseFloat(amount) > 0)) return;
+     if (feeRequestedFor.current === feeKey) return;
+     feeRequestedFor.current = feeKey;
++    setFee(null);
+     void (async () => {
+       const result = await sendHook.estimateFee({
+         token: { address: token.address, decimals: token.decimals ?? 9, symbol: token.symbol },
+         recipientAddress: recipient.address,
+         resolvedRecipientAddress: recipient.resolvedAddress,
+-        amount: parseFloat(amountRef.current),
++        amount: parseFloat(amount),
++        amountText: amount,
++        ...(maxFor === token.address ? { max: true } : {}),
++        ...(request ? { memo: request.request.memo, references: request.request.references } : {}),
+       });
+-      // A failed estimate releases the key so the next screen can try again;
+-      // the hook's own `feeEstimateFailed` is what surfaces the failure.
+-      if (result) setFee({ key: feeKey, value: result.fee });
+-      else if (feeRequestedFor.current === feeKey) feeRequestedFor.current = null;
++      if (result && feeRequestedFor.current === feeKey)
++        setFee({ key: feeKey, value: result.fee, tokenCosts: result.tokenCosts });
+     })();
+-  }, [feeKey, token, recipient, sendHook]);
++  }, [feeKey, token, recipient, sendHook, amount, maxFor, request]);
+ 
+   // Judged on whatever recipient the flow holds, so a scanned or pasted
+   // request reaches the review with the same verdict as a typed address.
+@@ -199,7 +217,7 @@ export function useSendFlowState({
+ 
+   /** Commit the transfer. The hook's `failed` status is the report. */
+   const submit = useCallback(async () => {
+-    if (!token || !recipient) return;
++    if (!token || !recipient || !estimatedFee) return;
+     // A new wallet's first transaction waits on the phrase check (DEV-208).
+     if (!(await requireBackup())) return;
+     try {
+@@ -216,7 +234,7 @@ export function useSendFlowState({
+     } catch {
+       // The hook's `failed` status is the report; the failure surface renders it.
+     }
+-  }, [sendHook, token, recipient, amount, maxFor, request, requireBackup]);
++  }, [sendHook, token, recipient, amount, maxFor, request, requireBackup, estimatedFee]);
+ 
+   return {
+     token,
+@@ -229,7 +247,10 @@ export function useSendFlowState({
+     setAmount,
+     sendHook,
+     estimatedFee,
++    tokenCosts: fee?.key === feeKey ? fee.tokenCosts : undefined,
++    reviewNetwork: account?.getNetworkId(),
+     estimateFee,
++    retryFee,
+     txId,
+     submit,
+     reset,
+diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
+index 23242bc..93715b1 100644
+--- a/packages/shared/src/hooks/useSendTransaction.ts
++++ b/packages/shared/src/hooks/useSendTransaction.ts
+@@ -25,11 +25,14 @@
+ 
+ import { useState, useCallback, useMemo, useRef } from 'react';
+ 
+-import type { BlockchainType } from '../config';
+-import type { BlockchainAccount } from '../types';
+-import type { SendTransactionParams, FeeEstimateResult, SendTransactionStatus } from '../types';
+-import { isSignableAccount } from '../utils/account';
+-import { useSettleUntilChanged } from '../query';
++import type { BlockchainType, BlockchainAccount } from '../types/blockchain';
++import type {
++  SendTransactionParams,
++  FeeEstimateResult,
++  SendTransactionStatus,
++} from '../types/send';
++import { isSignableSolanaAccount, isSignableAccount } from '../utils/account';
++import { useSettleUntilChanged } from '../query/invalidation';
+ import { usePendingTransactionsOptional } from '../contexts/PendingTransactionsContext';
+ import { trackEvent, trackFirstTime } from '../analytics';
+ import { STORAGE_KEYS } from '../storage';
+@@ -157,17 +160,31 @@ export function useSendTransaction({
+       setStatus('estimating-fee');
+       setError(null);
+       setErrorDetail(null);
+-      setErrorDetail(null);
+ 
+       try {
+         const effectiveRecipientAddress =
+           params.resolvedRecipientAddress ?? params.recipientAddress;
+ 
+-        const result = await account.estimateTransferFee(
+-          effectiveRecipientAddress,
+-          params.token.address,
+-          params.amount
+-        );
++        const result = isSignableSolanaAccount(account)
++          ? await account.estimateTransferFee(
++              effectiveRecipientAddress,
++              params.token.address,
++              params.amount,
++              {
++                review: true,
++                decimals: params.token.decimals,
++                amountText: params.amountText,
++                memo: params.memo,
++                references: params.references,
++                max: params.max,
++              }
++            )
++          : await account.estimateTransferFee(
++              effectiveRecipientAddress,
++              params.token.address,
++              params.amount
++            );
++        if (!result) throw new Error('direct.simulation');
+ 
+         // A newer estimate, or a send, started while this one was in flight.
+         // The caller still gets its answer; the shared state belongs to
+@@ -178,12 +195,13 @@ export function useSendTransaction({
+         setFeeEstimateFailed(false);
+         return result;
+       } catch (err) {
+-        console.error('[useSendTransaction] Fee estimation failed:', err);
+         if (!isCurrent(attempt)) return null;
+-
+         setStatus('idle');
+-        // Don't treat fee estimation failure as a blocking error, but surface
+-        // it so the UI can warn that the shown fee is unknown.
++        setErrorDetail(
++          err instanceof Error && err.message === 'direct.unsupported'
++            ? 'direct.unsupported'
++            : 'direct.simulation'
++        );
+         setFeeEstimateFailed(true);
+         return null;
+       }
+@@ -233,7 +251,6 @@ export function useSendTransaction({
+       setStatus('creating');
+       setError(null);
+       setErrorDetail(null);
+-      setErrorDetail(null);
+ 
+       try {
+         setStatus('sending');
+@@ -245,6 +262,7 @@ export function useSendTransaction({
+           // Token metadata for Ethereum ERC20/NFT transfers; memo and references
+           // for a Solana Pay request (other chains ignore them).
+           {
++            ...(isSignableSolanaAccount(account) ? { review: true } : {}),
+             decimals: params.token.decimals,
+             symbol: params.token.symbol,
+             memo: params.memo,
+diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
+index cd0aedf..a6d2c86 100644
+--- a/packages/shared/src/index.ts
++++ b/packages/shared/src/index.ts
+@@ -1,6 +1,15 @@
+ export * from './analytics';
+ export * from './version';
+ export * from './api';
++export {
++  endpoints,
++  publicNodes,
++  initialPolicy,
++  isOfficial,
++  type Policy,
++  type Chain as RpcChain,
++  type Endpoint as RpcNode,
++} from './direct/endpoints';
+ export * from './blockchain';
+ export * from './config';
+ export * from './contexts';
+diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
+index fd58854..b983dd9 100644
+--- a/packages/shared/src/locales/en/translation.json
++++ b/packages/shared/src/locales/en/translation.json
+@@ -1,4 +1,54 @@
+ {
++  "direct": {
++    "networkName": "Network",
++    "mint": "Mint address",
++    "units": "Amount in base units",
++    "withheld": "Token fee in base units",
++    "rent": "Estimated new account rent in lamports",
++    "network": "Network & privacy",
++    "title": "RPC Endpoints",
++    "done": "Done",
++    "prices": "Optional price source",
++    "customOnly": "Only my nodes · block optional services",
++    "failover": "Automatic failover",
++    "merchants": "Allow Solana Pay merchant requests",
++    "images": "Load remote images",
++    "off": "Off",
++    "optionalOff": "Disable optional services",
++    "privacy": "Privacy settings",
++    "services": "External services",
++    "external": "Prices (optional) · api.jup.ag or api.coingecko.com. Images and Solana Pay can contact third parties and reveal your IP. External links open outside the wallet. RPC servers see public addresses.",
++    "explain": "The first server is primary. Adding a server replaces the public list for that network. Deleting the last one restores defaults unless only your nodes are allowed.",
++    "locked": "Policy unavailable. Connections blocked until you save settings.",
++    "rules": "HTTPS only. Optional WSS must use the same host. For Bitcoin enter an Esplora base URL. Never enter a seed phrase or private key.",
++    "saved": "Saved on this device",
++    "invalid": "Could not save. Check URLs, duplicates and available space.",
++    "none": "No allowed endpoints",
++    "healthy": "Network verified",
++    "probeFailed": "Connection or network check failed",
++    "primary": "Primary",
++    "fallback": "Backup",
++    "test": "Test",
++    "edit": "Edit",
++    "delete": "Delete",
++    "add": "Add endpoint",
++    "save": "Save",
++    "cancel": "Cancel",
++    "promote": "Use as primary",
++    "public": "Public",
++    "custom": "Custom",
++    "untested": "Not tested",
++    "offline": "Unavailable",
++    "wrongChain": "Wrong network",
++    "rate": "Rate limited",
++    "restricted": "Blocked",
++    "timeout": "Timed out",
++    "rejected": "Rejected",
++    "snapshot": "Cached balance · {{time}}",
++    "unsupported": "Transfer blocked. This token or account has an unsupported restriction.",
++    "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
++    "retry": "Retry verification"
++  },
+   "time": {
+     "justNow": "Just now",
+     "minutesAgo": "{{count}}m ago",
+diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
+index 7b4aa45..376d187 100644
+--- a/packages/shared/src/locales/es/translation.json
++++ b/packages/shared/src/locales/es/translation.json
+@@ -1,4 +1,54 @@
+ {
++  "direct": {
++    "networkName": "Red",
++    "mint": "Dirección del token",
++    "units": "Cantidad en unidades mínimas",
++    "withheld": "Comisión en unidades mínimas",
++    "rent": "Depósito estimado de cuenta en lamports",
++    "network": "Red y privacidad",
++    "title": "Nodos RPC",
++    "done": "Listo",
++    "prices": "Fuente de precios opcional",
++    "customOnly": "Solo mis nodos · bloquear servicios opcionales",
++    "failover": "Cambiar de nodo si falla",
++    "merchants": "Permitir solicitudes de comercios de Solana Pay",
++    "images": "Cargar imágenes remotas",
++    "off": "Desactivado",
++    "optionalOff": "Desactivar servicios opcionales",
++    "privacy": "Privacidad",
++    "services": "Servicios externos",
++    "external": "Precios opcionales · api.jup.ag o api.coingecko.com. Las imágenes y Solana Pay pueden revelar tu IP a terceros. Los enlaces se abren fuera de la billetera. Los nodos ven las direcciones públicas.",
++    "explain": "El primer nodo es el principal. Al agregar uno reemplazás la lista pública de esa red. Al borrar el último se restauran los públicos, salvo si solo permitís tus nodos.",
++    "locked": "No se pudo leer la configuración. Se bloquearon las conexiones hasta que guardes los ajustes.",
++    "rules": "Solo HTTPS. El WSS opcional debe usar el mismo servidor. Para Bitcoin ingresá la URL base de Esplora. Nunca ingreses una frase de recuperación ni una clave privada.",
++    "saved": "Guardado en este dispositivo",
++    "invalid": "No se pudo guardar. Revisá las URL, los duplicados y el espacio disponible.",
++    "none": "Sin nodos permitidos",
++    "healthy": "Red verificada",
++    "probeFailed": "Falló la conexión o la verificación de red",
++    "primary": "Principal",
++    "fallback": "Respaldo",
++    "test": "Probar",
++    "edit": "Editar",
++    "delete": "Eliminar",
++    "add": "Agregar nodo",
++    "save": "Guardar",
++    "cancel": "Cancelar",
++    "promote": "Usar como principal",
++    "public": "Público",
++    "custom": "Personalizado",
++    "untested": "Sin probar",
++    "offline": "No disponible",
++    "wrongChain": "Red incorrecta",
++    "rate": "Límite de solicitudes",
++    "restricted": "Bloqueado",
++    "timeout": "Tiempo agotado",
++    "rejected": "Rechazado",
++    "snapshot": "Saldo guardado · {{time}}",
++    "unsupported": "Transferencia bloqueada por una restricción del token o de la cuenta.",
++    "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
++    "retry": "Volver a verificar"
++  },
+   "time": {
+     "justNow": "Justo ahora",
+     "minutesAgo": "hace {{count}}m",
+diff --git a/packages/shared/src/powerups/swap/api.ts b/packages/shared/src/powerups/swap/api.ts
+index c0e841d..58f78f0 100644
+--- a/packages/shared/src/powerups/swap/api.ts
++++ b/packages/shared/src/powerups/swap/api.ts
+@@ -4,7 +4,8 @@
+  * first — `403 region_restricted` / `403 wallet_restricted` arrive as the
+  * client's `ApiError` unchanged, so the screen renders from the code.
+  */
+-import { apiClient } from '../../api';
++import { endpoints } from '../../direct/endpoints';
++import { isAddress } from '@solana/kit';
+ import type { PowerupBuildEnvelope, PowerupFeeLine } from '../backend/types';
+ 
+ export interface SwapBuildLeg {
+@@ -58,17 +59,53 @@ export interface SwapBuildParams {
+   slippageBps?: number;
+ }
+ 
++// Untrusted quotes carry no authority to return a signable transaction.
++export interface SwapProvider {
++  quoteExactIn(
++    input: string,
++    output: string,
++    units: bigint,
++    bps: number
++  ): Promise<{ out: bigint; minimum: bigint }>;
++}
++export const jupiterQuotes: SwapProvider = {
++  async quoteExactIn(input, output, units, bps) {
++    if (
++      endpoints.optional?.prices !== 'jupiter' ||
++      !isAddress(input) ||
++      !isAddress(output) ||
++      input === output ||
++      units <= 0n ||
++      units > 18446744073709551615n ||
++      !Number.isInteger(bps) ||
++      bps < 0 ||
++      bps > 500
++    )
++      throw new Error('Swap quote not permitted');
++    const url = `https://api.jup.ag/swap/v2/order?inputMint=${input}&outputMint=${output}&amount=${units}&slippageBps=${bps}`;
++    const q = JSON.parse(await endpoints.request(url, {}, [endpoints.signal], 5000));
++    if (
++      q.inputMint !== input ||
++      q.outputMint !== output ||
++      q.inAmount !== String(units) ||
++      q.slippageBps !== bps ||
++      !/^\d{1,20}$/.test(q.outAmount) ||
++      !/^\d{1,20}$/.test(q.otherAmountThreshold)
++    )
++      throw new Error('Unexpected swap quote');
++    const out = BigInt(q.outAmount),
++      minimum = BigInt(q.otherAmountThreshold);
++    if (minimum <= 0n || minimum > out || minimum < (out * BigInt(10000 - bps)) / 10000n)
++      throw new Error('Unsafe minimum');
++    return { out, minimum };
++  },
++};
+ export async function buildSwap(
+-  networkId: string,
+-  params: SwapBuildParams
++  _networkId: string,
++  _params: SwapBuildParams
+ ): Promise<SwapBuildEnvelope> {
+-  const { data } = await apiClient.get<SwapBuildEnvelope>(
+-    `/v1/${encodeURIComponent(networkId)}/ft/swap/build`,
+-    {
+-      params,
+-    }
+-  );
+-  return data;
++  // No verified instruction-level decoder for third-party routes is installed.
++  throw new Error('Swap blocked: cannot verify programs, fees, approvals and recipient locally');
+ }
+ 
+ export type BuildSwapFn = typeof buildSwap;
+diff --git a/packages/shared/src/types/blockchain.ts b/packages/shared/src/types/blockchain.ts
+index 6a5ff8a..33890bd 100644
+--- a/packages/shared/src/types/blockchain.ts
++++ b/packages/shared/src/types/blockchain.ts
+@@ -55,7 +55,7 @@ export interface NetworksByBlockchain {
+  * Previously defined in api/services/solana.ts and duplicated as local
+  * `NetworkId` in api/services/tokens.ts, nft-burn.ts, and price.ts.
+  */
+-export type SolanaNetworkId = 'solana-mainnet' | 'solana-devnet';
++export type SolanaNetworkId = 'solana-mainnet' | 'solana-devnet' | 'solana-testnet';
+ 
+ /**
+  * Bitcoin network identifier.
+@@ -240,7 +240,7 @@ export interface NetworkCatalogBase {
+ export interface SolanaNetworkCatalogEntry extends NetworkCatalogBase {
+   id: SolanaNetworkId;
+   blockchain: 'solana';
+-  environment: 'mainnet' | 'devnet';
++  environment: 'mainnet' | 'devnet' | 'testnet';
+   config: SolanaNetworkConfig;
+ }
+ 
+diff --git a/packages/shared/src/types/send.ts b/packages/shared/src/types/send.ts
+index b0ea6ba..0934a4a 100644
+--- a/packages/shared/src/types/send.ts
++++ b/packages/shared/src/types/send.ts
+@@ -42,6 +42,7 @@ export interface SendTransactionParams {
+  * Fee estimation result.
+  */
+ export interface FeeEstimateResult {
++  tokenCosts?: { rentLamports: string; withheldUnits: string; rawUnits: string };
+   /** Fee amount in native token units (e.g., "0.000005") */
+   fee: string;
+   /** Fee amount in USD */
+diff --git a/packages/shared/src/utils/avatar.ts b/packages/shared/src/utils/avatar.ts
+index 02bd356..6219b63 100644
+--- a/packages/shared/src/utils/avatar.ts
++++ b/packages/shared/src/utils/avatar.ts
+@@ -1,64 +1,14 @@
+-/**
+- * Avatar Utilities
+- * Migrated from salmon-wallet-v2/src/adapter/services/avatar-service.js
+- *
+- * Provides avatar URL generation for wallet profiles.
+- * Avatars are hosted on static.salmonwallet.io with 25 options (00-24).
+- */
+-
+-// ============================================================================
+-// Constants
+-// ============================================================================
+-
+-/**
+- * Base URL for avatar images
+- */
+-export const AVATAR_BASE_URL = 'https://static.salmonwallet.io/avatar';
+-
+-/**
+- * Total number of available preset avatar options (indices 0-24)
+- */
++import { Buffer } from 'buffer';
++export const AVATAR_BASE_URL = 'data:image/svg+xml;base64,';
+ export const PRESET_AVATAR_COUNT = 25;
+-
+-/**
+- * Pre-built array of all preset avatar URLs (indices 0-24)
+- */
+-export const PRESET_AVATAR_URLS: string[] = Array.from(
+-  { length: PRESET_AVATAR_COUNT },
+-  (_, i) =>
+-    `${AVATAR_BASE_URL}/${i.toLocaleString('en-US', { minimumIntegerDigits: 2, useGrouping: false })}.png`
+-);
+-
+-// ============================================================================
+-// Functions
+-// ============================================================================
+-
+-/**
+- * Gets the avatar URL for a specific index.
+- *
+- * @param index - The avatar index (will be zero-padded to 2 digits)
+- * @returns The full URL to the avatar image
+- *
+- * @example
+- * getAvatar(1)  // 'https://static.salmonwallet.io/avatar/01.png'
+- * getAvatar(12) // 'https://static.salmonwallet.io/avatar/12.png'
+- */
+ export function getAvatar(index: number): string {
+-  const paddedIndex = index.toLocaleString('en-US', {
+-    minimumIntegerDigits: 2,
+-    useGrouping: false,
+-  });
+-  return `${AVATAR_BASE_URL}/${paddedIndex}.png`;
++  const n = Math.abs(Math.floor(index)) % PRESET_AVATAR_COUNT;
++  const art = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl(${(n * 137) % 360},54%,38%)"/><circle cx="32" cy="23" r="12" fill="#fff"/><circle cx="32" cy="62" r="23" fill="#fff"/></svg>`;
++  return 'data:image/svg+xml;base64,' + Buffer.from(art).toString('base64');
+ }
+-
+-/**
+- * Gets a random avatar URL from the available options (0-24).
+- *
+- * @returns The full URL to a randomly selected avatar image
+- *
+- * @example
+- * getRandomAvatar() // 'https://static.salmonwallet.io/avatar/07.png' (random)
+- */
++export const PRESET_AVATAR_URLS = Array.from({ length: PRESET_AVATAR_COUNT }, (_, i) =>
++  getAvatar(i)
++);
+ export function getRandomAvatar(): string {
+   const randomIndex = Math.floor(Math.random() * PRESET_AVATAR_COUNT);
+   return getAvatar(randomIndex);
+diff --git a/packages/shared/src/utils/derived-accounts.ts b/packages/shared/src/utils/derived-accounts.ts
+index 080e638..e0216e5 100644
+--- a/packages/shared/src/utils/derived-accounts.ts
++++ b/packages/shared/src/utils/derived-accounts.ts
+@@ -206,7 +206,11 @@ export async function getMirrorNetworks(): Promise<Record<string, string>> {
+  */
+ export async function getScanNetworksWithMirrors(): Promise<string[]> {
+   const [scanNetworks, mirrors] = await Promise.all([getScanNetworks(), getMirrorNetworks()]);
+-  return [...scanNetworks, ...scanNetworks.map((id) => mirrors[id]).filter(Boolean)];
++  return [
++    ...scanNetworks,
++    ...scanNetworks.map((id) => mirrors[id]).filter(Boolean),
++    ...(scanNetworks.includes('solana-mainnet') ? ['solana-testnet'] : []),
++  ];
+ }
+ 
+ /**
+diff --git a/packages/shared/src/utils/network-display.ts b/packages/shared/src/utils/network-display.ts
+index ee22bdc..9484ea0 100644
+--- a/packages/shared/src/utils/network-display.ts
++++ b/packages/shared/src/utils/network-display.ts
+@@ -16,6 +16,7 @@ export interface NetworkDisplayInfo {
+ 
+ export const NETWORK_DISPLAY: Record<string, NetworkDisplayInfo> = {
+   'solana-mainnet': { symbol: 'SOL', name: 'Solana', blockchain: 'solana' },
++  'solana-testnet': { symbol: 'SOL', name: 'Solana Testnet', blockchain: 'solana' },
+   'solana-devnet': { symbol: 'SOL', name: 'Solana Devnet', blockchain: 'solana' },
+   'bitcoin-mainnet': { symbol: 'BTC', name: 'Bitcoin', blockchain: 'bitcoin' },
+   'bitcoin-testnet': { symbol: 'BTC', name: 'Bitcoin Testnet', blockchain: 'bitcoin' },
+diff --git a/packages/shared/src/utils/network.ts b/packages/shared/src/utils/network.ts
+index d8bb6f8..28be2b3 100644
+--- a/packages/shared/src/utils/network.ts
++++ b/packages/shared/src/utils/network.ts
+@@ -36,6 +36,8 @@ export function getNetworkLabel(blockchain: string): string | null {
+   switch (blockchain) {
+     case 'solana-devnet':
+       return 'Devnet';
++    case 'solana-testnet':
++      return 'Testnet';
+     case 'bitcoin-testnet':
+       return 'Testnet';
+     case 'ethereum-sepolia':
+@@ -127,7 +129,7 @@ export function isMainnetNetworkId(networkId: string): boolean {
+  * unknown id). The inverse of {@link MIRROR_NETWORK_IDS}.
+  */
+ export function getMainnetSibling(networkId: string): string | undefined {
+-  return MAINNET_BY_MIRROR[networkId];
++  return networkId === 'solana-testnet' ? 'solana-mainnet' : MAINNET_BY_MIRROR[networkId];
+ }
+ 
+ /**
+diff --git a/packages/shared/src/utils/url.ts b/packages/shared/src/utils/url.ts
+index 9bf1212..a867038 100644
+--- a/packages/shared/src/utils/url.ts
++++ b/packages/shared/src/utils/url.ts
+@@ -217,7 +217,12 @@ export function formatOrigin(origin: string): string {
+  * @returns Solana Explorer URL
+  */
+ export function getExplorerUrl(signature: string, networkId: string): string {
+-  const cluster = networkId === 'solana-devnet' ? '?cluster=devnet' : '';
++  const cluster =
++    networkId === 'solana-devnet'
++      ? '?cluster=devnet'
++      : networkId === 'solana-testnet'
++        ? '?cluster=testnet'
++        : '';
+   return `https://explorer.solana.com/tx/${signature}${cluster}`;
+ }
+ 
+@@ -229,6 +234,11 @@ export function getExplorerUrl(signature: string, networkId: string): string {
+  * @returns Solscan URL
+  */
+ export function getSolscanUrl(signature: string, networkId: string): string {
+-  const cluster = networkId === 'solana-devnet' ? '?cluster=devnet' : '';
++  const cluster =
++    networkId === 'solana-devnet'
++      ? '?cluster=devnet'
++      : networkId === 'solana-testnet'
++        ? '?cluster=testnet'
++        : '';
+   return `https://solscan.io/tx/${signature}${cluster}`;
+ }
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index e06c343..ddcec62 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -463,6 +463,9 @@ importers:
+       '@solana/offchain-messages':
+         specifier: ^8.4.0
+         version: 8.4.0(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)
++      '@solana/rpc-spec-types':
++        specifier: 8.4.0
++        version: 8.4.0(typescript@5.9.3)
+       '@solana/transaction-confirmation':
+         specifier: ^8.4.0
+         version: 8.4.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@5.9.3)(utf-8-validate@6.0.6)

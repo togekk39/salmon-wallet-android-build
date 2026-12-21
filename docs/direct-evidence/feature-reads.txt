@@ -1,0 +1,17 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50844938271/job/156926580900
+PASS live Esplora HTTPS genesis matches Bitcoin Core block zero
+PASS real initialized stake account, withdrawer filter, balance and epoch read
+PASS Token-2022 collectible with on-chain metadata, supply one, revoked mint authority and wrong-owner refusal
+PASS real CoinGecko time series, samples 289
+PASS CoinGecko live SOL summary
+PASS CoinGecko current fiat exchange rates
+PASS Jupiter live SOL to USDC quote, input and slippage checks without a wallet
+PASS no calls for off, custom-only or unlisted assets
+ Test Files  7 passed (7)
+      Tests  371 passed | 7 skipped (378)
+ Test Files  22 passed (22)
+      Tests  486 passed (486)
+ Test Files  13 passed (13)
+      Tests  115 passed (115)
+Test Suites: 13 passed, 13 total
+Tests:       151 passed, 151 total

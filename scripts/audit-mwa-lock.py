@@ -108,6 +108,11 @@ def main():
     for prod in (False, True):
         try:
             result, ok = audit(prod)
+            # Direct builds never inherit the exception list for archived c6.
+            if ((os.getenv("CHANNEL") == "pr" or (os.getenv("MWA_AUTOMATIC") == "true" and int(os.environ["CODE"]) >= 7))
+                    and not result.startswith("PASS ")):
+                ok = False
+                result = "BLOCK · direct build requires a clean audit · " + result
         except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
             # Never forward raw registry responses, errors, dependency names or upstream paths.
             result, ok = "BLOCK · missing input, registry failure or inconsistent audit response", False

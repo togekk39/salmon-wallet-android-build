@@ -1,0 +1,36 @@
+name: Isolate mobile module loading on a clean runner
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [patches/mwa/07-direct-recovery.patch, patches/mwa/06-reviewed-lock.patch, .github/workflows/direct-screens.yml, scripts/coverage-summary.py, scripts/direct-jest.cjs]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '8'
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Test the four screens that load the entire package before executing
+        run: |
+          set -eu
+          umask 077
+          cd work/upstream
+          pattern=$(node ../../scripts/direct-jest.cjs)
+          status=0
+          NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test --runInBand --no-cache "--transformIgnorePatterns=$pattern" --runTestsByPath \
+            __tests__/app/{send-screens,nft-screens,wallets-screen,activity-screen}.test.tsx > "$RUNNER_TEMP/isolated.log" 2>&1 || status=$?
+          python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/isolated.log"
+          exit "$status"

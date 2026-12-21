@@ -1,0 +1,138 @@
+name: Independent APK readback inputs
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-readback.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readback:
+    if: github.repository == 'togekk39/salmon-wallet-android-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SEVEN: '50906309194'
+      EIGHT: '50906357397'
+      SEVEN_SHA: 93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58
+      EIGHT_SHA: 245e78f00e3e8f31ac9a398987c2d3a13074c282
+      PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Confirm two isolated builds and the exact predecessor used for the upgrade
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          function read_candidate {
+            local version="$1" run="$2" head="$3" workflow="$4" name="$5"
+            local endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$run" id digest size
+            gh api "$endpoint" | jq -e --arg ver "$version" --arg head "$head" --arg path "$workflow" '
+              .head_sha==$head and .head_branch=="codex/direct-rpc" and .event=="push" and
+              .head_repository.full_name==env.GITHUB_REPOSITORY and .path==$path and
+              .run_attempt==(if $ver=="7" then 1 else 2 end) and .conclusion=="success"'
+            gh api "$endpoint/jobs" | jq -e --arg ver "$version" '
+              .jobs | map(select(.conclusion=="success") | .name) |
+              if $ver=="7" then sort==["compile","verify"]
+              else sort==["candidate / compile","candidate / quality","candidate / recipe","verify"] end'
+            # c8 attempt 2 repeated only verification. Pin the compiler from
+            # attempt 1 and its exact artifact before trusting the new result.
+            if [[ $version == 8 ]]; then
+              gh api "$endpoint/attempts/1/jobs" | jq -e '
+                any(.jobs[]; .id==157139463543 and .name=="candidate / compile" and
+                    .conclusion=="success" and .head_sha==env.EIGHT_SHA)'
+              gh api "$endpoint/attempts/2/jobs" | jq -e '
+                any(.jobs[]; .id==157174588712 and .name=="verify" and
+                    .conclusion=="success" and .head_sha==env.EIGHT_SHA)'
+            fi
+            gh api "$endpoint/artifacts" | jq -er --arg head "$head" --arg name "$name" '
+              [.artifacts[] | select(.name==$name and (.expired|not) and .workflow_run.head_sha==$head)] |
+              if length==1 then .[0] | [.id,.digest,.size_in_bytes] | @tsv else error("Ambiguous artifact") end' > identity
+            read -r id digest size < identity
+            [[ $id =~ ^[0-9]+$ && $digest =~ ^sha256:[a-f0-9]{64}$ && $size =~ ^[0-9]+$ ]]
+            if [[ $version == 8 ]]; then
+              [[ $id == 17485446378 && $digest == sha256:12f42eb367c3d7f40cf332ad096584acedbb2e47bc358f7c62806fbe6ecd3497 ]]
+            else
+              [[ $id == 17487043015 && $digest == sha256:f356057f166bd38a26b95c84fdd97a1074ec3b2e00b9c3551fbed307f4a1a7e2 ]]
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "c$version.zip"
+            [[ $(stat -c%s "c$version.zip") == "$size" ]]
+            echo "${digest#sha256:}  c$version.zip" | sha256sum --check
+            echo "Validated artifact $id $size $digest"
+            python3 -I - "$version" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0,"scripts")
+          from provenance import read_tools, INPUT, digest
+          code = sys.argv[1]
+          with zipfile.ZipFile("c"+code+".zip") as src:
+              names = {"unsigned.apk": 350_000_000, "SHA256SUMS.txt": 256, "tools.json": 2048}
+              if sorted(src.namelist()) != sorted(names) or any(x.file_size>names[x.filename] for x in src.infolist()):
+                  raise ValueError("wrong input archive")
+              src.extractall(INPUT)
+          read_tools()
+          print("PASS genuine toolchain metadata and embedded SHA-256 c"+code, digest(INPUT / "unsigned.apk"))
+          INPUT.rename(Path("work/c"+code))
+          PY
+          }
+          mkdir -p work
+          read_candidate 7 "$SEVEN" "$SEVEN_SHA" .github/workflows/direct-build.yml direct-unsigned-c7-1
+          read_candidate 8 "$EIGHT" "$EIGHT_SHA" .github/workflows/direct-step.yml "internal-mwa-test-$PIN-$EIGHT-1"
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/direct-step.yml?ref=$EIGHT_SHA" --jq .content | base64 -d > used.yml
+          grep -Fx "      PRIOR_RUN: '$SEVEN'" used.yml
+          grep -Fx "      PRIOR_RECIPE: $SEVEN_SHA" used.yml
+          split -d -a 1 -n 6 work/c8/unsigned.apk work/c8-
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: toolchains
+          path: |
+            work/c7/SHA256SUMS.txt
+            work/c7/tools.json
+            work/c8/SHA256SUMS.txt
+            work/c8/tools.json
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-0
+          path: work/c8-0
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-1
+          path: work/c8-1
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-2
+          path: work/c8-2
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-3
+          path: work/c8-3
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-4
+          path: work/c8-4
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: c8-5
+          path: work/c8-5
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

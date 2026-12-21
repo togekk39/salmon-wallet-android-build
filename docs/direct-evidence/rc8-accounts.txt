@@ -1,0 +1,14 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50915075999/job/157169330601
+PASS built independent network UI inspector without Android permissions
+Verified 1.5.0 (6) to 1.5.0 (7) with the same emulator-only signature
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS: independent discovery and Android dispatch to test MwaActivity only
+PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed
+PASS disposable wallet created, reached Home offline
+PASS offline added watch-only public address beside generated wallet
+PASS password unlocked retained test wallet
+PASS offline rename and active wallet persisted across force-stop and password unlock
+PASS password unlocked retained test wallet
+PASS offline switched back, removed only the watch-only fixture and unlocked original wallet
+PASS on-device log marker scan of retained main, system and crash buffers for wallet UID

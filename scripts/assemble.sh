@@ -26,8 +26,8 @@ gradle=(./gradlew --no-daemon --max-workers=2
   -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64
   -Porg.gradle.java.installations.auto-download=false
   '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g')
-"${gradle[@]}" :app:assembleRelease --dry-run
-"${gradle[@]}" :app:assembleRelease
+bash "$root/scripts/retry-gradle.sh" "${gradle[@]}" :app:assembleRelease --dry-run
+bash "$root/scripts/retry-gradle.sh" "${gradle[@]}" :app:assembleRelease
 mapfile -t apks < <(find app/build/outputs/apk -type f -name '*-release-unsigned.apk')
 [[ ${#apks[@]} == 1 ]]
 mkdir -p "$out"
@@ -36,6 +36,15 @@ align="$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/zipalign"
 python3 "$root/scripts/verify-apk.py" "$mode" "$out/unsigned.apk" "$pkg" "$1" "$2"
 jq --arg javac "$java_version" --arg rnJavac "$rn_java" '. + {javac:$javac,rnJavac:$rnJavac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
 (cd "$out" && sha256sum unsigned.apk tools.json > SHA256SUMS.txt)
+
+if [[ ${DIRECT_DEBUG:-} == true ]]; then
+  df -h .
+  bash "$root/scripts/retry-gradle.sh" "${gradle[@]}" :app:assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64
+  mkdir -p "$root/work/debug"
+  cp app/build/outputs/apk/debug/app-debug.apk "$root/work/debug/debug.apk"
+  "$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/apksigner" verify "$root/work/debug/debug.apk"
+  sha256sum "$root/work/debug/debug.apk" "$out/unsigned.apk"
+fi
 
 # Scheduled MWA uses the previously verified APK as the upgrade source.
 if [[ ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true ]]; then exit 0; fi
@@ -48,7 +57,7 @@ cd ../../..
 sed -e "s/@CODE@/$2/" -e "s/@NEXT@/$next/" -e "s/@VERSION@/$1/" "$root/tests/upgrade.patch" |
   git apply --directory=apps/mobile/android --whitespace=error -
 cd apps/mobile/android
-"${gradle[@]}" :app:assembleRelease
+bash "$root/scripts/retry-gradle.sh" "${gradle[@]}" :app:assembleRelease
 mkdir -p "$root/work/upgrade"
 "$align" -P 16 -f 4 "${apks[0]}" "$root/work/upgrade/upgrade.apk"
 python3 "$root/scripts/verify-apk.py" "$mode" "$root/work/upgrade/upgrade.apk" "$pkg" "$1" "$next"

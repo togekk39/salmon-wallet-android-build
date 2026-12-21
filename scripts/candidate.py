@@ -25,6 +25,9 @@ def main(env):
         "public_config": CONFIG["public_config"], "installable": False,
         "patches": {str(p): digest(p) for p in sorted(Path("patches").glob("*.patch"))},
     }
+    if env["CHANNEL"] == "pr":
+        lock = Path("patches/mwa/06-reviewed-lock.patch")
+        metadata["patches"][str(lock)] = digest(lock)
     Path("work/verification.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(json.dumps(apk))
     with open(env["GITHUB_OUTPUT"], "a") as output:

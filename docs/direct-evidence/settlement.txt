@@ -1,0 +1,6 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50851060184/job/156947913854
+found 0 vulnerabilities
+server.pem: OK
+PASS local TLS ledger identity matches the private validator
+PASS independent funding of an ephemeral test account with 0.01 SOL and 1.234567 SPL
+PASS Agave funding and settlement checks, one local 0.001 SOL transfer, no Android assertions

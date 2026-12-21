@@ -1,0 +1,8 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50869394747/job/157011964093
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+BUILD SUCCESSFUL in 3m 30s
+BUILD SUCCESSFUL in 22m 28s
+BUILD SUCCESSFUL in 12m 12s
+320c63fdbf1499472887f024a2cad4ea4fdea7f276d32b7ec707491e53699c5c  /home/runner/work/salmon-wallet-android-build/salmon-wallet-android-build/work/debug/debug.apk
+d32b4ce08da858b87eb5c99fcb77d1dade45cf04834ef95606414bd3b32724f6  /home/runner/work/salmon-wallet-android-build/salmon-wallet-android-build/work/output/unsigned.apk

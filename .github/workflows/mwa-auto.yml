@@ -165,7 +165,7 @@ jobs:
       - name: Build independent MWA dApp
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: tests/mwa-client/build.sh
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
       - name: Verify Devnet authorization, update, retained wallet and launcher unlock
         env:
           SMOKE_RUNNER: ${{ runner.environment }}

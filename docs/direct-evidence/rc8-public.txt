@@ -1,0 +1,22 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906309168/job/157139297953
+PASS SKR executable, Anchor IDL owner, network and program. IDL SHA-256 6b5086f57a412d07ee5d9c839a7fc8723f592cc2bbc7771573133e68b411c843
+Solana program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s slot 380725176 bytes 793991 SHA256 31f0a627dba051a938de650464e55cc5397a4be0fd496929c1f9cf02fe5e9011
+Solana program BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY slot 463294550 bytes 1349808 SHA256 3d75d7c63ed8a80aba9ca065914605b2fb7a6510f71fdf681805b03b6f114cb1
+Solana program cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK slot 296189225 bytes 2349040 SHA256 1dc673250c1ed0f65b9aeee9734e4d981f40aaa67a20933024338477406922ea
+Solana program noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV slot 154177312 bytes 41056 SHA256 3ebf49dd7d38bd45422caa3482446cd2d4867f956b040b1b75d6aafabdce8db7
+PASS live public USDC mint mainnet-beta EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v SPL 6 decimals, read only
+PASS live public USDC mint devnet 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU SPL 6 decimals, read only
+READ Jupiter-listed AAPLx XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp decimals 8
+READ extensions ['confidentialTransferMint', 'defaultAccountState', 'metadataPointer', 'pausableConfig', 'permanentDelegate', 'scaledUiAmountConfig', 'tokenMetadata', 'transferHook']
+READ paused False
+READ transfer hook installed False
+READ api.mainnet-beta.solana.com 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d 82 ms
+READ api.devnet.solana.com EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG 80 ms
+READ api.testnet.solana.com 4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY 114 ms
+READ blockstream.info/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 289 ms
+READ blockstream.info/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 203 ms
+READ mempool.space/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 504 ms
+READ mempool.space/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 283 ms
+DOC UNAVAILABLE https://brand.coingecko.com/resources/attribution-guide HTTPError 403
+DOC UNAVAILABLE https://www.coingecko.com/en/api_terms HTTPError 403
+DOC UNAVAILABLE https://www.coingecko.com/en/api/pricing HTTPError 403

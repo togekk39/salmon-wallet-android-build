@@ -1,0 +1,80 @@
+name: Direct shared regression and original coverage thresholds
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-shared.yml, 'tests/shared/**', 'tests/direct/*', 'tests/chain/*', scripts/shared-summary.py, 'patches/mwa/*.patch']
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '7'
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Apply the application inputs and separately checked test-only updates
+        run: |
+          set -euo pipefail
+          cd work/upstream
+          for file in ../../patches/01-community.patch ../../patches/mwa/0{4,5,7}-*.patch ../../tests/mwa/identity.patch; do
+            sed 's/"versionCode": 1,/"versionCode": 7,/' "$file" | git apply --whitespace=error -
+          done
+          sha256sum package.json pnpm-lock.yaml
+          for file in ../../tests/direct/upstream-unit.patch ../../tests/shared/direct-contracts.patch ../../tests/shared/bitcoin-live.patch; do
+            git apply --numstat "$file" | cut -f3 | grep -Ev '\.test\.tsx?$' > "$RUNNER_TEMP/other" || [[ $? == 1 ]]
+            test ! -s "$RUNNER_TEMP/other"
+            git apply --whitespace=error "$file"
+          done
+          git diff --exit-code -- packages/shared/vitest.config.ts
+          test ! -e packages/shared/src/direct/offline.test-utils.ts
+          cp ../../tests/shared/offline.test-utils.ts packages/shared/src/direct/
+          test ! -e packages/shared/src/direct/EndpointPolicy.test.ts
+          cp ../../tests/shared/EndpointPolicy.test.ts packages/shared/src/direct/
+          test ! -e packages/shared/src/hooks/recipient.test.tsx
+          cp ../../tests/chain/recipient.test.tsx packages/shared/src/hooks/
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Run all shared tests and coverage, redact raw test errors
+        run: |
+          set -euo pipefail
+          umask 077
+          cd work/upstream/packages/shared
+          python3 -I "$GITHUB_WORKSPACE/tests/shared/measure.py" --types
+          pnpm exec tsc --noEmit
+          echo "PASS shared types including direct contract tests"
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Align V8 reporter with Vitest only in this disposable test job
+        run: |
+          set -euo pipefail
+          folder=$(mktemp -d "$RUNNER_TEMP/v8.XXXXXXXX")
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 90 --retry 2 \
+            'https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-4.1.12.tgz' -o "$folder/v8.tgz"
+          echo "0d3c3ee5c934ec4601eb5a032f07e6ff0a21350f761685c21d60f1be9b080241  $folder/v8.tgz" | sha256sum -c -
+          tar -xzf "$folder/v8.tgz" --no-same-owner -C "$folder"
+          python3 -I tests/shared/coverage-pair.py "$folder" --install-on-runner
+          cd work/upstream
+          node - <<'JS'
+          const { createRequire } = require('node:module');
+          const resolver = createRequire(require.resolve('@vitest/coverage-v8/package.json'));
+          for (const name of ['vitest','@vitest/coverage-v8','@vitest/utils']) {
+            const version = resolver(name + '/package.json').version;
+            if (version !== '4.1.12') throw new Error('Mismatched ' + name);
+            console.log('PASS coverage tools', name, version);
+          }
+          JS
+          git diff --exit-code -- packages/shared/vitest.config.ts
+      - name: Measure all unit tests and real isolated chain tests together
+        env:
+          DIRECT_MEASURE: 'true'
+          METADATA_TEST: 'true'
+        run: bash tests/direct/validator.sh

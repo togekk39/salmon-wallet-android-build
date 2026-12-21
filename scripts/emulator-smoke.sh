@@ -32,20 +32,52 @@ export PATH="$sdk/platform-tools:$PATH"
 adb="$sdk/platform-tools/adb"
 tools="$sdk/build-tools/37.0.0"
 image='system-images;android-36;default;x86_64'
+options=()
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  [[ ${DIRECT_PAYMENT:-} == true && ${DIRECT_TRAFFIC:-} == true &&
+     ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'local AVD settings'
+  image='system-images;android-33;default;x86_64'
+  options=(-writable-system)
+fi
 device() { timeout 45 "$adb" -s emulator-5560 "$@"; }
 cleanup() {
-  if [[ -n ${catalog_pid:-} ]]; then kill "$catalog_pid" 2>/dev/null || true; fi
+  # The emulator writes AVD state during shutdown. Reap the child before
+  # deleting its private directory, even when an assertion has failed.
+  if [[ -n ${catalog_pid:-} ]]; then
+    kill "$catalog_pid" 2>/dev/null || true
+    wait "$catalog_pid" 2>/dev/null || true
+  fi
   if [[ -n ${emulator_pid:-} ]]; then
-    kill "$emulator_pid" 2>/dev/null || true
+    if kill -0 "$emulator_pid" 2>/dev/null; then
+      device emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+      if ! timeout 60 tail --pid="$emulator_pid" -f /dev/null; then
+        echo 'AVD shutdown timeout' >&2
+        kill -KILL "$emulator_pid" 2>/dev/null || true
+        wait "$emulator_pid" 2>/dev/null || true
+        rm -rf -- "$private"
+        exit 1
+      fi
+    fi
+    wait "$emulator_pid" 2>/dev/null || true
   fi
   rm -rf -- "$private"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-echo 'Preparing isolated Android 36 emulator'
+echo "Preparing isolated emulator $image"
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0' emulator "$image"
 "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n smoke -k "$image" <<<no
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  config="$ANDROID_AVD_HOME/smoke.avd/config.ini"
+  sed -i '/^hw.lcd.\(width\|height\|density\)[ =]/d' "$config"
+  printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2640' 'hw.lcd.density=320' >> "$config"
+fi
+if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
+  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'biometric test image'
+  sed -i '/^hw.fingerprint/d' "$ANDROID_AVD_HOME/smoke.avd/config.ini"
+  echo 'hw.fingerprint=yes' >> "$ANDROID_AVD_HOME/smoke.avd/config.ini"
+fi
 if [[ ${CHANNEL:-} == mwa-test ]]; then
   # Install only the pair whose hashes and signatures this job has verified.
   (cd work/mwa-signed && sha256sum --check --strict SHA256SUMS.txt)
@@ -80,7 +112,7 @@ fi
 
 "$adb" start-server
 "$sdk/emulator/emulator" -avd smoke -port 5560 -accel on -no-window -no-snapshot \
-  -no-boot-anim -noaudio -no-metrics -gpu swiftshader -wipe-data > "$private/emulator.log" 2>&1 &
+  "${options[@]}" -no-boot-anim -noaudio -no-metrics -gpu swiftshader -wipe-data > "$private/emulator.log" 2>&1 &
 emulator_pid=$!
 deadline=$((SECONDS + 360))
 until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
@@ -88,17 +120,38 @@ until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
   (( SECONDS < deadline )) || fail 'emulator boot timeout'
   sleep 3
 done
+if [[ ${DIRECT_LOCAL:-} == true ]]; then
+  bash tests/ledger/prepare.sh avd
+  device unroot
+  device wait-for-device
+  device shell wm size 1080x2400
+  device shell wm density 320
+  device shell input keyevent KEYCODE_WAKEUP
+fi
 device shell settings put system screen_off_timeout 1800000
 device shell wm dismiss-keyguard
 device shell cmd connectivity airplane-mode enable
 device shell svc wifi disable
 device shell svc data disable
-for _ in {1..30}; do
+# Android can briefly bring the virtual modem online late during boot.
+# Require five consecutive isolated samples before installing anything.
+stable=0
+for _ in {1..75}; do
   device shell dumpsys connectivity > "$private/network" || fail 'network state unavailable'
   if grep -Eq 'Active default network: none([[:space:]]|$)' "$private/network" &&
-      [[ $(device shell settings get global airplane_mode_on) == 1 ]]; then break; fi
+      [[ $(device shell settings get global airplane_mode_on) == 1 ]]; then
+    stable=$((stable + 1))
+    if (( stable >= 5 )); then break; fi
+  else
+    stable=0
+    device shell cmd connectivity airplane-mode enable
+    device shell svc wifi disable
+    device shell svc data disable
+  fi
   sleep 1
 done
+(( stable >= 5 )) || fail 'initial offline state did not stabilize'
+echo 'PASS emulator stayed offline for five samples before installation'
 
 offline() {
   [[ $(device shell settings get global airplane_mode_on) == 1 ]] || fail 'airplane mode not enabled'
@@ -107,6 +160,10 @@ offline() {
 }
 
 offline
+if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
+  python3 -I tests/biometric/enroll.py
+  offline
+fi
 timeout 180 "$adb" -s emulator-5560 install "$private/test.apk" > "$private/install" 2>&1 || fail 'install'
 grep -q '^Success' "$private/install" || fail 'installation not confirmed'
 rm -f -- "$private/test.apk"
@@ -117,8 +174,11 @@ check_screen() {
   device logcat -b events -d -s am_crash:I am_anr:I > "$private/events" || fail 'crash events unavailable'
   if grep -Fq "$pkg" "$private/events"; then fail 'crash or ANR'; fi
   device shell dumpsys activity activities > "$private/activity" || return 1
-  grep -E 'topResumedActivity|mResumedActivity' "$private/activity" > "$private/resumed" || return 1
-  grep -Fq "$pkg/.MainActivity " "$private/resumed" || return 1
+  device shell dumpsys window > "$private/window" || return 1
+  # Android 13 uses mFocusedApp in the display section. Later releases
+  # report topResumedActivity. Match complete components, never substrings.
+  grep -Eh '(^|[[:space:]])(topResumedActivity|m?ResumedActivity|mCurrentFocus|mFocusedApp)[[:space:]:=]' "$private/activity" "$private/window" > "$private/resumed" || return 1
+  grep -Eq "[[:space:]]${pkg//./\\.}/(${pkg//./\\.})?\\.MainActivity[[:space:]}]" "$private/resumed" || return 1
   device shell rm -f /data/local/tmp/smoke.xml || return 1
   device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || return 1
   device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || return 1
@@ -138,7 +198,34 @@ for launch in first restart; do
   grep -q '^Status: ok' "$private/start" || fail 'Android did not confirm launch'
   deadline=$((SECONDS + 90))
   until check_screen; do
-    (( SECONDS < deadline )) || fail 'foreground onboarding screen unavailable offline'
+    if (( SECONDS >= deadline )); then
+      echo "Offline launch diagnostics (before account creation)"
+      device shell dumpsys window > "$private/window"
+      for source in activity window resumed ui; do
+        if [[ -s "$private/$source" ]]; then echo "Collected $source"; fi
+      done
+      if [[ -s $private/resumed ]]; then
+        grep -Eo '(topResumedActivity|m?ResumedActivity|mFocusedApp|mCurrentFocus|io\.github\.togekk39\.salmonwallet\.mwatest|[.]MainActivity|[.]MwaActivity|[/])' "$private/resumed" | sort | uniq -c || true
+      fi
+      device shell uiautomator dump /data/local/tmp/smoke.xml >/dev/null 2>&1 || true
+      device exec-out cat /data/local/tmp/smoke.xml > "$private/ui" 2>/dev/null || true
+      if device shell pidof "$pkg" >/dev/null; then echo "Wallet process alive"; fi
+      for field in "$pkg" 'MainActivity' 'permissioncontroller' 'Launcher' 'SystemUI' 'Keyguard' 'Settings' 'ResolverActivity'; do
+        if grep -Fq "$field" < <(grep -E 'ResumedActivity|mCurrentFocus=|mFocusedApp=' "$private/activity" "$private/window"); then echo "Focus marker $field"; fi
+      done
+      for field in 'Permission Denial' 'UnsatisfiedLinkError' 'AppErrorDialog' 'Fatal signal' 'not responding' 'ReactNativeJS' 'FATAL EXCEPTION' 'NoClassDefFoundError'; do
+        if grep -Fq "$field" < <(device logcat -d -t 2500); then echo "Log marker $field"; fi
+      done
+      for field in topResumedActivity mResumedActivity ResumedActivity 'mFocusedApp='; do
+        if grep -Fq "$pkg/.MainActivity " < <(grep -F "$field" "$private/activity"); then echo "MainActivity at $field"; fi
+      done
+      if [[ -s $private/ui ]]; then
+        for field in "$pkg" 'package="android"' 'package="com.android.systemui"' 'select-create-button' 'select-recover-button'; do
+          if grep -Fq "$field" "$private/ui"; then echo "Found $field"; fi
+        done
+      fi
+      fail 'foreground onboarding screen unavailable offline'
+    fi
     sleep 3
   done
   sleep 5
@@ -151,14 +238,29 @@ offline
 if [[ ${CHANNEL:-} == mwa-test ]]; then
   tests/mwa/probe.sh
   device shell am force-stop "$pkg"
-  timeout 180 "$adb" -s emulator-5560 install tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk > "$private/client" 2>&1
+  client=tests/mwa-client/app/build/outputs/apk/debug/app-debug.apk
+  if [[ ${DIRECT_TRAFFIC:-} == true && ( ${DIRECT_PAYMENT:-} != true || ${DIRECT_BTC:-} == true ) ]]; then client=work/rpc-client.apk; fi
+  timeout 180 "$adb" -s emulator-5560 install "$client" > "$private/client" 2>&1
   grep -q '^Success' "$private/client" || fail 'client installation'
-  python3 -I tests/catalog-tunnel.py "$private/port" &
+  tunnel=tests/catalog-tunnel.py
+  if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
+    if [[ ${DIRECT_BTC_MIGRATION:-} == true ]]; then
+      [[ $1 == work/mwa-signed/first.apk && ${CODE:-0} == 7 && ${OLD_CODE:-0} == 6 && ${DIRECT_LOCAL:-} == true && ${DIRECT_BTC:-} == true ]] || fail 'incorrect migration input'
+    else
+      [[ $1 == work/mwa-signed/second.apk && ${CODE:-0} -ge 7 ]] || fail 'not the direct build'
+    fi
+    tunnel=tests/network/rpc-tunnel.py
+  fi
+  python3 -I "$tunnel" "$private/port" &
   catalog_pid=$!
   for _ in {1..30}; do [[ -s $private/port ]] && break; sleep 0.2; done
   port=$(cat "$private/port")
   [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail 'catalog port'
-  CATALOG_PORT="$port" CATALOG_COUNT="$private/relayed" python3 -I tests/mwa-session.py work/mwa-signed/second.apk
+  if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
+    RPC_PORT="$port" RPC_SUMMARY="$private/summary" python3 -I tests/network/android.py
+  else
+    CATALOG_PORT="$port" CATALOG_COUNT="$private/relayed" python3 -I tests/mwa-session.py work/mwa-signed/second.apk
+  fi
 else
   python3 -I scripts/upgrade-smoke.py "$private/upgrade.apk" "$next"
 fi

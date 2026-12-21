@@ -1,0 +1,28 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50869816356/job/157013436774
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+PASS fingerprint
+PASS fixtures
+PASS no-secrets
+PASS hidden-unicode
+PASS single-kit
+PASS contracts
+PASS architecture
+PASS backend-routes
+PASS e2e-selectors
+PASS audit
+PASS security
+PASS mobile-typecheck
+PASS mobile-lint
+Test Suites 139 passed 139 total
+Tests 1053 passed 1053 total
+Coverage % statements, branches, functions, lines 82 71.76 74.07 83.44
+PASS mobile-coverage
+PASS shared-typecheck
+PASS shared-lint
+PASS shared-coverage
+PASS ui-typecheck
+PASS ui-lint
+PASS ui-coverage
+PASS tracked-files
+PASS mwa-phrase-length

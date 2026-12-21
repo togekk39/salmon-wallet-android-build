@@ -1,0 +1,86 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50859676040/job/156977868548
+PASS real filesystem snapshots, remove and reset with stale and concurrent writers
+PASS TLS PNG byte comparison, redirect target never contacted, rejection of oversize / invalid content, cancellation on privacy change
+PASS isolated regtest, real UTXO, parent transaction, PSBT signing, fee 446 sat, mempool, broadcast, mining, receipt and confirmation
+PASS public Testnet Esplora, genesis, on-chain transaction, verified txid, status, UTXOs, history
+PASS Bitcoin Core 29 regtest isolated, no external interfaces
+PASS live Esplora HTTPS genesis matches Bitcoin Core block zero
+PASS real Esplora UTXO, parent txid, wallet PSBT, 446 sat fee, /tx broadcast and unconfirmed history
+PASS mined Esplora confirmation, exact amount received and correct change, no external network
+Metaplex program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s slot 380725176 bytes 793991 SHA256 31f0a627dba051a938de650464e55cc5397a4be0fd496929c1f9cf02fe5e9011
+PASS real failover after 429
+PASS real failover after 500
+PASS real failover after timeout
+PASS real failover after bad
+PASS real failover after redirect
+PASS real failover after malformed
+PASS local genesis pin, public-network isolation, loopback-only and mismatched fallback rejected
+PASS DNS failure, no automatic switch, custom-only, circuit breaker
+PASS wrong network and forbidden endpoints
+PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement
+PASS SOL, token program scans, multiple accounts and rent
+PASS on-device fee, SOL signing, one unique signed payload despite lost RPC response, confirmation, accountSubscribe and history
+PASS prevent replay, changed intent and failed simulation before signing
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination SPL plain
+PASS SPL plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 plain
+PASS Token-2022 plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 fee
+PASS Token-2022 fee ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS Token-2022 scaled ATA creation and exact rent, transfer checked, exact balance and history
+PASS on-chain NonTransferable refused before signing
+PASS token-only history missing from main address, exact delta and pagination
+PASS scaled 8-decimal transparent transfer with issuer controls, exact ATA rent, delegate disclosure and live pause refusal
+PASS Token-2022 stock ATA creation and exact rent, transfer checked, exact balance and history
+PASS on-chain active transfer hook refused before signing
+PASS independent wrapped SOL balance, checked SPL transfer, native balance unchanged
+PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe
+PASS real initialized stake account, withdrawer filter, balance and epoch read
+PASS Token-2022 collectible with on-chain metadata, supply one, revoked mint authority and wrong-owner refusal
+PASS both legacy REST clients rejected absolute URLs without network
+PASS pricing HTTP failures keep actual test balances intact without disclosing wallet addresses
+PASS policy change invalidates pending review and disables all optional providers
+PASS local catalogue exposes SKR only on mainnet with optional swap off
+PASS device-built UTF-8 Memo, exact content on Agave, only fee debited and oversized input refused
+PASS original classic SPL edition created on local Agave with the verified Metaplex program
+PASS wallet TransferV1, full local signature, ATA creation, receipt and change of owner
+PASS wallet BurnV1, stale owner refused, zero supply, closed edition and ATA, verified one-byte fee record
+PASS expired ledger blockhash refused without submission or replacement
+PASS exact public mint bytes on isolated genesis USDC 6 decimals SHA256 a00e1a81a01f2bb5f9f2a87da935e7daed84486b8343a57b16a816624af7b608
+PASS local genesis allocation USDC simulation, signing, finality, exact debit and receipt, ATA rent. Units 1002003
+PASS exact public mint bytes on isolated genesis Jupiter-listed AAPLx 8 decimals SHA256 0dd2b117b2b8f65fa118a505f052424add1e29e72ee305a59033114c55a6154a
+PASS local genesis allocation Jupiter-listed AAPLx simulation, signing, finality, exact debit and receipt, ATA rent. Units 12452652
+PASS real CoinGecko time series, samples 288
+PASS CoinGecko live SOL summary
+PASS CoinGecko current fiat exchange rates
+PASS Jupiter live SOL to USDC quote, input and slippage checks without a wallet
+PASS no calls for off, custom-only or unlisted assets
+PASS optional swap denied under custom-only, wrong network or excessive slippage
+PASS verified single Whirlpool, live quote and pool, exact locally assembled unsigned transaction 867 bytes
+UNAVAILABLE or refused Whirlpool proposal Error 1139/1180
+PASS SKR public position, guardian, program-derived addresses, liquid and staked units, no estimated APY or fake history
+ Test Files  7 passed (7)
+      Tests  371 passed | 7 skipped (378)
+ Test Files  22 passed (22)
+      Tests  486 passed (486)
+ Test Files  13 passed (13)
+      Tests  115 passed (115)
+PASS __tests__/app/password.test.tsx (17.281 s)
+PASS src/security/biometricStore.test.ts
+PASS src/mwa/MwaRequest.test.tsx
+PASS src/mwa/MwaRoot.test.tsx
+PASS __tests__/app/send-solana-pay.test.tsx
+PASS src/components/QRScanner/QRScanner.test.tsx
+PASS src/components/SolanaPayRequestSheet/SolanaPayRequestSheet.test.tsx
+PASS src/seed-vault/bridge.test.ts
+PASS src/mwa/useMwaSession.test.ts
+PASS src/mwa/MwaRequestDetails.test.tsx
+PASS src/seed-vault/useDeviceCapabilities.test.ts
+PASS src/components/QRCode/QRCode.test.tsx
+PASS src/mwa/sessionOpen.test.ts
+Test Suites: 13 passed, 13 total
+Tests:       151 passed, 151 total

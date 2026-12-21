@@ -63,13 +63,20 @@ const fixture = ["https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod",
 """
 
 
+DIRECT_JS = """
+const direct = ["https://api.mainnet-beta.solana.com", "https://api.devnet.solana.com",
+                "https://api.testnet.solana.com", "https://blockstream.info/api", "https://mempool.space/api"];
+"""
+
+
 def bundle_fixture(path, apk, cert, *, changes=None, extra=None, symlink=False, tamper=None):
     info = dict(schema=1, channel="mwa-test", repository="togekk39/salmon-wallet-android-build",
                 upstream="Salmon-HQ/salmon-wallet-frontend", sha="b" * 40, recipe="c" * 40,
                 packageId=TEST_PACKAGE, certificateSha256=cert, versionName="1.6.0", versionCode=7,
                 previousCode=6, sha256=hashlib.sha256(apk).hexdigest(), runId=106,
                 mwaVerified=True, upgradeVerified=True, signed=False, tools={}, sourceOfPrevious="archived",
-                abi=["arm64-v8a"], warnings=[], permissions=sorted([
+                abi=["arm64-v8a"], warnings=["JS bundle contains endpoint marker devnet",
+                    "JS bundle contains endpoint marker testnet"], permissions=sorted([
                     "android.permission.CAMERA", "android.permission.INTERNET", "android.permission.USE_BIOMETRIC",
                     "com.solanamobile.seedvault.ACCESS_SEED_VAULT"]))
     info.update(changes or {})
@@ -250,7 +257,12 @@ class AndroidTools(unittest.TestCase):
         missing = subprocess.run([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY], capture_output=True)
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn(b"missing expected production", missing.stderr)
-        apk = self.fixture(JS + '"https://api.devnet.solana.com";', base="mwa.apk")
+        for retired in (JS, 'https://api.salmonwallet.io', '/v1/events', 'mobile-release.json'):
+            apk = self.fixture(DIRECT_JS + retired, base="mwa.apk")
+            bad = subprocess.run([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY], capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn(b"retired endpoint", bad.stderr)
+        apk = self.fixture(DIRECT_JS, base="mwa.apk")
         data = json.loads(subprocess.check_output([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY]))
         self.assertEqual(data["packageId"], TEST_PACKAGE)
         self.assertTrue(data["warnings"])
@@ -353,7 +365,7 @@ class AndroidTools(unittest.TestCase):
 
         # Restore a synthetic c1..c4 history, then skip c5/c6. The static recipe remains pinned at c1.
         self.build_mwa_base(7, "1.6.0")
-        apk = self.fixture(base="mwa.apk")
+        apk = self.fixture(DIRECT_JS, base="mwa.apk")
         bundle = self.work / "verified.zip"
         info = bundle_fixture(bundle, apk.read_bytes(), pin)
         sign(7, info["sha256"], 4, "stale history", bundle=bundle)

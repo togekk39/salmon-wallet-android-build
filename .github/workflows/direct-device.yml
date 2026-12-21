@@ -1,0 +1,14 @@
+name: Direct Android device cases
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-device.yml, .github/workflows/direct-traffic.yml, scripts/emulator-smoke.sh, tests/mwa-session.py, 'tests/mwa-client/**', 'tests/network/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    uses: ./.github/workflows/direct-traffic.yml
+    with:
+      build: '50906309194'
+      commit: 93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58

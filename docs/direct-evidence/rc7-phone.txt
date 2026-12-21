@@ -1,0 +1,15 @@
+PASS job digest, embedded SHA-256 and CRC c7 141061455 d32b4ce08da858b87eb5c99fcb77d1dade45cf04834ef95606414bd3b32724f6
+PASS job digest, embedded SHA-256 and CRC c8 141061451 a1f137d3f88f29747a6f7e167cc05ab77fdd389aed848faa97976a73c74acc7b
+PASS original phone BundleCheck, ApkPolicy and Records.newer c6 to c7 (local format test only)
+PASS original phone BundleCheck, ApkPolicy and Records.newer c7 to c8 (local format test only)
+Verified unsigned MWA APK SHA-256 d32b4ce08da858b87eb5c99fcb77d1dade45cf04834ef95606414bd3b32724f6
+Verified unsigned MWA APK SHA-256 a1f137d3f88f29747a6f7e167cc05ab77fdd389aed848faa97976a73c74acc7b
+PASS temporary format fixtures removed. No release ledger, signing key or personal device used.
+Public input fragments. Digests from GitHub and rechecked before extraction.
+c8-0	17472260452	23510364	sha256:91c215f3102c4c384bb43ef8e2874791797b68173ccbc93161372541309a66b9
+c8-1	17470863183	23510364	sha256:bdc6ea086fc185544610361b1ee18550259098870c7242a68ae591b69cff7882
+c8-2	17471531350	23510364	sha256:0eb4029ba307521039cd2afbd32daf7af0ff1f1a66482ede7250c515e4845817
+c8-3	17470463101	23510364	sha256:004137c5e62aa3437f954e982e517c8ec4fe0ce8a65b0f4df70d2b04cbd31935
+c8-4	17471730963	23510364	sha256:110aa6fe8517162f2c7d235c07ed782c136cd061faa47a9eb1955e3bebd47f78
+c8-5	17470747799	23510363	sha256:99494b73643b09bd15f30847ceeb37293b5ba54bbf696e1a282677a147950635
+toolchains	17471308434	1266	sha256:e6ba9f18e56fc18fdfd2ed6e4edae52e7705ece88fdc965734fdc06e64cd382f

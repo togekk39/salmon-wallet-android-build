@@ -1,0 +1,47 @@
+name: Verify the frozen upstream test and coverage gates
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [patches/mwa/07-direct-recovery.patch, patches/mwa/06-reviewed-lock.patch, .github/workflows/direct-quality.yml, scripts/coverage-summary.py, scripts/check-upstream.sh, scripts/check-seed-length.sh, scripts/direct-jest.cjs]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '8'
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Check Xcode tooling with the updated plist parser
+        working-directory: work/upstream
+        run: |
+          node --input-type=commonjs <<'JS'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const simple = createRequire(require.resolve('xcode'))('simple-plist');
+          const data = { app: 'Salmon', flags: [true, false], count: 7 };
+          assert.deepEqual(simple.parse(simple.stringify(data)), data);
+          console.log('PASS Xcode simple-plist XML round trip');
+          JS
+      - name: Verify the patched HTML parser and entity round trip
+        working-directory: work/upstream
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { parseFragment, serialize } from 'parse5';
+          const html = '<p>Salmon &amp; 錢包</p>';
+          assert.equal(serialize(parseFragment(html)), html);
+          console.log('PASS parse5 HTML and entity round trip');
+          JS
+      - run: scripts/check-upstream.sh work/upstream

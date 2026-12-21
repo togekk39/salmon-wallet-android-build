@@ -1,0 +1,18 @@
+b7927f934b369564b2f68807530ae184b5baa7183659a23d1d00d110815f45e7 source archive
+Upstream 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+PASS crypto and vault storage 14 unchanged files 70b6ba27dc583bcd5473b08d65e2eda601b8630cc9b6883d0e53561106efc3e7
+PASS hardware bridge and signer 7 unchanged files 11a5217acd3121a665b2e5061459318a2b008c8ad54d979aed1a9705d3a51bc2
+PASS secure storage and biometric 3 unchanged files f71f7057a15faac63dee7c3c49af4790d88c1b8a9215cf63176ae05bca2d8ed7
+PASS mobile wallet adapter 8 unchanged files f3b54a4ddff467025b14ec484a83f5c68fe51a864f95b06332a607f513aab40c
+PASS payment and QR views 11 unchanged files c8f3291679b950140740e51dd18ffe57e0be8643dc19da1a084eb580f30a6d31
+PASS licenses 2 unchanged files 29add74ad9fb4e5d12e2b4aaeb5175d1ee18fbe969a040720ef8a6e98061d35f
+Static file comparison only. External callers, compiled APK and hardware behavior require separate tests.
+Vitest, 17 suites covering crypto, storage, MWA, Seed Vault, offline signature and derivation
+ Test Files  17 passed (17)
+      Tests  289 passed (289)
+   Duration  6.48s (transform 2.34s, setup 368ms, import 14.83s, tests 3.88s, environment 2ms)
+Jest mobile, all test suites with direct-mode test contracts
+Test Suites 140 passed 140 total
+Tests 1057 passed 1057 total
+Snapshots 0 total
+Coverage % statements, branches, functions, lines 81.42 71.17 73.5 82.95

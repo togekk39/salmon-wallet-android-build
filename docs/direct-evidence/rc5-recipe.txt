@@ -1,0 +1,7 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50861115788/job/156982947938
+5:44PM INF no leaks found
+test_invalid_counts (test_direct_codes.Migration.test_invalid_counts) ... ok
+test_no_upstream_change (test_direct_codes.Migration.test_no_upstream_change) ... ok
+test_upstream_change (test_direct_codes.Migration.test_upstream_change) ... ok
+Ran 72 tests in 54.883s
+OK

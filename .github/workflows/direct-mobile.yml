@@ -1,0 +1,55 @@
+name: Full Android source regression with privacy and RPC contracts
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: ['tests/mobile/**', tests/direct/upstream-unit.patch, .github/workflows/direct-mobile.yml, 'patches/mwa/*.patch', scripts/direct-jest.cjs]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '7'
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Replay the exact application and independent test contracts
+        run: |
+          set -euo pipefail
+          cd work/upstream
+          for file in ../../patches/01-community.patch ../../patches/mwa/0{4,5,7}-*.patch ../../tests/mwa/identity.patch; do
+            sed 's/"versionCode": 1,/"versionCode": 7,/' "$file" | git apply --whitespace=error -
+          done
+          sha256sum package.json pnpm-lock.yaml
+          grep -q 'io.github.togekk39.salmonwallet.mwatest' apps/mobile/app.json
+          for file in ../../tests/direct/upstream-unit.patch ../../tests/mobile/direct-contracts.patch; do
+            git apply --numstat "$file" | cut -f3 | grep -Ev '\.test\.tsx?$' > "$RUNNER_TEMP/other" || [[ $? == 1 ]]
+            test ! -s "$RUNNER_TEMP/other"
+            git apply --whitespace=error "$file"
+          done
+          test ! -e apps/mobile/src/settings/RpcSettings.test.tsx
+          cp ../../tests/mobile/RpcSettings.test.tsx apps/mobile/src/settings/
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Typecheck and run every Android Jest suite, preserving coverage thresholds
+        run: |
+          set -euo pipefail
+          umask 077
+          cd work/upstream
+          pnpm --filter @salmon/mobile --fail-if-no-match run typecheck
+          pattern=$(node ../../scripts/direct-jest.cjs)
+          status=0
+          NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test:coverage --maxWorkers=2 "--transformIgnorePatterns=$pattern" > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
+          python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/regression.log"
+          grep -Eq '^Test Suites: +148 passed, 148 total$' "$RUNNER_TEMP/regression.log"
+          grep -Eq '^Tests: +1109 passed, 1109 total$' "$RUNNER_TEMP/regression.log"
+          exit "$status"

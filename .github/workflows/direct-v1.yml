@@ -1,0 +1,36 @@
+name: Four opt-in Solana v1 checks plus network table isolation on an isolated modern validator
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-v1.yml, 'tests/v1/**', 'patches/mwa/*.patch']
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '7'
+jobs:
+  v1:
+    if: github.repository == 'togekk39/salmon-wallet-android-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Run unchanged upstream v1 contracts on Agave
+        run: |
+          set -euo pipefail
+          cd work/upstream
+          for file in ../../patches/01-community.patch ../../patches/mwa/0{4,5,7}-*.patch ../../tests/mwa/identity.patch; do
+            sed 's/"versionCode": 1,/"versionCode": 7,/' "$file" | git apply --whitespace=error -
+          done
+          git diff --exit-code -- packages/shared/src/blockchain/solana/{transfer.devnet,simulation.live}.test.ts packages/shared/src/utils/dapp-approval.live.test.ts
+          cd ../..
+          bash tests/v1/validate.sh

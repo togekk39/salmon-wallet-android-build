@@ -1,0 +1,17 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50822771947/job/156849372533
+READ api.mainnet-beta.solana.com 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d 102 ms
+READ api.devnet.solana.com EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG 83 ms
+READ api.testnet.solana.com 4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY 71 ms
+READ blockstream.info/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 333 ms
+READ blockstream.info/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 228 ms
+READ mempool.space/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 413 ms
+READ mempool.space/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 302 ms
+DOCUMENT https://dev.jup.ag/docs/api-setup 40497
+DOCUMENT https://dev.jup.ag/docs/api-rate-limit 52877
+DOCUMENT https://dev.jup.ag/docs/legal/sdk-api-license-agreement 98614
+DOCUMENT https://docs.coingecko.com/reference/authentication 59985
+DOCUMENT https://docs.coingecko.com/reference/common-errors-rate-limit 37012
+DOC UNAVAILABLE https://docs.coingecko.com/docs/attribution-guide HTTPError 404
+DOC UNAVAILABLE https://www.coingecko.com/en/api_terms HTTPError 403
+DOC UNAVAILABLE https://www.coingecko.com/en/api/pricing HTTPError 403
+DOC UNAVAILABLE https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license HTTPError 403

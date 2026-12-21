@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from direct_lock import verify as verify_source
 from releases import VERSION, MAX_CODE, require, checked_sha
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,7 @@ def prepare(sha, version, code):
     require(VERSION.fullmatch(version) and 1 <= code <= MAX_CODE, "Invalid release version")
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == checked_sha(sha),
             "Wrong source commit")
-    subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD"], check=True)
+    verify_source(Path.cwd())
     mobile = Path("apps/mobile")
     eas = json.loads((mobile / "eas.json").read_text())["build"]
     require(eas["production-apk"] == {"extends": "production", "android": {"buildType": "apk"}}
@@ -64,6 +65,21 @@ def prepare(sha, version, code):
             if code >= 6:
                 subprocess.run(["git", "apply", "--whitespace=error",
                                 ROOT / "patches/mwa/04-seed-length.patch"], check=True)
+            if code >= 7:
+                subprocess.run(["git", "apply", "--whitespace=error",
+                                ROOT / "patches/mwa/05-direct-rpc.patch"], check=True)
+                subprocess.run(["git", "apply", "--whitespace=error",
+                                ROOT / "patches/mwa/07-direct-recovery.patch"], check=True)
+                # Expo bundles shared barrel exports even if the app never calls the hook.
+                # Reject a reintroduced store client before prebuild. The APK scan below
+                # independently rejects its endpoint in the compiled application.
+                services = Path("packages/shared/src/api/services")
+                require(not (services / "store-release.ts").exists()
+                        and "store-release" not in (services / "index.ts").read_text()
+                        and "useStoreUpdateGate" not in (mobile / "app/_layout.tsx").read_text(),
+                        "The direct wallet must not load the store update service")
+                public = {k: v for k, v in public.items() if k not in {
+                    "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
         else:
             require(preview["sha"] == sha and preview["version"] == version
                     and preview["versionCode"] == code and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE,

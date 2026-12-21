@@ -1,0 +1,24 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906357397/job/157174588712
+PASS identical Android recipe, lockfile patch, app code and builder between c7 and c8
+Verified 1.5.0 (7) to 1.5.0 (8) with the same emulator-only signature
+be543439c2e2ff6337b8d059add3b7c6e421e039b41abb81ecdaa40558fcdb48  work/previous/previous.apk
+b8d367e1fe1d18c9118aeeaf54d427a0a2e753f04e2572f11296bc8b3d7b080a  work/input/unsigned.apk
+BUILD SUCCESSFUL in 55s
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS: independent discovery and Android dispatch to test MwaActivity only
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS disposable wallet created, reached Home offline
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+PASS in-place upgrade 7 to 8, same package UID
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS original password unlocked retained wallet in MWA
+PASS MWA_SAME_ACCOUNT and MWA_AUTHORIZED after upgrade
+PASS password lock retained after upgrade
+PASS retained lock unlocked and home visible
+PASS fresh onboarding: 24 words by default, 12 and 24 selectable
+PASS disposable wallet created, reached Home offline
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+PASS direct release created and authorized a new wallet with external networking off

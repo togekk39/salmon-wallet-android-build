@@ -1,0 +1,103 @@
+name: Direct chain tests
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [patches/mwa/06-reviewed-lock.patch, 'tests/direct/*', 'tests/chain/*', patches/mwa/07-direct-recovery.patch, patches/mwa/05-direct-rpc.patch, .github/workflows/direct-integration.yml]
+permissions:
+  contents: read
+env:
+  CHANNEL: mwa-test
+  CODE: '7'
+  MWA_AUTOMATIC: 'true'
+  CI: 'true'
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+jobs:
+  providers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - name: Apply app and shared layer including 12 and 24 words
+        id: source
+        run: |
+          cd work/upstream
+          git apply --whitespace=error ../../patches/mwa/04-seed-length.patch
+          git apply --whitespace=error ../../patches/mwa/05-direct-rpc.patch
+          git apply --whitespace=error ../../patches/mwa/07-direct-recovery.patch
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Check offline address derivation and account restoration
+        working-directory: work/upstream
+        run: |
+          NODE_PATH="$PWD/node_modules" node_modules/.bin/esbuild ../../tests/chain/derivation.ts --bundle --platform=node --format=esm \
+            --banner:js='import {createRequire as _testCreateRequire} from "node:module"; const require=_testCreateRequire(import.meta.url)' \
+            --outfile=.check-derivation.mjs --log-level=error
+          node --no-warnings .check-derivation.mjs
+      - name: Snapshot deletion and image privacy over TLS
+        run: bash tests/chain/privacy.sh
+      - name: Bitcoin regtest and public Esplora testnet reads
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/direct/bitcoin.sh
+      - name: Real Esplora regtest, PSBT, broadcast, mempool and confirmation
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/chain/esplora.sh
+      - name: Test Solana on isolated Agave with real blocks
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          METADATA_TEST: 'true'
+        run: bash tests/direct/validator.sh
+      - name: Finalize transfers against current public mint layouts on a private Agave fork
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          ISSUER_FORK: 'true'
+        run: bash tests/direct/validator.sh
+      - name: Optional market reads and policy enforcement
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          temp=$(mktemp -d "$PWD/.market.XXXXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          node_modules/.bin/esbuild ../../tests/chain/market.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/read.mjs" --log-level=error
+          node "$temp/read.mjs" "$temp"
+      - name: Verify SKR against public Anchor program data without a signing key
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          temp=$(mktemp -d "$PWD/.stake.XXXXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          node_modules/.bin/esbuild ../../tests/chain/skr.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/stake.mjs" --log-level=error
+          node "$temp/stake.mjs" "$temp"
+      - name: Mobile and shared types
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          (cd packages/shared && pnpm exec tsc --noEmit)
+          (cd apps/mobile && pnpm exec tsc --noEmit)
+      - name: Regression suites with updated transport contracts
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          git apply --whitespace=error ../../tests/direct/upstream-unit.patch
+          cd packages/shared
+          test ! -e src/hooks/recipient.test.tsx
+          cp ../../../../tests/chain/recipient.test.tsx src/hooks/recipient.test.tsx
+          pnpm exec vitest run src/hooks/recipient.test.tsx src/hooks/useAddressValidation.test.ts
+          pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
+            src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
+          pnpm exec vitest run src/blockchain/solana/{transfer-request,transaction-request-checks,transaction-request,transfer-request-settlement}.test.ts \
+            src/utils/{mwa,mwa-sign}.test.ts src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
+            src/hooks/{useAvailableNetworks.security,useAvailableNetworks,useDerivedFindRows}.test.ts \
+            src/crypto/{biometric-seal,password,public-key,encryption,private-key,mnemonic.property,encrypt-mnemonics}.test.ts
+          pnpm exec vitest run src/blockchain/solana/{seed-vault-signer,signing,solana-account}.test.ts \
+            src/utils/{seed-vault-account,seed-phrase,account,walletCards}.test.ts \
+            src/core/{signing/{index,received},verify/{solana-transaction,swap-effects}}.test.ts \
+            src/hooks/{useSeedPhraseEntryLogic.test.ts,useWalletsScreen.test.tsx}
+          cd ../../apps/mobile
+          node --no-warnings ../../node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath \
+            src/mwa/{MwaRoot.test.tsx,MwaRequest.test.tsx,MwaRequestDetails.test.tsx,session-open.test.ts,useMwaSession.test.ts} \
+            src/components/{QRCode/QRCode,QRScanner/QRScanner,SolanaPayRequestSheet/SolanaPayRequestSheet}.test.tsx \
+            src/seed-vault/{bridge,useDeviceCapabilities}.test.ts src/security/biometric-store.test.ts __tests__/app/{password,send-solana-pay}.test.tsx

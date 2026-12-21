@@ -1,0 +1,395 @@
+diff --git a/apps/mobile/__tests__/app/password.test.tsx b/apps/mobile/__tests__/app/password.test.tsx
+index 824bca0..8df04b0 100644
+--- a/apps/mobile/__tests__/app/password.test.tsx
++++ b/apps/mobile/__tests__/app/password.test.tsx
+@@ -441,10 +441,8 @@ describe('PasswordScreen', () => {
+       view.unmount();
+       await act(async () => {});
+ 
+-      expect(quiet).toHaveBeenCalledWith(
+-        'Failed to put the recovery phrase back:',
+-        expect.any(Error)
+-      );
++      expect(quiet).toHaveBeenCalledWith('Wallet diagnostic (redacted)');
++      expect(JSON.stringify(quiet.mock.calls)).not.toContain('stash gone');
+       quiet.mockRestore();
+     });
+ 
+diff --git a/packages/shared/src/blockchain/solana/confirm.test.ts b/packages/shared/src/blockchain/solana/confirm.test.ts
+index afcea31..441916c 100644
+--- a/packages/shared/src/blockchain/solana/confirm.test.ts
++++ b/packages/shared/src/blockchain/solana/confirm.test.ts
+@@ -426,9 +426,9 @@ describe('confirmSolanaSignature', () => {
+ });
+ 
+ describe('sendExpectingOutcome', () => {
+-  it('returns the node signature when the send goes through', async () => {
++  it('tracks the local signature when a node misreports the accepted transaction', async () => {
+     await expect(sendExpectingOutcome(async () => 'node-sig' as never, SIGNATURE)).resolves.toBe(
+-      'node-sig'
++      SIGNATURE
+     );
+   });
+ 
+diff --git a/packages/shared/src/blockchain/solana/signature-status.test.ts b/packages/shared/src/blockchain/solana/signature-status.test.ts
+index e58a67b..d799788 100644
+--- a/packages/shared/src/blockchain/solana/signature-status.test.ts
++++ b/packages/shared/src/blockchain/solana/signature-status.test.ts
+@@ -4,7 +4,8 @@ const sendMock = vi.fn();
+ const getSignatureStatusesMock = vi.fn(() => ({ send: sendMock }));
+ 
+ vi.mock('@solana/kit', () => ({
+-  createSolanaRpc: () => ({ getSignatureStatuses: getSignatureStatusesMock }),
++  createSolanaRpcFromTransport: () => ({ getSignatureStatuses: getSignatureStatusesMock }),
++  createSolanaRpcSubscriptionsFromTransport: vi.fn(),
+   signature: (s: string) => s,
+ }));
+ 
+diff --git a/packages/shared/src/blockchain/solana/solana-account.test.ts b/packages/shared/src/blockchain/solana/solana-account.test.ts
+index ca44272..d0a7fcc 100644
+--- a/packages/shared/src/blockchain/solana/solana-account.test.ts
++++ b/packages/shared/src/blockchain/solana/solana-account.test.ts
+@@ -49,30 +49,28 @@ describe('SolanaAccount', () => {
+     vi.clearAllMocks();
+   });
+ 
+-  it('caches the kit rpc client per node url and derives the subscriptions endpoint', async () => {
++  it('keeps one policy-driven client per chain, ignores legacy node overrides and releases both transports', async () => {
+     const account = await createAccount();
+-    const network = SOLANA_NETWORKS['solana-mainnet'];
+-    const originalNodeUrl = network.config.nodeUrl;
+-
++    const other = await createAccount(undefined, SOLANA_NETWORKS['solana-devnet']);
++    const config = SOLANA_NETWORKS['solana-mainnet'].config;
++    const { nodeUrl, wsUrl } = config;
+     const rpc = account.getRpc();
+-    const derived = account.getRpcSubscriptions();
+-    expect(account.getRpc()).toBe(rpc);
+-    expect(account.getRpcSubscriptions()).toBe(derived);
+-
+-    network.config.nodeUrl = 'https://new-rpc.example';
+-    const rebuilt = account.getRpc();
+-    expect(rebuilt).not.toBe(rpc);
+-
+-    // A same-host wsUrl from the backend wins over the derivation.
+-    network.config.wsUrl = 'wss://new-rpc.example/ws';
+-    expect(account.getRpcSubscriptions()).not.toBe(derived);
+-
+-    // disconnect() drops every cached client, not just the connection.
+-    await account.disconnect();
+-    expect(account.getRpc()).not.toBe(rebuilt);
+-
+-    delete network.config.wsUrl;
+-    network.config.nodeUrl = originalNodeUrl;
++    const subscriptions = account.getRpcSubscriptions();
++    try {
++      expect(other.getRpc()).not.toBe(rpc);
++      expect(other.getRpcSubscriptions()).not.toBe(subscriptions);
++      config.nodeUrl = 'https://new-rpc.example';
++      config.wsUrl = 'wss://new-rpc.example/ws';
++      expect(account.getRpc()).toBe(rpc);
++      expect(account.getRpcSubscriptions()).toBe(subscriptions);
++      await account.disconnect();
++      expect(account.getRpc()).not.toBe(rpc);
++      expect(account.getRpcSubscriptions()).not.toBe(subscriptions);
++    } finally {
++      config.nodeUrl = nodeUrl;
++      if (wsUrl === undefined) delete config.wsUrl;
++      else config.wsUrl = wsUrl;
++    }
+   });
+ 
+   it('reads the balance through the kit rpc at the configured commitment', async () => {
+diff --git a/packages/shared/src/blockchain/solana/solana-transfer.test.ts b/packages/shared/src/blockchain/solana/solana-transfer.test.ts
+index caf9ba2..9021c72 100644
+--- a/packages/shared/src/blockchain/solana/solana-transfer.test.ts
++++ b/packages/shared/src/blockchain/solana/solana-transfer.test.ts
+@@ -89,6 +89,7 @@ function createRpc(overrides: Record<string, unknown> = {}) {
+     ]),
+     getAccountInfo: thunk({ value: { owner: TOKEN_PROGRAM_ADDRESS } }),
+     getFeeForMessage: thunk({ value: 5000n }),
++    simulateTransaction: thunk({ value: { err: null } }),
+     getEpochInfo: thunk({ epoch: 10n }),
+     ...overrides,
+   } as unknown as SolanaRpc;
+@@ -1158,7 +1159,7 @@ describe('retry ownership', () => {
+     const send = vi.fn();
+     const rpc = createRpc({
+       sendTransaction: send,
+-      simulateTransaction: vi.fn().mockReturnValue({ send: async () => ({ value: {} }) }),
++      simulateTransaction: vi.fn().mockReturnValue({ send: async () => ({ value: { err: null } }) }),
+     });
+     const signer = await testSigner(1);
+ 
+diff --git a/packages/shared/src/hooks/useAccountActivity.test.tsx b/packages/shared/src/hooks/useAccountActivity.test.tsx
+index 0a8d88f..43d97aa 100644
+--- a/packages/shared/src/hooks/useAccountActivity.test.tsx
++++ b/packages/shared/src/hooks/useAccountActivity.test.tsx
+@@ -26,18 +26,18 @@ function accountWithLogs() {
+         }),
+     }),
+   };
+-  const logsNotifications = vi.fn(() => ({ subscribe: vi.fn().mockResolvedValue(iterable) }));
++  const accountNotifications = vi.fn(() => ({ subscribe: vi.fn().mockResolvedValue(iterable) }));
+   const account = {
+     getReceiveAddress: () => WALLET,
+     getNetworkId: () => 'solana-devnet',
+-    getRpcSubscriptions: () => ({ logsNotifications }),
++    getRpcSubscriptions: () => ({ accountNotifications }),
+   };
+   const emit = (value: unknown) => {
+     const resolve = pushed.shift();
+     if (resolve) resolve({ value, done: false });
+     else queue.push(value);
+   };
+-  return { account, emit, logsNotifications };
++  return { account, emit, accountNotifications };
+ }
+ 
+ describe('useAccountActivity', () => {
+@@ -46,13 +46,13 @@ describe('useAccountActivity', () => {
+   // A receive changes nothing on screen unless something asks again: the
+   // chain's own report of a transaction mentioning the wallet is the cue.
+   it('refreshes the account once per burst of activity on it', async () => {
+-    const { account, emit, logsNotifications } = accountWithLogs();
++    const { account, emit, accountNotifications } = accountWithLogs();
+     renderHook(() => useAccountActivity(account as never, 'wallet-1'));
+ 
+-    await waitFor(() => expect(logsNotifications).toHaveBeenCalled());
+-    expect(logsNotifications.mock.calls[0]).toEqual([
+-      { mentions: [WALLET] },
+-      { commitment: 'confirmed' },
++    await waitFor(() => expect(accountNotifications).toHaveBeenCalled());
++    expect(accountNotifications.mock.calls[0]).toEqual([
++      WALLET,
++      { commitment: 'confirmed', encoding: 'base64' },
+     ]);
+ 
+     emit({ value: { signature: 'a' } });
+diff --git a/packages/shared/src/hooks/useAvailableNetworks.test.ts b/packages/shared/src/hooks/useAvailableNetworks.test.ts
+index 99872ab..309842e 100644
+--- a/packages/shared/src/hooks/useAvailableNetworks.test.ts
++++ b/packages/shared/src/hooks/useAvailableNetworks.test.ts
+@@ -851,12 +851,12 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+ 
+     // TestFlight builds run as staging: they get the same pinned hosts.
+     it('holds a staging build to the same hosts', async () => {
+-      vi.stubEnv('VITE_SALMON_ENV', 'staging');
++      vi.stubEnv('EXPO_PUBLIC_SALMON_ENV', 'staging');
+       expect(await merge('https://rpc.example/x')).toBe(DEFAULT);
+     });
+ 
+     it('lets only a local build use any https host', async () => {
+-      vi.stubEnv('VITE_SALMON_ENV', 'local');
++      vi.stubEnv('EXPO_PUBLIC_SALMON_ENV', 'local');
+       expect(await merge('https://rpc.example/x')).toBe('https://rpc.example/x');
+     });
+   });
+@@ -903,7 +903,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+     const local = { nodeUrl: 'http://localhost:8899', wsUrl: 'ws://127.0.0.1:8900' };
+ 
+     it('is accepted over plain http in a build that declares itself local', async () => {
+-      vi.stubEnv('VITE_SALMON_ENV', 'local');
++      vi.stubEnv('EXPO_PUBLIC_SALMON_ENV', 'local');
+       vi.mocked(networkService.getNetworks).mockResolvedValue([
+         { id: MAINNET, blockchain: 'solana', config: local },
+       ] as any);
+@@ -917,7 +917,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+     });
+ 
+     it('is accepted on the IPv6 loopback too', async () => {
+-      vi.stubEnv('VITE_SALMON_ENV', 'local');
++      vi.stubEnv('EXPO_PUBLIC_SALMON_ENV', 'local');
+       vi.mocked(networkService.getNetworks).mockResolvedValue([
+         { id: MAINNET, blockchain: 'solana', config: { nodeUrl: 'http://[::1]:8899' } },
+       ] as any);
+@@ -939,7 +939,7 @@ describe('fetchAndMergeNetworkConfigs endpoint validation', () => {
+     });
+ 
+     it.each(['production', 'staging'])('is refused in a %s build', async (env) => {
+-      vi.stubEnv('VITE_SALMON_ENV', env);
++      vi.stubEnv('EXPO_PUBLIC_SALMON_ENV', env);
+       vi.mocked(networkService.getNetworks).mockResolvedValue([
+         { id: MAINNET, blockchain: 'solana', config: local },
+       ] as any);
+diff --git a/packages/shared/src/hooks/useSendFlowState.test.tsx b/packages/shared/src/hooks/useSendFlowState.test.tsx
+index db5f910..5cb1ed7 100644
+--- a/packages/shared/src/hooks/useSendFlowState.test.tsx
++++ b/packages/shared/src/hooks/useSendFlowState.test.tsx
+@@ -30,7 +30,11 @@ import type { SendToken } from '../types/ui/send-sheet';
+ const sol = { address: SOL_CONSTANTS.ADDRESS, symbol: 'SOL', uiAmount: '2.5' } as SendToken;
+ const usdc = { address: 'USDC', symbol: 'USDC', uiAmount: 10, decimals: 6 } as SendToken;
+ 
+-const params = { account: {} as never, blockchain: 'solana' as const, tokens: [usdc, sol] };
++const params = {
++  account: { getNetworkId: () => 'solana-devnet', getReceiveAddress: () => 'sender' } as never,
++  blockchain: 'solana' as const,
++  tokens: [usdc, sol],
++};
+ 
+ beforeEach(() => {
+   vi.clearAllMocks();
+@@ -81,6 +85,21 @@ describe('useSendFlowState', () => {
+     expect(result.current.estimatedFee).toBeNull();
+   });
+ 
++  it('rejects an absent or stale review when the amount changes', async () => {
++    const { result } = renderHook(() => useSendFlowState(params));
++    await waitFor(() => expect(result.current.token).not.toBeNull());
++    act(() => result.current.setRecipient({ address: 'dest' }));
++    act(() => result.current.setAmount('1'));
++    await act(() => result.current.submit());
++    expect(sendTransaction).not.toHaveBeenCalled();
++    act(() => result.current.estimateFee());
++    await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
++    act(() => result.current.setAmount('2'));
++    expect(result.current.estimatedFee).toBeNull();
++    await act(() => result.current.submit());
++    expect(sendTransaction).not.toHaveBeenCalled();
++  });
++
+   it('submit signs nothing while the recovery-phrase check is left unconfirmed', async () => {
+     requireBackup.mockResolvedValue(false);
+     const { result } = renderHook(() => useSendFlowState(params));
+@@ -88,6 +107,8 @@ describe('useSendFlowState', () => {
+ 
+     act(() => result.current.setRecipient({ address: 'dest' }));
+     act(() => result.current.setAmount('0.5'));
++    act(() => result.current.estimateFee());
++    await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+     await act(() => result.current.submit());
+ 
+     expect(requireBackup).toHaveBeenCalled();
+@@ -101,6 +122,8 @@ describe('useSendFlowState', () => {
+ 
+     act(() => result.current.setRecipient({ address: 'alice.sol', resolvedAddress: 'dest' }));
+     act(() => result.current.setAmount('0.5'));
++    act(() => result.current.estimateFee());
++    await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+     await act(() => result.current.submit());
+ 
+     expect(sendTransaction).toHaveBeenCalledWith({
+@@ -132,6 +155,8 @@ describe('useSendFlowState', () => {
+     it('tells the transfer the user asked for the whole balance', async () => {
+       const result = await ready();
+       act(() => result.current.setAmount('10', 'max'));
++      act(() => result.current.estimateFee());
++      await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+       await act(() => result.current.submit());
+       expect(sendTransaction).toHaveBeenCalledWith(expect.objectContaining({ max: true }));
+     });
+@@ -140,6 +165,8 @@ describe('useSendFlowState', () => {
+       const result = await ready();
+       act(() => result.current.setAmount('10', 'max'));
+       act(() => result.current.setAmount('9'));
++      act(() => result.current.estimateFee());
++      await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+       await act(() => result.current.submit());
+       expect(sendTransaction.mock.calls[0][0]).not.toHaveProperty('max');
+     });
+@@ -148,6 +175,8 @@ describe('useSendFlowState', () => {
+       const result = await ready();
+       act(() => result.current.setAmount('10', 'max'));
+       act(() => result.current.setToken(sol));
++      act(() => result.current.estimateFee());
++      await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+       await act(() => result.current.submit());
+       expect(sendTransaction.mock.calls[0][0]).not.toHaveProperty('max');
+     });
+@@ -161,6 +190,8 @@ describe('useSendFlowState', () => {
+           params.tokens
+         );
+       });
++      act(() => result.current.estimateFee());
++      await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+       await act(() => result.current.submit());
+       expect(sendTransaction.mock.calls[0][0]).not.toHaveProperty('max');
+     });
+@@ -197,6 +228,8 @@ describe('useSendFlowState', () => {
+         amount: true,
+       });
+ 
++      act(() => result.current.estimateFee());
++      await waitFor(() => expect(result.current.estimatedFee).toBe('0.000005'));
+       await act(() => result.current.submit());
+       expect(sendTransaction).toHaveBeenCalledWith({
+         token: { address: 'USDC', decimals: 6, symbol: 'USDC' },
+@@ -303,7 +336,14 @@ describe('the warning about a recipient no key controls', () => {
+       ? { type: 'SUCCESS', code: 'off_curve_no_funds', addressType: 'PUBLIC_KEY' }
+       : { type: 'SUCCESS', code: 'valid', addressType: 'PUBLIC_KEY' }
+   );
+-  const withValidation = { ...params, account: { validateDestinationAccount } as never };
++  const withValidation = {
++    ...params,
++    account: {
++      getNetworkId: () => 'solana-devnet',
++      getReceiveAddress: () => 'sender',
++      validateDestinationAccount,
++    } as never,
++  };
+ 
+   it('warns about an off-curve recipient that arrived in a payment request', async () => {
+     const { result } = renderHook(() => useSendFlowState(withValidation));
+@@ -340,11 +380,17 @@ describe('the warning about a recipient no key controls', () => {
+   it('still warns when the network check fails', async () => {
+     const failing = {
+       ...params,
+-      account: { validateDestinationAccount: vi.fn().mockRejectedValue(new Error('fetch failed')) },
++      account: {
++        getNetworkId: () => 'solana-devnet',
++        getReceiveAddress: () => 'sender',
++        validateDestinationAccount: vi.fn().mockRejectedValue(new Error('fetch failed')),
++      },
+     } as never;
+     const offline = {
+       ...params,
+       account: {
++        getNetworkId: () => 'solana-devnet',
++        getReceiveAddress: () => 'sender',
+         validateDestinationAccount: vi.fn(async () => ({ type: 'ERROR', code: 'network_error' })),
+       },
+     } as never;
+diff --git a/packages/shared/src/hooks/useSendTransaction.test.tsx b/packages/shared/src/hooks/useSendTransaction.test.tsx
+index d98c3b0..a6ce150 100644
+--- a/packages/shared/src/hooks/useSendTransaction.test.tsx
++++ b/packages/shared/src/hooks/useSendTransaction.test.tsx
+@@ -102,7 +102,8 @@ describe('useSendTransaction', () => {
+     expect(mockAccount.estimateTransferFee).toHaveBeenCalledWith(
+       RESOLVED_RECIPIENT,
+       TOKEN_ADDRESS,
+-      AMOUNT
++      AMOUNT,
++      { review: true, decimals: 6 }
+     );
+   });
+ 
+@@ -236,6 +237,7 @@ describe('useSendTransaction', () => {
+     });
+ 
+     expect(mockAccount.transfer).toHaveBeenCalledWith(RAW_RECIPIENT, TOKEN_ADDRESS, AMOUNT, {
++      review: true,
+       decimals: 6,
+       symbol: 'USDC',
+       memo: 'pr_1',
+@@ -294,6 +296,7 @@ describe('useSendTransaction', () => {
+ 
+     expect(txResult).toEqual(TX_RESULT);
+     expect(mockAccount.transfer).toHaveBeenCalledWith(RESOLVED_RECIPIENT, TOKEN_ADDRESS, AMOUNT, {
++      review: true,
+       decimals: 6,
+       symbol: 'USDC',
+     });
+diff --git a/packages/shared/src/utils/mwa-sign.test.ts b/packages/shared/src/utils/mwa-sign.test.ts
+index a407adc..aa53eff 100644
+--- a/packages/shared/src/utils/mwa-sign.test.ts
++++ b/packages/shared/src/utils/mwa-sign.test.ts
+@@ -100,7 +100,8 @@ describe('mwaSignAndSend', () => {
+     );
+ 
+     expect(result).toEqual({
+-      signatures: [new Uint8Array(64).fill(1), new Uint8Array(64).fill(2)],
++      // MWA returns the fee payer's actual signature even if RPC returns a different one.
++      signatures: [coSignedTransfer(1).signatures[0], coSignedTransfer(2).signatures[0]],
+     });
+   });
+ 

@@ -1,0 +1,9 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50906309336/job/157139299099
+- All dependencies · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+- Production · PASS · info 0, low 0, moderate 0, high 0, critical 0 · no advisories
+da5c2b419119498bf2d2d7604cf0c68cd784000660bcef2bbe732bee662a371a  package.json
+c24000281a8e8c5ae532438b37b8683bc64b74f08a6ed22c14a4f8e87272897b  pnpm-lock.yaml
+Test Suites 148 passed 148 total
+Tests 1109 passed 1109 total
+Snapshots 0 total
+Coverage % statements, branches, functions, lines 81.89 71.39 73.78 83.5

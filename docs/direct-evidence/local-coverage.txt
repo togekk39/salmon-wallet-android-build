@@ -1,0 +1,50 @@
+Local Linux x86_64, comparison only, ORIGINAL upstream dependencies, NOT the reviewed candidate
+22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+a61c6c2d27ce2adbb6a79ae9234e0ed21a817e8498dc7c3a1d46f69bcb532fea  pnpm-lock.yaml (original)
+v24.21.0
+10.34.5
+Coverage
+All files          |      82 |    71.76 |   74.07 |   83.44 |
+Seed:        -2137079292
+Test Suites: 139 passed, 139 total
+Tests:       1053 passed, 1053 total
+Snapshots:   0 total
+Time:        78.29 s, estimated 106 s
+Coverage (--no-cache)
+All files          |   81.95 |    71.73 |   74.07 |    83.4 |
+Seed:        -1117347148
+Test Suites: 139 passed, 139 total
+Tests:       1053 passed, 1053 total
+Snapshots:   0 total
+Time:        143.716 s
+Fresh offline frozen install, send, NFT, wallets, activity
+Seed:        -1465975930
+Test Suites: 4 passed, 4 total
+Tests:       87 passed, 87 total
+Snapshots:   0 total
+Time:        49.666 s
+Separate check of actual candidate patch replay (new dependency digests)
+PASS reviewed lock applied before any other changes
+PASS one extra byte on package input rejected
+PASS patch replay and license verification
+3a1ed2dd779a88c2f9de343d92261e40a9773574eb169115e9cc75aa65d6d160 package.json
+40acbe072e7e4641515fc80db02edea1b947510bb8d74ccaf1d7f6583f3c25af pnpm-lock.yaml
+104 changed application, dependency and test paths
+Corrected coverage check (frozen dependency patch before app overlays, node v24.21.0, pnpm 10.34.5)
+3a1ed2dd779a88c2f9de343d92261e40a9773574eb169115e9cc75aa65d6d160  package.json
+89e5c1c4192547c1f1a50437557a6e94b8ac32a0584d116b028c71c0a9217eba  pnpm-lock.yaml
+  css-what@8.1.0:
+Transform css-what ESM using the upstream Babel pipeline
+All files          |      82 |    71.76 |   74.07 |   83.44 |
+Seed:        766743721
+Test Suites: 139 passed, 139 total
+Tests:       1053 passed, 1053 total
+Snapshots:   0 total
+Time:        158.784 s
+All files          |   82.08 |    71.91 |   74.07 |   83.53 |
+Seed:        542917364
+Test Suites: 139 passed, 139 total
+Tests:       1053 passed, 1053 total
+Snapshots:   0 total
+Time:        112.572 s, estimated 154 s
+Final gate exit code from pnpm test:coverage with two workers = 0

@@ -1,0 +1,49 @@
+name: Validate isolated Android payment fixtures
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-fixture.yml, tests/ledger/bitcoin.py, tests/chain/esplora.sh, tests/ledger/serve.py, tests/ledger/run.sh, 'tests/devnet/**']
+permissions:
+  contents: read
+jobs:
+  regtest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fund the public legacy address in an isolated Core and Esplora network
+        env:
+          CHECK_FIXTURE: 'true'
+          CHANNEL: mwa-test
+          DIRECT_PAYMENT: 'true'
+          DIRECT_TRAFFIC: 'true'
+          DIRECT_LOCAL: 'true'
+          DIRECT_BTC: 'true'
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash tests/chain/esplora.sh
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - working-directory: tests/devnet
+        run: |
+          npm audit --ignore-scripts --audit-level=low
+          npm ci --ignore-scripts --no-fund --no-audit
+      - name: Settle a real local SOL transfer using the TLS service and independent account reader
+        env:
+          CHECK_FIXTURE: 'true'
+          CHANNEL: mwa-test
+          DIRECT_PAYMENT: 'true'
+          DIRECT_TRAFFIC: 'true'
+          DIRECT_LOCAL: 'true'
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash tests/direct/validator.sh

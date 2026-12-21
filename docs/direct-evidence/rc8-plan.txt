@@ -1,0 +1,5 @@
+Mon Dec 21 21:44:38 UTC 2026
+Read-only ledger 456e8f8deb87bb0d46f273d7c749db30a101d71a version 6 artifact 17439033660
+PASS read-only plan from archived c6 to isolated c7 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb 1.5.0
+Checked upstream paths 1048 sensitive 1031 249f42e99a9561bb616aa046f0ef1b074dfe7e24557ce7fd3c35e3f71a8a8f62
+PASS no ledger writes or publication

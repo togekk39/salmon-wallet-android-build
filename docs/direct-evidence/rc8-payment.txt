@@ -1,0 +1,33 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50915075999/job/157169330058
+BUILD SUCCESSFUL in 55s
+Verified 1.5.0 (6) to 1.5.0 (7) with the same emulator-only signature
+PASS local TLS ledger identity matches the private validator
+PASS dedicated API 33 AOSP image prepared for a single loopback TLS service
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS: independent discovery and Android dispatch to test MwaActivity only
+PASS API 33 Release isolated by UID to loopback
+PASS on-device log marker scan of retained main, system and crash buffers for wallet UID
+PASS offline BIP39 public vector import and home address control
+PASS offline receive QR view and public address control rendered
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+PASS zero prior history, solana-localnet 0.01 SOL and 1.234567 SPL confirmed before Android review
+PASS password unlocked retained test wallet
+PASS Android pinned genesis verified on 127.0.0.1 with custom-only enabled
+PASS password unlocked retained test wallet
+PASS developer settings changed, verifying chain selection after restart
+PASS Release shows the test mint and SOL with only the selected ledger allowed
+PASS four visible review rows, exact amount, recipient, network, fee 5006 lamports
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
+Local RPC and subscription connections {'rpc': 6, 'ws': 1}
+PASS Android review matched solana-localnet 0.001 units and test recipient
+PASS Release transfer confirmed once, exact recipient, amount and network fee
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
+PASS password unlocked retained test wallet
+PASS local network still available after offline cold unlock, cached balance timestamp present
+PASS on-device log marker scan of retained main, system and crash buffers for wallet UID

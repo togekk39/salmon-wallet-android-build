@@ -1,0 +1,12 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50877914134/job/157041585360
+agave.tbz: OK
+solana-test-validator 4.5.0 (src:889c59a6; feat:426a0837, client:Agave)
+PASS single local validator, fresh private genesis and loopback RPC
+PASS finalized local faucet funding, no external account
+Observed upstream file src/blockchain/solana/simulation.live.test.ts
+Observed upstream file src/blockchain/solana/transfer.devnet.test.ts
+Observed upstream file src/utils/dapp-approval.live.test.ts
+Test Files  3 passed (3)
+Tests  4 passed (4)
+PASS two unsigned previews including v1, a v1 SOL transfer and a >1232-byte v1 dApp approval
+PASS independent RPC readback, exactly two confirmed v1 sends, 1000000 lamports each excluding fees

@@ -1,0 +1,17 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50822015223/job/156878369090
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS disposable wallet created, reached Home offline
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+PASS in-place upgrade 6 to 7, same package UID
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS original password unlocked retained wallet in MWA
+PASS MWA_SAME_ACCOUNT and MWA_AUTHORIZED after upgrade
+PASS password lock retained after upgrade
+PASS retained lock unlocked and home visible
+PASS fresh onboarding: 24 words by default, 12 and 24 selectable
+PASS disposable wallet created, reached Home offline
+PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
+PASS MWA_AUTHORIZED on Devnet without transaction or message signing
+PASS direct release created and authorized a new wallet with external networking off

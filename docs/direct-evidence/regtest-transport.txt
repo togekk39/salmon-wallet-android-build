@@ -1,0 +1,4 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50851331718/job/156948872326
+PASS Bitcoin Core 29 regtest isolated, no external interfaces
+server.pem: OK
+PASS independent Bitcoin Core and Esplora, public test address at original path, one mature 50 regtest BTC output

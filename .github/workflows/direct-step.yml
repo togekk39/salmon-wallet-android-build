@@ -1,0 +1,111 @@
+name: Isolated c7 to c8 upgrade using the scheduled builder and patched dependency checks
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [.github/workflows/direct-step.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+  VERSION: '1.5.0'
+  CODE: '8'
+jobs:
+  candidate:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-android.yml
+    with:
+      automatic: true
+      channel: mwa-test
+      sha: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+      version: '1.5.0'
+      code: '8'
+  verify:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      OLD_CODE: '7'
+      OLD_VERSION: '1.5.0'
+      PRIOR_RUN: '50906309194'
+      PRIOR_RECIPE: 93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Verify the isolated c7 build, branch, revision and artifact
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN"
+          gh api "$api" | jq -e '.head_sha==env.PRIOR_RECIPE and .event=="push" and .run_attempt==1 and
+            .head_branch=="codex/direct-rpc" and .head_repository.full_name==env.GITHUB_REPOSITORY and
+            .path==".github/workflows/direct-build.yml"'
+          # The two isolated recipes may change the external tests. The Android
+          # inputs and builder must remain byte-identical for this same-pin pair.
+          gh api "repos/$GITHUB_REPOSITORY/compare/$PRIOR_RECIPE...$GITHUB_SHA" |
+            jq -e '.status=="ahead" and .merge_base_commit.sha==env.PRIOR_RECIPE and
+              (.files|length)>0 and (.files|length)<300 and
+              all(.files[]; .status=="modified" and
+                (.filename==".github/workflows/direct-step.yml" or (.filename|startswith("tests/chain/"))))'
+          echo "PASS identical Android recipe, lockfile patch, app code and builder between c7 and c8"
+          for _ in {1..120}; do
+            state=$(gh api "$api/jobs" | jq -er '[.jobs[]|select(.name=="compile")]|
+              if length==1 then .[0].conclusion // "pending" else error("ambiguous c7 job") end')
+            [[ $state == success ]] && break
+            [[ $state == pending ]] || exit 1
+            sleep 20
+          done
+          [[ $state == success ]]
+          id=$(gh api "$api/artifacts" | jq -er '[.artifacts[]|select(.name=="direct-unsigned-c7-1" and .workflow_run.head_sha==env.PRIOR_RECIPE and (.expired|not))]|
+            if length==1 then .[0].id else error("unavailable c7") end')
+          [[ $id =~ ^[1-9][0-9]*$ ]]
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.PRIOR_RUN }}
+          artifact-ids: ${{ steps.previous.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - id: pair
+        name: Verify previous and new inputs and sign disposable installation copies
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ $OLD_CODE == 7 && $CODE == 8 ]]
+          export OLD_DIGEST
+          OLD_DIGEST=$(awk 'NF==2 && $2=="unsigned.apk" { print $1 }' work/previous/SHA256SUMS.txt)
+          [[ $OLD_DIGEST =~ ^[a-f0-9]{64}$ ]]
+          mv work/previous/unsigned.apk work/previous/previous.apk
+          scripts/sign-mwa-test.sh
+          sha256sum work/previous/previous.apk work/input/unsigned.apk
+      - name: Build independent MWA dApp
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
+      - name: Verify Devnet authorization, update, retained wallet and launcher unlock
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk

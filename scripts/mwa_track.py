@@ -88,6 +88,19 @@ def archived(row):
     return True
 
 
+# c7 was also used for independent developer builds. A c7 phone cannot
+# accept another c7. The phone's bundle reader requires prior == code - 1,
+# so publishing an untested jump from c6 to c8 would break that invariant.
+# Only an actual verified, recorded c7 unlocks the second scheduled build.
+def next_code(previous, changed, rebuild=False):
+    require(type(previous) is int and POLICY["lastSignedCode"] <= previous <= MAX_CODE,
+            "Invalid previous versionCode")
+    if previous > 4 and not changed and not rebuild and previous not in (6, 7):
+        return None
+    require(previous < MAX_CODE, "Android versionCode limit")
+    return previous + 1
+
+
 def plan(row, recipe, run, rebuild=False):
     validate(row)
     config = json.loads((ROOT / "config/upstream.json").read_text())
@@ -96,7 +109,8 @@ def plan(row, recipe, run, rebuild=False):
             and config["development"]["ref"] == resolver.DEVELOPMENT_REF and src["default_branch"] == "staging",
             "Official upstream or development ref changed")
     sha = resolver.branch_sha("staging")
-    if row["versionCode"] > 4 and row["sha"] == sha and not rebuild:
+    code = next_code(row["versionCode"], row["sha"] != sha, rebuild)
+    if code is None:
         return None
     files = resolver.changed_files(row["sha"], sha)
     version = resolver.upstream_json(sha, "app.json")["expo"]["version"]
@@ -104,7 +118,7 @@ def plan(row, recipe, run, rebuild=False):
     return dict(repository=REPO, upstream=UPSTREAM, sha=sha, recipe=checked_sha(recipe), runId=run,
                 ref=resolver.DEVELOPMENT_REF, previousCode=row["versionCode"], previousSha=row["sha"],
                 previousVersion=row["versionName"], previousRecipe=row["recipe"],
-                versionCode=row["versionCode"] + 1, versionName=version, files=files,
+                versionCode=code, versionName=version, files=files,
                 sourceOfPrevious="archived" if archived(row) else "rebuilt",
                 compareUrl=f"https://github.com/{UPSTREAM}/compare/{row['sha']}...{sha}",
                 sensitiveFiles=[p for p in files if not (p.startswith("docs/") and p.endswith(".md"))],
@@ -135,6 +149,9 @@ def resolve(env):
                        old_run=old["runId"], old_artifact=old["artifact"], old_digest=old["sha256"] if cached else "",
                        old_recipe=old["recipe"] if old["versionCode"] > 4 else pending["recipe"],
                        previous=pending["sourceOfPrevious"], state=token)
+        if pending["versionCode"] == 7:
+            summary("**c7 is an intermediate upgrade check. Wait for the independently verified c8 or newer "
+                    "if c7 was already signed or installed. Never clear the wallet to reuse a code.**\n\n")
         summary(f"### MWA c{old['versionCode']} → c{pending['versionCode']}\n\n"
                 f"[Review upstream changes]({pending['compareUrl']}) · {len(pending['files'])} files · "
                 f"{len(pending['sensitiveFiles'])} sensitive. Previous APK: {pending['sourceOfPrevious']}.\n\n"

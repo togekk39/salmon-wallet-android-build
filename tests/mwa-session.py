@@ -20,7 +20,7 @@ HOLD = "confirm-dialog-hold"
 GRIDS = {12: "create-seed-12-words", 24: "create-seed-24-words"}
 LENGTHS = {12: "seed-length-12", 24: "seed-length-24"}
 START = "seed-warning-continue-button"
-IDS = (*smoke.IDS, HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+IDS = (*smoke.IDS, "biometric-enable-button", HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
        *GRIDS.values(), *LENGTHS.values(),
        "lock-screen", "lock-overlay", "lock-biometric-button", "lock-notice", "update-required",
        "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
@@ -54,7 +54,14 @@ def check(ok, reason):
 
 def launcher_controls():
     # Instrument the disposable dApp only after both MWA sessions have closed.
-    raw = adb("shell", f"am instrument -w -r {CLIENT}/.LockProbe")
+    extra = "-e screen rpc " if os.getenv("TEST_RPC_SCREEN") == "1" else ""
+    if os.getenv("TEST_ACCOUNT_SCREEN") == "1":
+        extra = "-e screen accounts "
+    if os.getenv("TEST_BTC_REVIEW") == "1":
+        extra = "-e screen settlement -e endpoint regtest "
+    if os.getenv("TEST_SOLANA_MINT"):
+        extra = "-e screen settlement -e mint " + os.environ["TEST_SOLANA_MINT"] + " "
+    raw = adb("shell", f"am instrument -w -r {extra}{CLIENT}/.LockProbe")
     check("INSTRUMENTATION_CODE: -1" in raw.splitlines(), "launcher inspector unavailable")
     rows = []
     for line in raw.splitlines():
@@ -73,9 +80,11 @@ def screen(*, launcher=False):
             x1, y1, x2, y2 = map(int, parts[3:])
             if x2 > x1 and y2 > y1:
                 controls[parts[0]] = ((x1+x2)//2, (y1+y2)//2, y2-y1, parts[1:3] == ["true", "true"])
-    check(not controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
-                                 "lock-error", "lock-throttle-notice", "wallet-init-error", "update-required"},
-          "unexpected signing request, refusal or wallet error")
+    blocked = controls.keys() & {"reject", "mwa-message", "mwa-message-text", "mwa-transaction-surface",
+                                 "lock-error", "lock-throttle-notice", "wallet-init-error", "update-required"}
+    if blocked:
+        diagnose()
+        raise SystemExit("MWA check failed: unexpected signing, refusal or wallet error " + ", ".join(sorted(blocked)))
     return controls
 
 
@@ -116,7 +125,8 @@ def tap(name, *, launcher=False):
 def foreground(activity):
     # Do not return intent URIs or activity details to the runner.
     target = re.escape(WALLET)
-    command = ("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | "
+    command = ("(dumpsys activity activities | grep -E '(^|[[:space:]])(topResumedActivity|m?ResumedActivity|mFocusedApp)[[:space:]:=]'; "
+               "dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=') | "
                f"grep -Eq '{target}/({target})?\\.{activity}([[:space:]]|[}}])' && echo yes || echo no")
     check(adb("shell", command) == "yes", "wrong foreground activity")
 
@@ -144,11 +154,21 @@ def network_connected():
 
 
 @contextmanager
-def catalog():
+def catalog(*, initial_count=None):
     """The runner supplies a host-restricted CONNECT proxy. Keep TLS intact."""
     offline()
+    if smoke.installed()[0] >= 7:
+        try:
+            yield
+        finally:
+            offline()
+        return
     counter = Path(os.environ["CATALOG_COUNT"])
     initial = int(counter.read_text())
+    if initial_count is not None:
+        check(os.getenv("DIRECT_BTC_MIGRATION") == "true" and initial_count == 0 and initial >= 0,
+              "expected a fresh tunnel for the entire legacy import")
+        initial = initial_count
     proxy = adb("shell", "settings get global http_proxy")
     check(re.fullmatch(r"(10\.0\.2\.2|127\.0\.0\.1):[1-9]\d{0,4}", proxy), "expected isolated catalog proxy")
     try:
@@ -195,6 +215,35 @@ def read_warning(*, launcher=False, choice=None):
     tap(START, launcher=launcher)
 
 
+def fingerprint_prompt():
+    # On Android 36 the prompt may live inside the SystemUI shade. Only
+    # report the presence of a current OS session, not its contents.
+    command = """if dumpsys biometric | grep -Ei 'current[ _]?session|authsession' |
+      grep -Eiv '(:|=) *(null|none)|previous|finished|history' | grep -q .; then echo session
+      elif dumpsys window windows | grep -Eiq 'mCurrentFocus=.*(Biometric|Fingerprint)'; then echo focus
+      elif dumpsys fingerprint | grep -Eiq 'current.*FingerprintAuthenticationClient'; then echo sensor
+      elif uiautomator dump /proc/self/fd/1 2>/dev/null | grep -Eiq 'com.android.systemui:id/(biometric|fingerprint|auth_)'; then echo systemui
+      else echo absent; fi"""
+    return adb("shell", command)
+
+
+def touch_virtual_sensor():
+    check(os.getenv("DIRECT_BIOMETRIC") == "true", "expected enrollment test")
+    require_test_avd()
+    for _ in range(9):
+        status = fingerprint_prompt()
+        if status in ("session", "focus", "sensor", "systemui"):
+            print("Android biometric prompt observed through", status, flush=True)
+            break
+        time.sleep(0.8)
+    else:
+        ui_status()
+        print("Known wallet controls", sorted(screen(launcher=True)), flush=True)
+        raise SystemExit("Android biometric prompt absent")
+    adb("emu", "finger", "touch", "1")
+    time.sleep(2)
+
+
 def create(password):
     print("Creating disposable AVD wallet", flush=True)
     smoke.start()
@@ -211,14 +260,39 @@ def create(password):
     with catalog():
         tap("password-submit-button")
         nodes = wait(done, skip, timeout=120)
-    if skip in nodes and done not in nodes:
+    if os.getenv("DIRECT_BIOMETRIC") == "true":
+        check(skip in nodes, "biometric setup unavailable")
+        tap("biometric-enable-button")
+        touch_virtual_sensor()
+        wait(done)
+        print("PASS Android biometric enrollment in the wallet", flush=True)
+    elif skip in nodes and done not in nodes:
         tap(skip)
     tap(done)
     decline = "analytics-consent-decline"
-    if decline in wait(decline, smoke.HOME, timeout=60):
-        tap(decline)
-    wait(smoke.HOME, timeout=60)
+    # The separate Release network run never needs the dApp in the foreground.
+    # Use the test client's ID-only inspector on the animated home in this mode.
+    inspect_home = os.getenv("DIRECT_TRAFFIC") == "true"
+    if decline in wait(decline, smoke.HOME, timeout=60, launcher=inspect_home):
+        tap(decline, launcher=inspect_home)
+    wait(smoke.HOME, timeout=60, launcher=inspect_home)
     print("PASS disposable wallet created, reached Home offline", flush=True)
+    if os.getenv("DIRECT_BIOMETRIC") == "true":
+        adb("shell", "am force-stop " + WALLET)
+        smoke.start()
+        touch_virtual_sensor()
+        until = time.monotonic() + 75
+        while time.monotonic() < until:
+            controls = screen(launcher=True)
+            if smoke.HOME in controls and "wallet-header-copy-address" in controls and not {
+                    smoke.LOCK, "lock-overlay", "lock-screen", "lock-error"} & controls.keys():
+                foreground("MainActivity")
+                offline()
+                print("PASS offline cold unlock with Android Keystore and the enrolled virtual fingerprint, no typed password", flush=True)
+                break
+            time.sleep(0.7)
+        else:
+            raise SystemExit("Missing biometric unlock evidence")
 
 
 def diagnose():
@@ -326,6 +400,10 @@ def session(password=None, *, upgraded=False, cold=False):
     adb("logcat", "-b", "crash", "-c")
     adb("logcat", "-b", "main", "-c")  # New markers only, dedicated ephemeral AVD.
     flags = "--ez capabilities_only true" if password is None else "--ez verify_previous true" if upgraded else ""
+    if os.getenv("DIRECT_PAYMENT") == "true":
+        require_test_avd()
+        check(password and not upgraded and not cold, "Devnet test account")
+        flags = "--ez devnet_payment_fixture true"
     try:
         adb("shell", f"am start -S -n {CLIENT}/.MainActivity {flags}")
         for _ in range(20):
@@ -406,15 +484,23 @@ def upgrade(path, password):
     print("PASS retained lock unlocked and home visible", flush=True)
     if new >= 6:
         check_phrase_lengths()
+    if new >= 7:
+        require_test_avd()
+        check(adb("shell", "pm clear --user 0 " + WALLET) == "Success", "fresh direct install")
+        create(password)
+        offline()
+        session(password)
+        print("PASS direct release created and authorized a new wallet with external networking off", flush=True)
 
 
 def require_test_avd():
     check(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("SMOKE_RUNNER") == "github-hosted"
           and os.getenv("RUNNER_OS") == "Linux" and os.getenv("CHANNEL") == "mwa-test",
           "requires hosted test job")
-    check(len(sys.argv) <= 2 and adb("shell", "getprop ro.build.version.sdk") == "36"
+    expected = "33" if os.getenv("DIRECT_LOCAL") == "true" else "36"
+    check(len(sys.argv) <= 2 and adb("shell", "getprop ro.build.version.sdk") == expected
           and "1" in (adb("shell", "getprop ro.boot.qemu"), adb("shell", "getprop ro.kernel.qemu")),
-          "requires disposable API 36 emulator")
+          "requires the disposable API " + expected + " emulator")
     offline()
 
 
