@@ -39,6 +39,8 @@ jobs:
           git diff --exit-code -- packages/shared/vitest.config.ts
           test ! -e packages/shared/src/direct/offline.test-utils.ts
           cp ../../tests/shared/offline.test-utils.ts packages/shared/src/direct/
+          test ! -e packages/shared/src/hooks/recipient.test.tsx
+          cp ../../tests/chain/recipient.test.tsx packages/shared/src/hooks/
           echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
       - name: Run all shared tests and coverage, redact raw test errors
         run: |

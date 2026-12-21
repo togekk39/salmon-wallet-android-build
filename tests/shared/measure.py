@@ -11,6 +11,7 @@ for name in ("direct/classic", "direct/local", "chain/market", "chain/skr", "cha
     source = (root / f"tests/{name}.ts").read_text()
     file = name.split("/")[-1]
     body = source.replace("../../work/upstream/packages/shared/src/", "../packages/shared/src/")
+    body = body.replace("'apps/mobile/assets/images/icon.png'", "'../../apps/mobile/assets/images/icon.png'")
     body = body.replace("process.argv[2]", "process.env.MEASURE_DIR!")
     body = body.replace("process.argv.slice(2)", "[process.env.MEASURE_DIR!, process.env.BTC_TEST_CORE!]")
     # Reject test exceptions in the calling Vitest test. Standalone programs
