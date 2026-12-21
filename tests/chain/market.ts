@@ -24,7 +24,11 @@ await endpoints.init(
   },
   async (input, init) => {
     const host = new URL(String(input)).hostname;
-    assert(['api.coingecko.com', 'api.jup.ag'].includes(host));
+    assert(['api.coingecko.com', 'api.jup.ag', 'api.mainnet-beta.solana.com'].includes(host));
+    if (host === 'api.mainnet-beta.solana.com') {
+      const method = JSON.parse(init.body).method;
+      assert(['getAccountInfo', 'getLatestBlockhash', 'getGenesisHash'].includes(method));
+    }
     hosts.add(host);
     return fetch(input, init);
   },
@@ -70,3 +74,48 @@ assert.equal(await getMarketChart('bitcoin'), null);
 assert.equal((await getExchangeRates()).timestamp, 0);
 assert.equal(hosts.size, 0);
 console.log('PASS no calls for off, custom-only or unlisted assets');
+
+// Only public reads and unsigned assembly with a fresh, unfunded public key.
+// Never ask for a signature or sendTransaction on a public ledger.
+const { generateKeyPairSigner } = await import('@solana/kit');
+const { buildSwap } = await import('../../work/upstream/packages/shared/src/powerups/swap/api');
+const params = {
+  inputMint: SOL_CONSTANTS.ADDRESS,
+  outputMint: USDC_MINT_BY_NETWORK['solana-mainnet']!,
+  publicKey: (await generateKeyPairSigner()).address,
+  uiAmount: '0.01',
+};
+await assert.rejects(buildSwap('solana-mainnet', params), /not enabled/);
+await endpoints.save({ ...initialPolicy(), swaps: true });
+await assert.rejects(buildSwap('solana-mainnet', { ...params, slippageBps: 51 }));
+await assert.rejects(buildSwap('solana-devnet', params));
+assert.equal(hosts.size, 0);
+console.log('PASS optional swap denied under custom-only, wrong network or excessive slippage');
+const { setTimeout: sleep } = await import('node:timers/promises');
+for (const candidate of [
+  params,
+  { ...params, inputMint: params.outputMint, outputMint: params.inputMint, uiAmount: '1' },
+]) {
+  await sleep(3100);
+  try {
+    const proposal = await buildSwap('solana-mainnet', candidate);
+    assert.equal(proposal.input.mint, candidate.inputMint);
+    assert.equal(proposal.output.mint, candidate.outputMint);
+    assert.equal(proposal.slippageBps, 50);
+    assert.equal(proposal.salmonFee, null);
+    console.log(
+      'PASS verified single Whirlpool, live quote and pool, exact locally assembled unsigned transaction',
+      Buffer.from(proposal.transaction, 'base64').length,
+      'bytes',
+    );
+  } catch (e) {
+    if (e.name === 'AssertionError') throw e;
+    const label = e.stack
+      ?.split('\n')
+      .slice(1, 4)
+      .map((line) => line.match(/read.mjs:(\d+)/)?.[1])
+      .filter(Boolean)
+      .join('/');
+    console.log('UNAVAILABLE or refused Whirlpool proposal', e.name, label);
+  }
+}

@@ -151,6 +151,42 @@ index 27ba9c5..d235112 100644
    // The OS reader lives here: `packages/shared` stays runtime-agnostic, so the
    // platform's colour scheme is passed in rather than looked up inside the
    // provider. Under the 'system' preference this is what picks the mode.
+diff --git a/apps/mobile/src/settings/RpcSettings.tsx b/apps/mobile/src/settings/RpcSettings.tsx
+index 98af123..f712160 100644
+--- a/apps/mobile/src/settings/RpcSettings.tsx
++++ b/apps/mobile/src/settings/RpcSettings.tsx
+@@ -95,14 +95,15 @@ export function RpcSettings() {
+       </Pressable>
+     );
+   }
+-  function toggle(field: 'customOnly' | 'images' | 'merchants' | 'failover') {
+-    const restricted = policy.customOnly && (field === 'images' || field === 'merchants');
++  function toggle(field: 'customOnly' | 'images' | 'merchants' | 'failover' | 'swaps') {
++    const restricted =
++      policy.customOnly && (field === 'images' || field === 'merchants' || field === 'swaps');
+     return (
+       <View style={styles.toggle}>
+         <Text style={[styles.flex, text]}>{tr(field)}</Text>
+         <Switch
+           accessibilityLabel={tr(field)}
+-          value={!restricted && policy[field]}
++          value={!restricted && policy[field] === true}
+           disabled={busy || restricted}
+           onValueChange={(value) => commit({ [field]: value })}
+         />
+@@ -231,10 +232,11 @@ export function RpcSettings() {
+             </View>
+             <Text style={[styles.heading, text]}>{tr('privacy')}</Text>
+             {button(tr('optionalOff'), () =>
+-              commit({ images: false, merchants: false, prices: 'off' })
++              commit({ images: false, merchants: false, prices: 'off', swaps: false })
+             )}
+             {toggle('images')}
+             {toggle('merchants')}
++            {toggle('swaps')}
+             <Text style={text}>{tr('prices')}</Text>
+             <View style={styles.wrap}>
+               {(['off', 'jupiter', 'coingecko'] as const)
 diff --git a/packages/shared/src/api/services/dapp.ts b/packages/shared/src/api/services/dapp.ts
 index 394c6d2..8198a41 100644
 --- a/packages/shared/src/api/services/dapp.ts
@@ -438,6 +474,37 @@ index df113fa..4aa0c8b 100644
 -  }
 -
 -  return data;
+ }
+diff --git a/packages/shared/src/api/services/powerups.ts b/packages/shared/src/api/services/powerups.ts
+index 5d9a7af..3c88944 100644
+--- a/packages/shared/src/api/services/powerups.ts
++++ b/packages/shared/src/api/services/powerups.ts
+@@ -1,12 +1,4 @@
+-/**
+- * Powerups availability service — what this caller may use on one network,
+- * decided by the backend per request from the caller's country and the
+- * `X-Salmon-Platform` header (spec 018, `capability-availability` contract).
+- *
+- * Endpoint: GET /v1/{networkId}/powerups/availability — never cached, by
+- * the backend (`Cache-Control: no-store`) and by this module: the answer is
+- * the caller's, so each mount asks again.
+- */
++import { endpoints } from '../../direct/endpoints';
+ import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
+ 
+ /** One entry as the backend sends it, before the client's fail-closed parse. */
+@@ -20,8 +12,11 @@ export interface PowerupAvailabilityEntry {
+ 
+ export async function getPowerupAvailability(networkId: string): Promise<unknown> {
+   // Only flows built on this device are eligible.
+-  return ['memo', 'payments'].map((id) => ({
++  const entries: PowerupAvailabilityEntry[] = ['memo', 'payments'].map((id) => ({
+     id,
+     enabled: !!SOLANA_NETWORKS[networkId] && networkId !== 'solana-testnet',
+   }));
++  if (networkId === 'solana-mainnet' && endpoints.optional?.swaps === true)
++    entries.push({ id: 'swap', enabled: true, provider: 'jupiter' });
++  return entries;
  }
 diff --git a/packages/shared/src/api/services/price.ts b/packages/shared/src/api/services/price.ts
 index 38c2ce9..4d4974c 100644
@@ -1802,10 +1869,24 @@ index 0000000..43b34c1
 +  return { transaction };
 +}
 diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
-index 6f9f30c..44e9fe0 100644
+index 6f9f30c..3d58d87 100644
 --- a/packages/shared/src/direct/endpoints.ts
 +++ b/packages/shared/src/direct/endpoints.ts
-@@ -44,6 +44,7 @@ export const initialPolicy = (): Policy => ({
+@@ -11,6 +11,7 @@ export interface Policy {
+   failover: boolean;
+   prices: 'off' | 'jupiter' | 'coingecko';
+   images: boolean;
++  swaps?: boolean;
+   merchants: boolean;
+   nodes: Partial<Record<Chain, Endpoint[]>>;
+ }
+@@ -39,11 +40,13 @@ export const initialPolicy = (): Policy => ({
+   failover: true,
+   prices: 'off',
+   images: false,
++  swaps: false,
+   merchants: false,
+   nodes: {},
  });
  export interface LocalStore {
    read: (key: string) => Promise<string | null>;
@@ -1813,6 +1894,14 @@ index 6f9f30c..44e9fe0 100644
    write: (key: string, value: string) => Promise<void>;
  }
  export function isOfficial(host: string) {
+@@ -69,6 +72,7 @@ function clean(raw: string, protocol: string) {
+ }
+ export function validatePolicy(policy: Policy) {
+   if (
++    (policy.swaps !== undefined && typeof policy.swaps !== 'boolean') ||
+     !policy.nodes ||
+     Array.isArray(policy.nodes) ||
+     typeof policy.nodes !== 'object' ||
 diff --git a/packages/shared/src/direct/images.ts b/packages/shared/src/direct/images.ts
 new file mode 100644
 index 0000000..343fa8b
@@ -2109,6 +2198,370 @@ index 9267168..9731e0b 100644
      return describe(
        id,
        owner,
+diff --git a/packages/shared/src/direct/whirlpool.ts b/packages/shared/src/direct/whirlpool.ts
+new file mode 100644
+index 0000000..189d195
+--- /dev/null
++++ b/packages/shared/src/direct/whirlpool.ts
+@@ -0,0 +1,358 @@
++import { Buffer } from 'buffer';
++import {
++  AccountRole,
++  address,
++  appendTransactionMessageInstructions,
++  compileTransaction,
++  createNoopSigner,
++  createTransactionMessage,
++  getAddressDecoder,
++  getAddressEncoder,
++  getBase64EncodedWireTransaction,
++  getProgramDerivedAddress,
++  pipe,
++  setTransactionMessageFeePayer,
++  setTransactionMessageLifetimeUsingBlockhash,
++  type Address,
++  type Instruction,
++} from '@solana/kit';
++import { getTransferSolInstruction } from '@solana-program/system';
++import { getSetComputeUnitLimitInstruction } from '@solana-program/compute-budget';
++import {
++  findAssociatedTokenPda,
++  getCloseAccountInstruction,
++  getCreateAssociatedTokenIdempotentInstruction,
++  getSyncNativeInstruction,
++} from '@solana-program/token-2022';
++import { endpoints } from './endpoints';
++import { directSolana } from './rpc';
++import { USDC_MINT_BY_NETWORK } from '../blockchain/solana/known-mints';
++import { SOL_CONSTANTS } from '../utils/balance';
++import {
++  JUPITER_AGGREGATOR_PROGRAM,
++  MEMO_PROGRAM,
++  TOKEN_PROGRAM,
++  SYSTEM_PROGRAM,
++  ASSOCIATED_TOKEN_PROGRAM,
++  COMPUTE_BUDGET_PROGRAM,
++} from '../core/verify/solana-programs';
++import { assertSolanaTransactionMatches } from '../core/verify/solana-transaction';
++import { SWAP_INSTRUCTIONS } from '../powerups/swap/expectation';
++import type { SwapBuildEnvelope, SwapBuildParams } from '../powerups/swap/api';
++
++const sol = address(SOL_CONSTANTS.ADDRESS),
++  usd = address(USDC_MINT_BY_NETWORK['solana-mainnet']!);
++const spl = address(TOKEN_PROGRAM),
++  router = address(JUPITER_AGGREGATOR_PROGRAM);
++const whirl = address('whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc');
++const cfg = address('2LecshUwdy9xi7meFgHtFJQNSKk4KdTrcpvaB56dP2NQ');
++const enc = getAddressEncoder(),
++  dec = getAddressDecoder();
++function requireMatch(ok: unknown): asserts ok {
++  if (!ok) throw Error('Unverified swap route');
++}
++const decimals = (mint: string) => (mint === sol ? 9 : 6);
++const bytes = (value: string) => Buffer.from(value, 'utf8');
++const max = 18446744073709551615n;
++const parse = (value: string) => {
++  requireMatch(typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value));
++  const n = BigInt(value);
++  requireMatch(n <= max);
++  return n;
++};
++function units(text: string, scale: number) {
++  requireMatch(/^[0-9]{1,20}(?:\.[0-9]{1,9})?$/.test(text));
++  const [whole, part = ''] = text.split('.');
++  requireMatch(part.length <= scale);
++  return parse(BigInt(whole + part.padEnd(scale, '0')).toString());
++}
++interface Response {
++  inputMint: string;
++  outputMint: string;
++  inAmount: string;
++  outAmount: string;
++  otherAmountThreshold: string;
++  slippageBps: number;
++  swapMode: string;
++  platformFee: unknown;
++  tipInstruction: unknown;
++  otherInstructions: unknown[];
++  cleanupInstruction: unknown;
++  routePlan: {
++    bps: number;
++    percent: number;
++    swapInfo: {
++      ammKey: string;
++      inputMint: string;
++      outputMint: string;
++      inAmount: string;
++      outAmount: string;
++      label: string;
++    };
++  }[];
++  swapInstruction: {
++    programId: string;
++    data: string;
++    accounts: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
++  };
++}
++
++// The response is a suggestion for one Whirlpool. Never deserialize a provider
++// transaction, execute its setup, use its lookup tables, or accept extra metas.
++export async function localWhirlpool(params: SwapBuildParams): Promise<SwapBuildEnvelope> {
++  const {
++    inputMint: input,
++    outputMint: output,
++    publicKey,
++    uiAmount,
++    slippageBps: bps = 50,
++  } = params;
++  const version = endpoints.version(),
++    forward = input === sol;
++  requireMatch(
++    endpoints.optional?.swaps === true &&
++      (forward ? output === usd : input === usd && output === sol)
++  );
++  requireMatch(Number.isInteger(bps) && bps >= 1 && bps <= 50);
++  const wallet = address(publicKey),
++    cost = units(uiAmount, decimals(input));
++  const rpc = directSolana('solana-mainnet').rpc;
++  const [native, stable] = await Promise.all(
++    [sol, usd].map(
++      async (mint) => (await findAssociatedTokenPda({ mint, tokenProgram: spl, owner: wallet }))[0]
++    )
++  );
++  const from = forward ? native : stable,
++    to = forward ? stable : native;
++  const prior = await rpc
++    .getAccountInfo(native, { commitment: 'confirmed', encoding: 'base64' })
++    .send();
++  // A pre-existing WSOL account is a separate holding. Never close it.
++  requireMatch(!prior.value && version === endpoints.version());
++  const path =
++    'https://api.jup.ag/swap/v2/build?inputMint=' +
++    input +
++    '&outputMint=' +
++    output +
++    '&amount=' +
++    cost +
++    '&slippageBps=' +
++    bps +
++    '&taker=' +
++    wallet +
++    '&wrapAndUnwrapSol=false&onlyDirectRoutes=true&maxAccounts=28&dexes=Whirlpool';
++  const q: Response = JSON.parse(await endpoints.request(path, {}, [endpoints.signal], 6000));
++  requireMatch(
++    q.swapMode === 'ExactIn' &&
++      q.inputMint === input &&
++      q.outputMint === output &&
++      q.inAmount === String(cost) &&
++      q.slippageBps === bps
++  );
++  requireMatch(
++    !q.platformFee && !q.tipInstruction && !q.cleanupInstruction && !q.otherInstructions?.length
++  );
++  const quote = parse(q.outAmount),
++    minimum = parse(q.otherAmountThreshold);
++  requireMatch(minimum === (quote * BigInt(10000 - bps) + 9999n) / 10000n);
++  requireMatch(
++    q.routePlan.length === 1 && q.routePlan[0].bps === 10000 && q.routePlan[0].percent === 100
++  );
++  const route = q.routePlan[0].swapInfo;
++  requireMatch(
++    route.inputMint === input &&
++      route.outputMint === output &&
++      route.label === 'Whirlpool' &&
++      route.inAmount === q.inAmount &&
++      route.outAmount === q.outAmount
++  );
++  const ix = q.swapInstruction,
++    pool = address(route.ammKey);
++  requireMatch(ix.programId === router && typeof ix.data === 'string' && ix.data.length <= 60);
++  const raw = Buffer.from(ix.data, 'base64');
++  const kind = raw[34],
++    v2 = kind === 47;
++  requireMatch((kind === 17 || v2) && raw.toString('base64') === ix.data);
++  // Jupiter route_v2 with exactly one direct 100% Whirlpool leg. Fees and
++  // positive slippage sharing are zero. No optional remaining-account lists.
++  const data = Buffer.alloc(v2 ? 41 : 40);
++  data.set(Buffer.from('bb64facc31c4af14', 'hex'));
++  data.writeBigUInt64LE(cost, 8);
++  data.writeBigUInt64LE(quote, 16);
++  data.writeUInt16LE(bps, 24);
++  data.writeUInt32LE(1, 30);
++  data[34] = kind;
++  data[35] = forward ? 1 : 0;
++  data.writeUInt16LE(10000, v2 ? 37 : 36);
++  data[data.length - 1] = 1;
++  requireMatch(raw.equals(data));
++  const poolAccount = (
++    await rpc.getAccountInfo(pool, { encoding: 'base64', commitment: 'confirmed' }).send()
++  ).value;
++  requireMatch(poolAccount && !poolAccount.executable && poolAccount.owner === whirl);
++  // Orca @orca-so/whirlpools-client 7.0.0 Whirlpool account layout.
++  const state = Buffer.from(poolAccount.data[0], 'base64');
++  const key = (offset: number) => dec.decode(state.subarray(offset, offset + 32));
++  requireMatch(
++    state.length === 653 &&
++      state.subarray(0, 8).toString('hex') === '3f95d10ce1806309' &&
++      key(8) === cfg &&
++      key(101) === sol &&
++      key(181) === usd
++  );
++  const spacing = state.readUInt16LE(41),
++    fee = state.readUInt16LE(45);
++  requireMatch(spacing > 0 && state.readUInt16LE(43) === spacing && fee <= 10000);
++  const pda = async (seeds: Parameters<typeof getProgramDerivedAddress>[0]['seeds']) =>
++    (await getProgramDerivedAddress({ programAddress: whirl, seeds }))[0];
++  requireMatch(
++    pool ===
++      (await pda([
++        bytes('whirlpool'),
++        enc.encode(cfg),
++        enc.encode(sol),
++        enc.encode(usd),
++        state.subarray(41, 43),
++      ]))
++  );
++  const vaultA = key(133),
++    vaultB = key(213);
++  const sqrt = state.readBigUInt64LE(65) + (state.readBigUInt64LE(73) << 64n);
++  requireMatch(sqrt > 0n);
++  const spot = forward ? (cost * sqrt * sqrt) >> 128n : (cost << 128n) / (sqrt * sqrt);
++  requireMatch(spot > 0n && minimum * 100n >= spot * 98n && quote * 100n <= spot * 102n);
++  const oracle = await pda([bytes('oracle'), enc.encode(pool)]);
++  const width = spacing * 88;
++  const start = Math.floor(state.readInt32LE(81) / width) * width;
++  const candidateTicks = await Promise.all(
++    [-1, 0, 1, 2, 3].map((delta) =>
++      pda([
++        bytes('tick_array'),
++        enc.encode(pool),
++        bytes(String(start + delta * width * (forward ? -1 : 1))),
++      ])
++    )
++  );
++  const read = (address: Address) => ({ address, role: AccountRole.READONLY });
++  const write = (address: Address) => ({ address, role: AccountRole.WRITABLE });
++  const list = ix.accounts;
++  requireMatch(list.length === (v2 ? 26 : 22));
++  const ticks = list.slice(-4, -1).map((m) => {
++    const tick = address(m.pubkey);
++    requireMatch(candidateTicks.includes(tick));
++    return write(tick);
++  });
++  const accounts = [
++    { address: wallet, role: AccountRole.READONLY_SIGNER },
++    write(from),
++    write(to),
++    read(address(input)),
++    read(address(output)),
++    read(spl),
++    read(spl),
++    read(router),
++    read(address('D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf')),
++    read(router),
++    read(whirl),
++    read(spl),
++    ...(v2 ? [read(spl), read(address(MEMO_PROGRAM))] : []),
++    read(wallet),
++    write(pool),
++    ...(v2 ? [read(sol), read(usd)] : []),
++    write(native),
++    write(vaultA),
++    write(stable),
++    write(vaultB),
++    ...ticks,
++    v2 ? write(oracle) : read(oracle),
++  ];
++  for (const [i, meta] of accounts.entries()) {
++    requireMatch(
++      meta.address === list[i].pubkey &&
++        list[i].isSigner === (i === 0) &&
++        list[i].isWritable === (meta.role === AccountRole.WRITABLE)
++    );
++  }
++  const payer = createNoopSigner(wallet);
++  const ata = (mint: Address, account: Address) =>
++    getCreateAssociatedTokenIdempotentInstruction({
++      payer,
++      ata: account,
++      mint,
++      owner: wallet,
++      tokenProgram: spl,
++    });
++  const ixs: Instruction[] = [
++    getSetComputeUnitLimitInstruction({ units: 400000 }),
++    ata(sol, native),
++    ...(forward
++      ? [
++          ata(usd, stable),
++          getTransferSolInstruction({ source: payer, destination: native, amount: cost }),
++          getSyncNativeInstruction({ account: native }, { programAddress: spl }),
++        ]
++      : []),
++    { programAddress: router, accounts, data },
++    getCloseAccountInstruction(
++      { account: native, destination: wallet, owner: payer },
++      { programAddress: spl }
++    ),
++  ];
++  const lifetime = (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value;
++  const message = pipe(
++    createTransactionMessage({ version: 0 }),
++    (m) => setTransactionMessageFeePayer(wallet, m),
++    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
++    (m) => appendTransactionMessageInstructions(ixs, m)
++  );
++  const transaction = getBase64EncodedWireTransaction(compileTransaction(message));
++  requireMatch(
++    Buffer.from(transaction, 'base64').length <= 1232 && version === endpoints.version()
++  );
++  assertSolanaTransactionMatches(transaction, {
++    feePayer: wallet,
++    allowedPrograms: [
++      COMPUTE_BUDGET_PROGRAM,
++      ASSOCIATED_TOKEN_PROGRAM,
++      SYSTEM_PROGRAM,
++      spl,
++      router,
++    ],
++    allowedInstructions: SWAP_INSTRUCTIONS,
++    swapRoute: {
++      inputMint: input,
++      outputMint: output,
++      sources: [from],
++      destinations: [to],
++      inAmount: String(cost),
++      quotedOutAmount: String(quote),
++      minOutAmount: String(minimum),
++      slippageBps: bps,
++      platformFeeBps: 0,
++    },
++  });
++  return {
++    provider: 'jupiter',
++    providerDisplayName: 'Jupiter',
++    providerRequestId: null,
++    attribution: 'Powered by Jupiter',
++    transaction,
++    expiresAt: new Date(Date.now() + 20000).toISOString(),
++    input: { mint: input, amount: String(cost), decimals: decimals(input) },
++    output: {
++      mint: output,
++      amount: String(quote),
++      minAmount: String(minimum),
++      decimals: decimals(output),
++    },
++    slippageBps: bps,
++    route: [{ label: 'Orca Whirlpool', percent: 100 }],
++    priceImpactPct: null,
++    inUsdValue: null,
++    outUsdValue: null,
++    salmonFee: null,
++    routeFee: { bps: fee / 100 },
++    contributor: null,
++    computeUnitLimit: 400000,
++  };
++}
 diff --git a/packages/shared/src/hooks/useAccountsMutations.ts b/packages/shared/src/hooks/useAccountsMutations.ts
 index d932fe7..36259e2 100644
 --- a/packages/shared/src/hooks/useAccountsMutations.ts
@@ -2302,6 +2755,50 @@ index 5820dbc..5a6015a 100644
 +    return { text: 'Data provided by Jupiter', url: 'https://jup.ag/' };
 +  return null;
  }
+diff --git a/packages/shared/src/hooks/useNetworkPowerups.ts b/packages/shared/src/hooks/useNetworkPowerups.ts
+index 977bad0..4f7a1d8 100644
+--- a/packages/shared/src/hooks/useNetworkPowerups.ts
++++ b/packages/shared/src/hooks/useNetworkPowerups.ts
+@@ -1,21 +1,5 @@
+-/**
+- * useNetworkPowerups — the Powerups the backend offers THIS caller on one
+- * network, read from the availability route (spec 018: decided per request
+- * from the caller's country and platform, never cached at the edge).
+- *
+- * Fail closed: until the route has answered once, the allowlist is empty and
+- * Home offers no Powerup. The last answer per network is kept for the
+- * session, so a Home that mounts again reads it synchronously and its tabs
+- * never flash, and a question that fails leaves it in place: the backend
+- * refuses a blocked build anyway. Every mount still asks again, and
+- * so does every return to the foreground, because the answer is the caller's
+- * and changes with where they are: a wallet that travelled in the background
+- * must show a blocked Powerup's reason the moment its tab opens.
+- *
+- * This is core, not a Powerup: it carries no Powerup's copy, so both Homes
+- * may import it by value in a build with Powerups off — it simply has
+- * nothing to allow there.
+- */
++// Device policy determines the available flows. No remote kill switch.
++import { endpoints } from '../direct/endpoints';
+ import { useCallback, useEffect, useState } from 'react';
+ import { focusManager } from '@tanstack/react-query';
+ import { getPowerupAvailability } from '../api/services/powerups';
+@@ -102,11 +86,15 @@ export function useNetworkPowerups(networkId: string | null): NetworkPowerups {
+     };
+     setAllowlist(lastByNetwork.get(networkId) ?? EMPTY_POWERUP_ALLOWLIST);
+     void ask(false);
++    const unsubscribePolicy = endpoints.subscribe(() => {
++      void ask(true);
++    });
+     const unsubscribe = focusManager.subscribe((focused) => {
+       if (focused) void ask(true);
+     });
+     return () => {
+       cancelled = true;
++      unsubscribePolicy();
+       unsubscribe();
+     };
+   }, [networkId, attempt]);
 diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
 index d377629..4657198 100644
 --- a/packages/shared/src/hooks/useSendFlowState.ts
@@ -2363,18 +2860,19 @@ index a6d2c86..be45b88 100644
 +export { snapshots as balanceSnapshots } from './direct/snapshots';
 +export { remoteImage } from './direct/images';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 27f9669..3d0060b 100644
+index 27f9669..8cb52c5 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
-@@ -1,5 +1,7 @@
+@@ -1,5 +1,8 @@
  {
    "direct": {
++    "swaps": "Jupiter swaps. Share your public address, SOL/USDC pair and amount with Jupiter when you request a review.",
 +    "sourceLimit": "A single payment can use up to six token accounts. Try a smaller amount.",
 +    "sourceBalance": "The available token accounts do not cover this amount.",
      "networkName": "Network",
      "mint": "Mint address",
      "units": "Amount in base units",
-@@ -45,6 +47,13 @@
+@@ -45,6 +48,13 @@
      "timeout": "Timed out",
      "rejected": "Rejected",
      "snapshot": "Cached balance · {{time}}",
@@ -2389,18 +2887,19 @@ index 27f9669..3d0060b 100644
      "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
      "retry": "Retry verification"
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 9214237..a452b07 100644
+index 9214237..476d60c 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
-@@ -1,5 +1,7 @@
+@@ -1,5 +1,8 @@
  {
    "direct": {
++    "swaps": "Intercambios de Jupiter. Al revisar, se envían a Jupiter tu dirección pública, el par SOL/USDC y el importe.",
 +    "sourceLimit": "Un pago puede usar hasta seis cuentas de tokens. Prueba con una cantidad menor.",
 +    "sourceBalance": "El saldo disponible en las cuentas de tokens no cubre esta cantidad.",
      "networkName": "Red",
      "mint": "Dirección del token",
      "units": "Cantidad en unidades mínimas",
-@@ -45,6 +47,13 @@
+@@ -45,6 +48,13 @@
      "timeout": "Tiempo agotado",
      "rejected": "Rechazado",
      "snapshot": "Saldo guardado · {{time}}",
@@ -2414,6 +2913,104 @@ index 9214237..a452b07 100644
      "unsupported": "Transferencia bloqueada por una restricción del token o de la cuenta.",
      "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
      "retry": "Volver a verificar"
+diff --git a/packages/shared/src/powerups/swap/api.ts b/packages/shared/src/powerups/swap/api.ts
+index 58f78f0..f985213 100644
+--- a/packages/shared/src/powerups/swap/api.ts
++++ b/packages/shared/src/powerups/swap/api.ts
+@@ -1,9 +1,4 @@
+-/**
+- * The one backend call Swap makes: GET /v1/{networkId}/ft/swap/build
+- * (`solana-swap-build` contract). The backend's availability gate runs
+- * first — `403 region_restricted` / `403 wallet_restricted` arrive as the
+- * client's `ApiError` unchanged, so the screen renders from the code.
+- */
++import { localWhirlpool } from '../../direct/whirlpool';
+ import { endpoints } from '../../direct/endpoints';
+ import { isAddress } from '@solana/kit';
+ import type { PowerupBuildEnvelope, PowerupFeeLine } from '../backend/types';
+@@ -54,7 +49,7 @@ export interface SwapBuildParams {
+   inputMint: string;
+   outputMint: string;
+   publicKey: string;
+-  /** Human-readable input amount; the backend resolves the decimals. */
++  /** Human-readable input amount, checked against the pinned SOL / USDC decimals. */
+   uiAmount: string;
+   slippageBps?: number;
+ }
+@@ -101,11 +96,12 @@ export const jupiterQuotes: SwapProvider = {
+   },
+ };
+ export async function buildSwap(
+-  _networkId: string,
+-  _params: SwapBuildParams
++  networkId: string,
++  params: SwapBuildParams
+ ): Promise<SwapBuildEnvelope> {
+-  // No verified instruction-level decoder for third-party routes is installed.
+-  throw new Error('Swap blocked: cannot verify programs, fees, approvals and recipient locally');
++  if (networkId !== 'solana-mainnet' || endpoints.optional?.swaps !== true)
++    throw Error('Swap not enabled');
++  return localWhirlpool(params);
+ }
+ 
+ export type BuildSwapFn = typeof buildSwap;
+diff --git a/packages/shared/src/powerups/swap/locales/en.json b/packages/shared/src/powerups/swap/locales/en.json
+index 4a7066e..0dd962a 100644
+--- a/packages/shared/src/powerups/swap/locales/en.json
++++ b/packages/shared/src/powerups/swap/locales/en.json
+@@ -2,10 +2,10 @@
+   "catalog": {
+     "name": "Swap",
+     "description": "Exchange one token for another",
+-    "about": "Exchanges one Solana token for another in a single transaction you sign. Salmon prepares the transaction from the quote of a routing provider and shows you every number before you confirm; the swap runs on the network, between you and its programs. Salmon's fee is shown on its own line before you confirm.",
++    "about": "Reviewing a SOL/USDC swap sends your public address, pair and amount to Jupiter. Only a single direct Orca Whirlpool with verified accounts and fees is supported. Other routes or an existing wrapped SOL account block the swap.",
+     "usage": "Pick what you pay with, what you receive and how much. Review the quote, then sign.",
+     "actions": {
+-      "swap": "Exchange one token for another, with Salmon's fee shown on its own line"
++      "swap": "Exchange SOL and USDC through a verified Whirlpool"
+     }
+   },
+   "pay_label": "You pay",
+diff --git a/packages/shared/src/powerups/swap/locales/es.json b/packages/shared/src/powerups/swap/locales/es.json
+index 6d64ca1..2801b07 100644
+--- a/packages/shared/src/powerups/swap/locales/es.json
++++ b/packages/shared/src/powerups/swap/locales/es.json
+@@ -2,10 +2,10 @@
+   "catalog": {
+     "name": "Swap",
+     "description": "Cambiá un token por otro",
+-    "about": "Cambia un token de Solana por otro en una sola transacción que vos firmás. Salmon prepara la transacción a partir de la cotización de un proveedor de ruteo y te muestra cada número antes de confirmar; el intercambio corre en la red, entre vos y sus programas. La comisión de Salmon se muestra en su propia línea antes de confirmar.",
++    "about": "Revisar un intercambio de SOL/USDC envía tu dirección pública, el par y el importe a Jupiter. Solo se acepta una ruta de Orca Whirlpool verificada. Las demás rutas o una cuenta de SOL envuelto existente bloquean la operación.",
+     "usage": "Elegí con qué pagás, qué recibís y cuánto. Revisá la cotización y firmá.",
+     "actions": {
+-      "swap": "Cambiar un token por otro, con la comisión de Salmon en su propia línea"
++      "swap": "Intercambiar SOL y USDC mediante una Whirlpool verificada"
+     }
+   },
+   "pay_label": "Pagás",
+diff --git a/packages/shared/src/powerups/swap/useSwapScreenLogic.ts b/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
+index ec6bea2..bd8eefe 100644
+--- a/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
++++ b/packages/shared/src/powerups/swap/useSwapScreenLogic.ts
+@@ -44,7 +44,6 @@ import { buildSwap, type BuildSwapFn, type SwapBuildEnvelope } from './api';
+ import { MAX_SALMON_FEE_BPS, MAX_SLIPPAGE_BPS, SWAP_INSTRUCTIONS } from './expectation';
+ import { swapManifest } from './manifest';
+ import { useUnverifiedTokens } from '../../contexts/DeveloperModeContext';
+-import { getShortAddress } from '../../utils/address';
+ 
+ export const SWAP_NETWORK: SolanaNetworkId = 'solana-mainnet';
+ /** Above this the review carries a warning: the route moves the price. */
+@@ -357,8 +356,8 @@ export function buildSwapProposal(
+     },
+     { label: t('swap.review.route'), value: routeLabels || envelope.providerDisplayName },
+     // The mints, so a lookalike symbol is never the whole story.
+-    { label: t('swap.review.payMint'), value: getShortAddress(envelope.input.mint, 6) ?? '' },
+-    { label: t('swap.review.receiveMint'), value: getShortAddress(envelope.output.mint, 6) ?? '' },
++    { label: t('swap.review.payMint'), value: envelope.input.mint },
++    { label: t('swap.review.receiveMint'), value: envelope.output.mint },
+   ];
+ 
+   const summary = `${withSymbol(amountIn, inSymbol)} → ${withSymbol(amountOut, outSymbol)}`;
 diff --git a/packages/shared/src/types/send.ts b/packages/shared/src/types/send.ts
 index 0934a4a..6b93dc9 100644
 --- a/packages/shared/src/types/send.ts
