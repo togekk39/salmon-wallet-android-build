@@ -20,6 +20,19 @@ public final class VerifyArchive {
             throw new AssertionError("Phone accepted a duplicate or downgrade");
         }
         System.out.println("PASS original phone validator rejects signed or installed duplicate and downgrade");
+        // Exercise the real version comparison separately from the real archive.
+        // A successful counter check alone says nothing about a future APK.
+        for (int candidate=7; candidate<=8; ++candidate) {
+            for (int local=6; local<=8; ++local) {
+                for (int device=6; device<=8; ++device) {
+                    boolean ok = true;
+                    try { Records.newer(candidate,local,device); }
+                    catch(Exception refused){ ok=false; }
+                    if (ok != (candidate > Math.max(local,device))) throw new AssertionError("Unexpected version gate");
+                }
+            }
+        }
+        System.out.println("PASS 18 comparisons in original Records.newer, counters only, c7 or c8 versus c6 through c8");
         int signed = Integer.parseInt(args[3]), installed = Integer.parseInt(args[4]);
         if(signed < 0 || installed < 0)throw new IllegalArgumentException();
         Records.newer(check.code,signed,installed);

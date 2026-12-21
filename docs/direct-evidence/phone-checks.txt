@@ -1,0 +1,11 @@
+Baseline https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50799928419/artifacts/17439033660
+ZIP SHA-256 and APK SHA-256 read from the independent c6 public ledger
+93de02b77b53b313309435103ee390a6865903d6b096ff26ae09c300b4abba9e
+e997f2ab31f2ab7bc2ca322a977b116401ec27509e4dc524de260cc06a6f5a3f
+android-json.jar: OK
+lib/apksig.jar: OK
+lib/bc.jar: OK
+PASS phone archive, independent state, two hashes, APK policy and MWA manifest c5 -> c6
+PASS original phone validator rejects signed or installed duplicate and downgrade
+PASS 18 comparisons in original Records.newer, counters only, c7 or c8 versus c6 through c8
+PASS code comparison with caller-provided signed=5 installed=5
