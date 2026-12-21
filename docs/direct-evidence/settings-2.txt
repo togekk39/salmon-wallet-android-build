@@ -1,0 +1,20 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50841283243/job/156913841277
+PASS built independent network UI inspector without Android permissions
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed
+PASS disposable wallet created, reached Home offline
+PASS custom-only starts with no fallback when there are no custom nodes
+PASS custom endpoint shown in place of empty state
+PASS Android accepted HTTPS and WSS inputs and retained custom entry and switch states after restart
+PASS live Android RPC test returned verified network and measured latency
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'api.mainnet-beta.solana.com': 1, 'api.testnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
+PASS deleting final custom endpoint did not reactivate any public node
+PASS edited primary correctly rejected Devnet as a Mainnet node
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 1, 'api.mainnet-beta.solana.com': 2, 'api.testnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
+PASS added fallback, promoted verified Mainnet to primary and tested its identity
+

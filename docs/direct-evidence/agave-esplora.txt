@@ -1,0 +1,59 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50841458038/job/156914448354
+PASS isolated regtest, real UTXO, parent transaction, PSBT signing, fee 446 sat, mempool, broadcast, mining, receipt and confirmation
+PASS public Testnet Esplora, genesis, on-chain transaction, verified txid, status, UTXOs, history
+PASS Bitcoin Core 29 regtest isolated, no external interfaces
+PASS live Esplora HTTPS genesis matches Bitcoin Core block zero
+PASS real Esplora UTXO, parent txid, wallet PSBT, 446 sat fee, /tx broadcast and unconfirmed history
+PASS mined Esplora confirmation, exact amount received and correct change, no external network
+PASS real failover after 429
+PASS real failover after 500
+PASS real failover after timeout
+PASS real failover after bad
+PASS real failover after redirect
+PASS real failover after malformed
+PASS DNS failure, no automatic switch, custom-only, circuit breaker
+PASS wrong network and forbidden endpoints
+PASS cached client routes only to newly approved HTTPS and WSS paths after policy replacement
+PASS SOL, token program scans, multiple accounts and rent
+PASS on-device fee, SOL signing, one unique signed payload despite lost RPC response, confirmation, accountSubscribe and history
+PASS prevent replay, changed intent and failed simulation before signing
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination SPL plain
+PASS SPL plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 plain
+PASS Token-2022 plain ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS non-ATA + ATA atomic transfer, independent fee rounding and closed-account history pagination Token-2022 fee
+PASS Token-2022 fee ATA creation and exact rent, transfer checked, exact balance and history
+PASS token-only history missing from main address, exact delta and pagination
+PASS Token-2022 scaled ATA creation and exact rent, transfer checked, exact balance and history
+PASS on-chain NonTransferable extension refused before signing
+PASS independent wrapped SOL balance, checked SPL transfer, native balance unchanged
+PASS WebSocket disconnect, resubscribe, programSubscribe, signatureSubscribe
+PASS both legacy REST clients rejected absolute URLs without network
+PASS pricing HTTP failures keep actual test balances intact without disclosing wallet addresses
+PASS policy change invalidates pending review and disables all optional providers
+PASS expired ledger blockhash refused without submission or replacement
+ Test Files  7 passed (7)
+      Tests  371 passed | 7 skipped (378)
+ Test Files  22 passed (22)
+      Tests  486 passed (486)
+ Test Files  13 passed (13)
+      Tests  115 passed (115)
+PASS __tests__/app/password.test.tsx (17.715 s)
+PASS src/security/biometricStore.test.ts
+PASS src/mwa/MwaRequest.test.tsx
+PASS src/mwa/MwaRoot.test.tsx
+PASS __tests__/app/send-solana-pay.test.tsx
+PASS src/components/QRScanner/QRScanner.test.tsx
+PASS src/components/SolanaPayRequestSheet/SolanaPayRequestSheet.test.tsx
+PASS src/seed-vault/bridge.test.ts
+PASS src/mwa/useMwaSession.test.ts
+PASS src/mwa/MwaRequestDetails.test.tsx
+PASS src/seed-vault/useDeviceCapabilities.test.ts
+PASS src/components/QRCode/QRCode.test.tsx
+PASS src/mwa/sessionOpen.test.ts
+Test Suites: 13 passed, 13 total
+Tests:       151 passed, 151 total
+

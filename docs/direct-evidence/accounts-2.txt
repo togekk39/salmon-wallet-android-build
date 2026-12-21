@@ -1,0 +1,13 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50841283243/job/156913840757
+PASS built independent network UI inspector without Android permissions
+PASS emulator stayed offline for five samples before installation
+PASS emulator offline install, onboarding and cold restart (test signature)
+PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed
+PASS disposable wallet created, reached Home offline
+PASS offline added watch-only public address beside generated wallet
+PASS offline rename and active wallet persisted across force-stop and password unlock
+PASS offline switched back, removed only the watch-only fixture and unlocked original wallet
+Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'api.mainnet-beta.solana.com': 0, 'api.testnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
+iptables wallet packets denied outside proxy 0
+ip6tables wallet packets denied outside proxy 0
+
