@@ -18,7 +18,7 @@ env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
   CHANNEL: mwa-test
-  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
   VERSION: '1.5.0'
   CODE: '7'
   BUILD_ID: ${{ inputs.build }}
@@ -56,14 +56,7 @@ jobs:
         if: matrix.test == 'upgrade' || matrix.test == 'payment' || matrix.test == 'devnet'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
-        run: |
-          set -euo pipefail
-          for delay in 0 60 180; do
-            sleep "$delay"
-            if tests/mwa-client/build.sh 2>&1 | tee "$RUNNER_TEMP/client-build.log"; then exit 0; fi
-            grep -Fq 'Received status code 429' "$RUNNER_TEMP/client-build.log" || exit 1
-          done
-          exit 1
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
       - name: Bind to one build on this branch
         id: candidate
         env:
@@ -73,11 +66,11 @@ jobs:
           [[ $BUILD_ID =~ ^[1-9][0-9]{5,17}$ && $BUILD_COMMIT =~ ^[a-f0-9]{40}$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
           gh api "$endpoint" | jq -e --arg sha "$BUILD_COMMIT" '
-            .head_sha==$sha and .head_branch=="codex/direct-rpc" and .event=="push" and
+            .head_sha==$sha and .run_attempt==1 and .head_branch=="codex/direct-rpc" and .event=="push" and
             .path==".github/workflows/direct-build.yml" and .head_repository.full_name==env.GITHUB_REPOSITORY'
           # The artifact becomes available before the old-to-new AVD job ends.
           id=$(gh api "$endpoint/artifacts" | jq -er '
-            [.artifacts[]|select(.name=="direct-unsigned-c7-1" and (.expired|not))]|
+            [.artifacts[]|select(.name=="direct-unsigned-c7-1" and .workflow_run.head_sha==env.BUILD_COMMIT and (.expired|not))]|
             if length==1 then .[0].id else error("expected one release") end')
           [[ $id =~ ^[1-9][0-9]*$ ]]
           echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
