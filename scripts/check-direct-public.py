@@ -50,14 +50,14 @@ for provider in ('api.mainnet-beta.solana.com', 'api.devnet.solana.com', 'api.te
         errors.append(provider)
         print('UNAVAILABLE', provider, type(exc).__name__, getattr(exc,'code',''))
 for url in ('https://dev.jup.ag/docs/api-setup', 'https://dev.jup.ag/docs/api-rate-limit',
-            'https://jup.ag/terms', 'https://docs.coingecko.com/reference/authentication',
-            'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://www.coingecko.com/en/api_terms'):
+            'https://dev.jup.ag/docs/legal/sdk-api-license-agreement', 'https://docs.coingecko.com/reference/authentication',
+            'https://docs.coingecko.com/reference/common-errors-rate-limit', 'https://www.coingecko.com/en/api/pricing', 'https://support.coingecko.com/hc/en-us/articles/4538809413433-What-is-your-API-s-commercial-use-license'):
     try:
         parser = Text()
         parser.feed(read(url))
         data = re.sub(r'\s+', ' ', ' '.join(parser.output))
         print('DOCUMENT', url, len(data))
-        for match in list(re.finditer(r'(.{0,45}(?:requests? per|per minute|api key|attribution|redistribut|license|commercial|keyless).{0,110})', data, re.I))[:8]:
+        for match in list(re.finditer(r'(.{0,45}(?:requests? per|per minute|api key|attribution|redistribut|license|commercial|keyless).{0,110})', data, re.I))[:12]:
             print('  evidence', re.sub('[^a-zA-Z0-9 .,/()-]', '', match[0]))
     except Exception as exc:
         print('DOC UNAVAILABLE',url,type(exc).__name__,getattr(exc,'code',''))
