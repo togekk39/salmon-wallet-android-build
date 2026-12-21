@@ -191,7 +191,7 @@ for launch in first restart; do
     if (( SECONDS >= deadline )); then
       echo "Offline launch diagnostics (before account creation)"
       for field in topResumedActivity mResumedActivity ResumedActivity 'mFocusedApp='; do
-        if grep -F "$field" "$private/activity" | grep -Fq "$pkg/.MainActivity "; then echo "MainActivity at $field"; fi
+        if grep -Fq "$pkg/.MainActivity " < <(grep -F "$field" "$private/activity"); then echo "MainActivity at $field"; fi
       done
       if [[ -s $private/ui ]]; then
         for field in "$pkg" 'package="android"' 'package="com.android.systemui"' 'select-create-button' 'select-recover-button'; do
