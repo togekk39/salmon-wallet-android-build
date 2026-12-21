@@ -10,7 +10,7 @@ env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
   CHANNEL: mwa-test
-  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
   VERSION: '1.5.0'
   CODE: '8'
 jobs:
@@ -21,18 +21,18 @@ jobs:
     with:
       automatic: true
       channel: mwa-test
-      sha: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+      sha: d8ca47db6d9e4d16091184f1c94b98623c515765
       version: '1.5.0'
       code: '8'
   verify:
     needs: candidate
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 85
     env:
       OLD_CODE: '7'
       OLD_VERSION: '1.5.0'
-      PRIOR_RUN: '50869394747'
-      PRIOR_RECIPE: 87e04d2f521dd5310f2939a14783d3df11a7a5a7
+      PRIOR_RUN: '50894973091'
+      PRIOR_RECIPE: 842b2a711d7d3705e854a15ee29ddc04f938c093
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +62,7 @@ jobs:
               all(.files[]; .status=="modified" and
                 (.filename==".github/workflows/direct-step.yml" or (.filename|startswith("tests/chain/"))))'
           echo "PASS identical Android recipe, lockfile patch, app code and builder between c7 and c8"
-          for _ in {1..60}; do
+          for _ in {1..120}; do
             state=$(gh api "$api/jobs" | jq -er '[.jobs[]|select(.name=="compile")]|
               if length==1 then .[0].conclusion // "pending" else error("ambiguous c7 job") end')
             [[ $state == success ]] && break
