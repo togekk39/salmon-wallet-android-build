@@ -28,7 +28,21 @@ device root
 device wait-for-device
 [[ $(device shell id -u) == 0 ]]
 # This CI AOSP image has an ephemeral writable system. Restore stock labels.
-device remount
+device remount > "$LEDGER_DIR/mount.log"
+if grep -qi 'reboot' "$LEDGER_DIR/mount.log"; then
+  echo "Initializing temporary AOSP system overlay"
+  device reboot
+  device wait-for-device
+  deadline=$((SECONDS + 240))
+  until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
+    (( SECONDS < deadline ))
+    sleep 3
+  done
+  device root
+  device wait-for-device
+  [[ $(device shell id -u) == 0 && $(device shell getprop ro.build.version.sdk) == 33 ]]
+  device remount
+fi
 pem="$LEDGER_DIR/ca.pem"
 hash=$(openssl x509 -subject_hash_old -in "$pem" -noout)
 [[ $hash =~ ^[0-9a-f]{8}$ ]]
