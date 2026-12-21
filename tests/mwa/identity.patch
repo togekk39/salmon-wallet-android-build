@@ -1,0 +1,12 @@
+--- a/apps/mobile/app.json
++++ b/apps/mobile/app.json
+@@ -2,3 +2,3 @@
+   "expo": {
+-    "name": "Salmon Wallet (Unofficial Community Build)",
++    "name": "Salmon Wallet (Unofficial MWA Test)",
+     "slug": "salmon-wallet",
+@@ -27,3 +27,3 @@
+     "android": {
+-      "package": "io.github.togekk39.salmonwallet",
++      "package": "io.github.togekk39.salmonwallet.mwatest",
+       "versionCode": 1,

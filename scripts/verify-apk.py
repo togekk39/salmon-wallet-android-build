@@ -13,6 +13,8 @@ from pathlib import Path
 
 PACKAGE = "io.github.togekk39.salmonwallet"
 LABEL = "Salmon Wallet (Unofficial Community Build)"
+MWA_PACKAGE = PACKAGE + ".mwatest"
+MWA_LABEL = "Salmon Wallet (Unofficial MWA Test)"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 BUNDLE = "assets/index.android.bundle"
 REQUIRED = {
@@ -26,7 +28,6 @@ ALLOWED = REQUIRED | {
     "android.permission.USE_FINGERPRINT",
     "android.permission.VIBRATE",
     "android.permission.DETECT_SCREEN_CAPTURE",
-    PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
 # Cross-check packages/shared/src/api/config.ts and blockchain/solana/networks.ts.
 PRODUCTION = {
@@ -56,16 +57,17 @@ def sdk(tool, *args, expect=0):
     return result.stdout if expect == 0 else result.stdout + result.stderr
 
 
-def check_manifest(apk, name, code):
+def check_manifest(apk, name, code, mwa_test=False):
+    package, label = (MWA_PACKAGE, MWA_LABEL) if mwa_test else (PACKAGE, LABEL)
     badging = sdk("aapt", "dump", "badging", apk)
     labels = re.findall(r"^application-label[^:]*:'(.*)'$", badging, re.M)
-    require(labels and set(labels) == {LABEL}, "unexpected display name")
+    require(labels and set(labels) == {label}, "unexpected display name")
     launchers = re.findall(r"^launchable-activity: name='([^']+)' +label='([^']*)'", badging, re.M)
-    require(len(launchers) == 1 and launchers[0][0] == PACKAGE + ".MainActivity"
-            and launchers[0][1] in ("", LABEL), "unexpected launcher")
+    require(len(launchers) == 1 and launchers[0][0] == package + ".MainActivity"
+            and launchers[0][1] in ("", label), "unexpected launcher")
 
     root = ET.fromstring(sdk("apkanalyzer", "manifest", "print", apk))
-    require(root.tag == "manifest" and root.get("package") == PACKAGE, "wrong package ID")
+    require(root.tag == "manifest" and root.get("package") == package, "wrong package ID")
     require(root.get(ANDROID + "versionName") == name and root.get(ANDROID + "versionCode") == str(code)
             and root.get(ANDROID + "versionCodeMajor", "0") == "0", "wrong version")
     require("split" not in root.attrib and ANDROID + "sharedUserId" not in root.attrib,
@@ -83,19 +85,33 @@ def check_manifest(apk, name, code):
                                               for m in metadata), "Expo OTA must be explicitly disabled")
     for provider in app.findall("provider"):
         for authority in provider.get(ANDROID + "authorities", "").split(";"):
-            require(authority.startswith(PACKAGE + "."), "review provider authority")
-    require(any(activity.get(ANDROID + "name") in (".MwaActivity", PACKAGE + ".MwaActivity")
-                and activity.get(ANDROID + "exported") == "true"
-                and any(d.get(ANDROID + "scheme") == "solana-wallet" for d in activity.findall("intent-filter/data"))
-                for activity in app.findall("activity")), "missing MWA intent")
+            require(authority.startswith(package + ".")
+                    and (mwa_test or not authority.startswith(MWA_PACKAGE + ".")), "review provider authority")
+    # Check discovery on the same exported activity/filter, not a scheme literal elsewhere.
+    activities = [a for a in app.findall("activity")
+                  if a.get(ANDROID + "name") in (".MwaActivity", package + ".MwaActivity")]
+    require(len(activities) == 1 and activities[0].get(ANDROID + "exported") == "true"
+            and activities[0].get(ANDROID + "enabled", "true") == "true", "missing exported MWA activity")
+    filters = set()
+    for intent in activities[0].findall("intent-filter"):
+        if [d.attrib for d in intent.findall("data")] == [{ANDROID + "scheme": "solana-wallet"}]:
+            actions = frozenset(a.get(ANDROID + "name") for a in intent.findall("action"))
+            categories = frozenset(c.get(ANDROID + "name") for c in intent.findall("category"))
+            filters.add((actions, categories))
+    default = "android.intent.category.DEFAULT"
+    require((frozenset(["android.intent.action.VIEW"]),
+             frozenset([default, "android.intent.category.BROWSABLE"])) in filters,
+            "missing MWA discovery intent")
+    if mwa_test:
+        require((frozenset(), frozenset([default])) in filters, "missing secondary MWA discovery intent")
     permissions = {e.get(ANDROID + "name", "") for e in root if e.tag.startswith("uses-permission")}
     require(REQUIRED <= permissions, "missing wallet permissions")
-    extra = sorted(permissions - ALLOWED)
+    extra = sorted(permissions - ALLOWED - {package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"})
     require(not extra, "unapproved permissions " + json.dumps(extra))
     return sorted(permissions)
 
 
-def scan(archive, entry, findings):
+def scan(archive, entry, findings, require_production=False):
     """Inspect Android UTF-16 strings and ASCII literals without extracting files."""
     name = entry.filename
     kind = "JS bundle" if name == BUNDLE else "DEX" if name.endswith(".dex") else "other resources"
@@ -111,10 +127,11 @@ def scan(archive, entry, findings):
             for match in NONPROD.finditer(normalized):
                 findings.add(f"{kind} contains endpoint marker {match[1].decode('ascii')}")
     if name == BUNDLE and missing:
+        require(not require_production, "JS bundle missing expected production URL(s)")
         findings.add("JS bundle missing expected production URL(s) " + ", ".join(x.decode() for x in sorted(missing)))
 
 
-def check_archive(apk, signed):
+def check_archive(apk, signed, require_production=False):
     findings, abis = set(), set()
     with zipfile.ZipFile(apk) as z:
         entries = z.infolist()
@@ -144,7 +161,7 @@ def check_archive(apk, signed):
                         hdr = so.read(20)
                     require(hdr.startswith(b"\x7fELF\x02\x01") and hdr[16:20] == b"\x03\x00\xb7\x00",
                             "invalid arm64 library header")
-            scan(z, entry, findings)
+            scan(z, entry, findings, require_production)
         require(z.getinfo(BUNDLE).file_size > 0, "empty JS bundle")
         require("arm64-v8a" in abis, "missing arm64-v8a")
     return sorted(abis), sorted(findings)
@@ -152,15 +169,17 @@ def check_archive(apk, signed):
 
 def verify(args):
     apk = args.apk.absolute()
-    signed = args.mode == "signed"
+    mwa_test = args.mode in ("mwa-unsigned", "mwa-signed")
+    signed = args.mode in ("signed", "mwa-signed")
+    package = MWA_PACKAGE if mwa_test else PACKAGE
     require(apk.is_file() and not apk.is_symlink() and apk.stat().st_size < 2**30, "invalid APK file")
-    require(args.package == PACKAGE and args.version and 1 <= args.code <= 2100000000, "invalid identity")
+    require(args.package == package and args.version and 1 <= args.code <= 2100000000, "invalid identity")
     if signed:
         require(re.fullmatch(r"[a-f0-9]{64}", args.pin or ""), "expected lowercase certificate SHA-256")
     else:
         require(args.pin is None, "unsigned APK must not have a certificate")
-    abis, warnings = check_archive(apk, signed)
-    if args.mode != "candidate":
+    abis, warnings = check_archive(apk, signed, require_production=mwa_test)
+    if args.mode != "candidate" and not mwa_test:
         require(not warnings, "production checks failed " + json.dumps(warnings))
     sdk("zipalign", "-c", "-P", "16", "4", apk)
     report = sdk("apksigner", "verify", "--verbose", "--print-certs", apk, expect=0 if signed else 1)
@@ -175,16 +194,16 @@ def verify(args):
         require("android debug" not in report.lower(), "debug signing identity")
     else:
         require("ERROR: Missing META-INF/MANIFEST.MF" in report, "unexpected signature state")
-    permissions = check_manifest(apk, args.version, args.code)
+    permissions = check_manifest(apk, args.version, args.code, mwa_test)
     with apk.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    return dict(packageId=PACKAGE, versionName=args.version, versionCode=args.code, abi=abis,
+    return dict(packageId=package, versionName=args.version, versionCode=args.code, abi=abis,
                 permissions=permissions, sha256=digest, certificateSha256=args.pin, warnings=warnings)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("candidate", "unsigned", "signed"))
+    parser.add_argument("mode", choices=("candidate", "unsigned", "signed", "mwa-unsigned", "mwa-signed"))
     parser.add_argument("apk", type=Path)
     parser.add_argument("package")
     parser.add_argument("version")

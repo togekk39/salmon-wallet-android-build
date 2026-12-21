@@ -6,6 +6,8 @@
 
 ## 取得與更新
 
+需要從其他 Android App 呼叫錢包時，請參閱[已簽署的 MWA 測試版](docs/MWA-TEST.md)。此版本採用獨立套件與單次建置專用測試金鑰，只適合無真實資產的隔離測試，不支援跨批次覆蓋更新。
+
 | 目的 | 到哪裡找 | 使用限制 |
 | --- | --- | --- |
 | 安裝或更新 | [Releases](https://github.com/togekk39/salmon-wallet-android-build/releases) 頁標為 Latest 的正式版 | 沒有經核驗的發行版就不要安裝。只選 `salmon-wallet-community-android-<version>-<sha12>.apk` |

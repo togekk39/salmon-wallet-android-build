@@ -21,6 +21,9 @@ TOOLS = SDK / "build-tools/37.0.0"
 PLATFORM = SDK / "platforms/android-37.0/android.jar"
 PACKAGE = "io.github.togekk39.salmonwallet"
 IDENTITY = [PACKAGE, "1.5.0", "77"]
+TEST_PACKAGE = PACKAGE + ".mwatest"
+TEST_IDENTITY = [TEST_PACKAGE, *IDENTITY[1:]]
+TEST_LABEL = "Salmon Wallet (Unofficial MWA Test)"
 MANIFEST = f"""
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}"
           android:versionCode="77" android:versionName="1.5.0">
@@ -44,6 +47,10 @@ MANIFEST = f"""
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="solana-wallet"/>
       </intent-filter>
+      <intent-filter>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="solana-wallet"/>
+      </intent-filter>
     </activity>
   </application>
 </manifest>
@@ -55,6 +62,36 @@ const fixture = ["https://te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod",
 
 
 class ManifestPolicy(unittest.TestCase):
+    def test_mwa_identity_and_discovery(self):
+        check = runpy.run_path(str(VERIFY))["check_manifest"]
+        badge = (f"application-label:'{TEST_LABEL}'\n"
+                 f"launchable-activity: name='{TEST_PACKAGE}.MainActivity'  label=''\n")
+        dynamic = f'<uses-permission android:name="{TEST_PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+        manifest = MANIFEST.replace(PACKAGE, TEST_PACKAGE).replace(
+            "<application ", dynamic + "<application ")
+        with patch.dict(check.__globals__, sdk=lambda tool, *_: badge if tool == "aapt" else xml):
+            xml = manifest
+            check(None, "1.5.0", 77, True)
+            with self.assertRaisesRegex(ValueError, "display name"):
+                check(None, "1.5.0", 77)
+            for old, new, reason in [
+                (TEST_PACKAGE, PACKAGE, "package"),
+                ('<category android:name="android.intent.category.DEFAULT"/>\n        <data', '<data', "secondary MWA"),
+                ("android.intent.category.BROWSABLE", "other", "MWA"),
+                ("android.intent.action.VIEW", "other", "MWA"),
+                ('".MwaActivity" android:exported="true"', '".MwaActivity" android:exported="false"', "MWA"),
+                (".MwaActivity", PACKAGE + ".MwaActivity", "MWA"),
+                (TEST_PACKAGE + ".DYNAMIC", PACKAGE + ".DYNAMIC", "unapproved"),
+                ("</application>", f'<provider android:authorities="{PACKAGE}.provider"/></application>', "provider"),
+            ]:
+                xml = manifest.replace(old, new)
+                with self.subTest(old=old), self.assertRaisesRegex(ValueError, reason):
+                    check(None, "1.5.0", 77, True)
+            badge = badge.replace(TEST_LABEL, "Salmon Wallet (Unofficial Community Build)").replace(TEST_PACKAGE, PACKAGE)
+            xml = MANIFEST.replace("</application>", f'<provider android:authorities="{TEST_PACKAGE}.provider"/></application>')
+            with self.assertRaisesRegex(ValueError, "provider"):
+                check(None, "1.5.0", 77)
+
     def test_reject_unsafe_manifest(self):
         check = runpy.run_path(str(VERIFY))["check_manifest"]
         badge = ("application-label:'Salmon Wallet (Unofficial Community Build)'\n"
@@ -106,9 +143,9 @@ class AndroidTools(unittest.TestCase):
         ]:
             subprocess.run(command, cwd=cls.work, check=True)
 
-    def fixture(self, js=JS, arm=True):
+    def fixture(self, js=JS, arm=True, base="base.apk"):
         raw = self.work / "raw.apk"
-        raw.write_bytes((self.work / "base.apk").read_bytes())
+        raw.write_bytes((self.work / base).read_bytes())
         with zipfile.ZipFile(raw, "a") as z:
             z.write(self.work / "classes.dex", "classes.dex")
             z.writestr("assets/index.android.bundle", js)
@@ -118,6 +155,47 @@ class AndroidTools(unittest.TestCase):
         app = self.work / "aligned.apk"
         subprocess.run([TOOLS / "zipalign", "-f", "-P", "16", "4", raw, app], check=True)
         return app
+
+    def test_mwa_release_profile(self):
+        (self.work / "res/values/strings.xml").write_text(
+            f'<resources><string name="app_name">{TEST_LABEL}</string></resources>')
+        (self.work / "AndroidManifest.xml").write_text(MANIFEST.replace(PACKAGE, TEST_PACKAGE))
+        subprocess.run([TOOLS / "aapt2", "compile", "--dir", "res", "-o", "mwa.zip"],
+                       cwd=self.work, check=True)
+        subprocess.run([TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", "AndroidManifest.xml",
+                        "mwa.zip", "-o", "mwa.apk"], cwd=self.work, check=True)
+        apk = self.fixture("no production config", base="mwa.apk")
+        missing = subprocess.run([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY], capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(b"missing expected production", missing.stderr)
+        apk = self.fixture(JS + '"https://api.devnet.solana.com";', base="mwa.apk")
+        data = json.loads(subprocess.check_output([VERIFY, "mwa-unsigned", apk, *TEST_IDENTITY]))
+        self.assertEqual(data["packageId"], TEST_PACKAGE)
+        self.assertTrue(data["warnings"])
+        key, signed = self.work / "mwa.p12", self.work / "mwa-signed.apk"
+        env = dict(os.environ, TEST_PASSWORD=secrets.token_hex(24))
+        options = ["-keystore", key, "-alias", "mwa", "-storepass:env", "TEST_PASSWORD"]
+        subprocess.run(["keytool", "-genkeypair", *options, "-keyalg", "RSA", "-keysize", "2048",
+                        "-dname", "CN=Disposable MWA fixture", "-validity", "1"],
+                       env=env, check=True, capture_output=True)
+        pin = hashlib.sha256(subprocess.check_output(["keytool", "-exportcert", *options], env=env)).hexdigest()
+        subprocess.run([TOOLS / "apksigner", "sign", "--ks", key, "--ks-pass", "env:TEST_PASSWORD",
+                        "--v1-signing-enabled", "false", "--v4-signing-enabled", "false",
+                        "--out", signed, apk], env=env, check=True)
+        result = json.loads(subprocess.check_output([VERIFY, "mwa-signed", signed, *TEST_IDENTITY, pin]))
+        self.assertEqual(result["certificateSha256"], pin)
+        self.assertEqual(result["warnings"], data["warnings"])
+        for mode, file, identity, cert in [
+            ("mwa-signed", signed, TEST_IDENTITY, ["0" * 64]),
+            ("mwa-signed", signed, IDENTITY, [pin]),
+            ("signed", signed, TEST_IDENTITY, [pin]),
+            ("unsigned", apk, TEST_IDENTITY, []),
+            ("candidate", apk, TEST_IDENTITY, []),
+            ("mwa-unsigned", apk, IDENTITY, []),
+        ]:
+            with self.subTest(mode=mode):
+                self.assertNotEqual(subprocess.run([VERIFY, mode, file, *identity, *cert],
+                                                   capture_output=True).returncode, 0)
 
     def test_quarantine(self):
         apk = self.fixture(JS + 'const unsafe = "http://127.0.0.1:8081/staging";')

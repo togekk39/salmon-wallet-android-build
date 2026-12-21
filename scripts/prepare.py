@@ -49,9 +49,19 @@ def prepare(sha, version, code):
     patch = patch.replace('     "version": "1.5.0",', f'     "version": "{version}",')
     patch = patch.replace('+      "versionCode": 1,', f'+      "versionCode": {code},')
     subprocess.run(["git", "apply", "--whitespace=error", "-"], input=patch, text=True, check=True)
+    package = POLICY["applicationId"]
+    if os.environ.get("CHANNEL") == "mwa-test":
+        preview = json.loads((ROOT / "config/mwa-test.json").read_text())
+        require(preview["repository"] == POLICY["repository"] and preview["sha"] == sha
+                and preview["version"] == version and preview["versionCode"] == code == 1
+                and preview["applicationId"] == package + ".mwatest", "Wrong MWA test source or identity")
+        subprocess.run(["git", "apply", "--whitespace=error", ROOT / "tests/mwa/identity.patch"], check=True)
+        package = preview["applicationId"]
+        require(json.loads((mobile / "app.json").read_text())["expo"]["name"] == preview["label"],
+                "Incorrect MWA test label")
     app = json.loads((mobile / "app.json").read_text())["expo"]
     require(app["version"] == version and app["android"]["versionCode"] == code
-            and app["android"]["package"] == POLICY["applicationId"]
+            and app["android"]["package"] == package
             and app["updates"] == {"enabled": False} and "eas" not in app["extra"]
             and "owner" not in app, "Community patch did not apply as expected")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("EXPO_", "VITE_", "EAS_"))}

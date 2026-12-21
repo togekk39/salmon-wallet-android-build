@@ -15,6 +15,8 @@ python3 -I scripts/verify-apk.py signed "$signed" "$package" "$version" "$code" 
 - `unsigned` 供簽署前使用。有任何端點警告都會停止。
 - `signed` 只接受符合指定指紋的單一簽署者，且必須通過 `apksigner verify --verbose --print-certs` 的 v2 和 v3 驗證。拒絕 Android Debug 憑證。
 
+僅 [MWA 整合測試](MWA-TEST.md) 使用獨立的 `mwa-unsigned` 和 `mwa-signed` 模式，限定測試包名與標籤，保留既有端點警告，同時要求正式端點存在。正式簽署腳本不接受該身分。
+
 ## 檢查範圍
 
 1. 檢查 ZIP 項目、DEX 與 JS bundle 是否存在、arm64-v8a 原生程式庫 ELF 標頭及 `zipalign -c -P 16 4`。未簽署檔不能含既有簽章區塊或 JAR 簽章。若 Gradle 輸出尚未對齊，須先在建置階段對齊，才能計算供核准的雜湊。

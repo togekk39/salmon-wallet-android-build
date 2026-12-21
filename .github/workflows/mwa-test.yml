@@ -1,0 +1,99 @@
+name: Installable MWA test (unofficial)
+on:
+  workflow_dispatch:
+  # This owner-requested preview is also buildable before the workflow reaches main.
+  push:
+    branches: [codex/android-community-release]
+    paths: [config/mwa-test.json]
+permissions:
+  contents: read
+concurrency:
+  group: mwa-test-package
+  cancel-in-progress: false
+jobs:
+  select:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/codex/android-community-release'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: source
+        run: |
+          set -euo pipefail
+          sha=$(jq -er .sha config/mwa-test.json)
+          version=$(jq -er .version config/mwa-test.json)
+          [[ $sha =~ ^[a-f0-9]{40}$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'sha=%s\nversion=%s\n' "$sha" "$version" >> "$GITHUB_OUTPUT"
+  build:
+    needs: select
+    uses: ./.github/workflows/build-android.yml
+    with:
+      channel: mwa-test
+      sha: ${{ needs.select.outputs.sha }}
+      version: ${{ needs.select.outputs.version }}
+      code: '1'
+  test-package:
+    needs: [select, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CHANNEL: mwa-test
+      PIN: ${{ needs.select.outputs.sha }}
+      VERSION: ${{ needs.select.outputs.version }}
+      CODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Require the exact artifact ID produced by the build
+        env:
+          APK_ID: ${{ needs.build.outputs.artifact_id }}
+        run: '[[ $APK_ID =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - name: Verify this run's test identity and sign with a dedicated one-build key
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/sign-mwa-test.sh
+      - name: Install the signed APK offline and check discovery from a second Android app
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/*.apk
+      - name: Recheck the exact bytes for download
+        working-directory: work/mwa-signed
+        run: sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: work/mwa-signed/*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mwa-test-info-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/mwa-signed/SHA256SUMS.txt
+            work/mwa-signed/test-info.json
+            LICENSE
+            NOTICE
+          if-no-files-found: error
+          retention-days: 14
