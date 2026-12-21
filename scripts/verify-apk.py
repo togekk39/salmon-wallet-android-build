@@ -35,6 +35,12 @@ PRODUCTION = {
     b"https://d1fh2pwo7kzely.cloudfront.net",
     b"https://api.mainnet-beta.solana.com",
 }
+DIRECT = {
+    b"https://api.mainnet-beta.solana.com", b"https://api.devnet.solana.com",
+    b"https://api.testnet.solana.com", b"https://blockstream.info/api", b"https://mempool.space/api",
+}
+RETIRED = (b"te4x28v8e0.execute-api", b"vdlgzf8qjd.execute-api", b"d1fh2pwo7kzely.cloudfront",
+           b"static.salmonwallet.io", b"api.salmonwallet.io", b"mobile-release.json", b"/v1/events")
 NONPROD = re.compile(
     rb"(?:https?|wss?)://[a-z0-9/:._%?&=~@-]{0,256}"
     rb"(localhost|127\.[0-9]+\.|10\.0\.2\.2|\[::1\]|0\.0\.0\.0|"
@@ -192,11 +198,12 @@ def check_mwa_entry(entry, header):
             "unexpected MWA private key material")
 
 
-def scan(archive, entry, findings, require_production=False):
+def scan(archive, entry, findings, require_production=False, direct=False):
     """Inspect Android UTF-16 strings and ASCII literals without extracting files."""
     name = entry.filename
     kind = "JS bundle" if name == BUNDLE else "DEX" if name.endswith(".dex") else "other resources"
-    missing = PRODUCTION.copy()
+    required_urls = DIRECT if direct else PRODUCTION
+    missing = required_urls.copy()
     previous = b""
     with archive.open(entry) as stream:
         while chunk := stream.read(1024 * 1024):
@@ -206,7 +213,10 @@ def scan(archive, entry, findings, require_production=False):
             previous = data[-1024:]
             normalized = data.lower().replace(b"\0", b"").replace(b"\\/", b"/")
             if name == BUNDLE:
-                missing -= {url for url in PRODUCTION if url in normalized}
+                missing -= {url for url in required_urls if url in normalized}
+            if direct:
+                for retired in RETIRED:
+                    require(retired not in normalized, "retired endpoint marker in " + kind + ": " + retired.decode())
             for match in NONPROD.finditer(normalized):
                 findings.add(f"{kind} contains endpoint marker {match[1].decode('ascii')}")
     if name == BUNDLE and missing:
@@ -214,7 +224,7 @@ def scan(archive, entry, findings, require_production=False):
         findings.add("JS bundle missing expected production URL(s) " + ", ".join(x.decode() for x in sorted(missing)))
 
 
-def check_archive(apk, signed, require_production=False):
+def check_archive(apk, signed, require_production=False, direct=False):
     findings, abis = set(), set()
     with zipfile.ZipFile(apk) as z:
         entries = z.infolist()
@@ -250,7 +260,7 @@ def check_archive(apk, signed, require_production=False):
                         hdr = so.read(20)
                     require(hdr.startswith(b"\x7fELF\x02\x01") and hdr[16:20] == b"\x03\x00\xb7\x00",
                             "invalid arm64 library header")
-            scan(z, entry, findings, require_production)
+            scan(z, entry, findings, require_production, direct)
         require(z.getinfo(BUNDLE).file_size > 0, "empty JS bundle")
         require("arm64-v8a" in abis, "missing arm64-v8a")
     return sorted(abis), sorted(findings)
@@ -267,7 +277,7 @@ def verify(args):
         require(re.fullmatch(r"[a-f0-9]{64}", args.pin or ""), "expected lowercase certificate SHA-256")
     else:
         require(args.pin is None, "unsigned APK must not have a certificate")
-    abis, warnings = check_archive(apk, signed, require_production=mwa_test)
+    abis, warnings = check_archive(apk, signed, require_production=mwa_test, direct=mwa_test and args.code >= 7)
     if args.mode != "candidate" and not mwa_test:
         require(not warnings, "production checks failed " + json.dumps(warnings))
     sdk("zipalign", "-c", "-P", "16", "4", apk)

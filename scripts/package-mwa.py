@@ -65,10 +65,15 @@ def package(env):
             and apk["versionCode"] == expected["versionCode"], "APK differs from emulator input")
     # The pin identifies the owner's future signing key. CI's emulator key is disposable.
     patches = PATCHES + ((SEED_PATCH,) if expected["versionCode"] >= 6 else ())
+    public = CONFIG["public_config"]
+    if expected["versionCode"] >= 7:
+        patches += ("patches/mwa/05-direct-rpc.patch",)
+        public = {k: v for k, v in public.items() if k not in {
+            "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,
                 certificateSha256=policy["certificateSha256"], sha256=apk["sha256"], signed=False,
                 abi=apk["abi"], permissions=apk["permissions"], warnings=apk["warnings"],
-                tools=tools, publicConfig=CONFIG["public_config"],
+                tools=tools, publicConfig=public,
                 patches={name: digest(ROOT / name) for name in patches},
                 runUrl=f"https://github.com/{REPO}/actions/runs/{expected['runId']}",
                 mwaVerified=True, upgradeVerified=True,

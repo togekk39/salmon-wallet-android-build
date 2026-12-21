@@ -147,6 +147,12 @@ def network_connected():
 def catalog():
     """The runner supplies a host-restricted CONNECT proxy. Keep TLS intact."""
     offline()
+    if smoke.installed()[0] >= 7:
+        try:
+            yield
+        finally:
+            offline()
+        return
     counter = Path(os.environ["CATALOG_COUNT"])
     initial = int(counter.read_text())
     proxy = adb("shell", "settings get global http_proxy")
@@ -406,6 +412,13 @@ def upgrade(path, password):
     print("PASS retained lock unlocked and home visible", flush=True)
     if new >= 6:
         check_phrase_lengths()
+    if new >= 7:
+        require_test_avd()
+        check(adb("shell", "pm clear --user 0 " + WALLET) == "Success", "fresh direct install")
+        create(password)
+        offline()
+        session(password)
+        print("PASS direct release created and authorized a new wallet with external networking off", flush=True)
 
 
 def require_test_avd():

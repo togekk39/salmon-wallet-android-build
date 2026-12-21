@@ -1,0 +1,221 @@
+name: Direct RPC Android acceptance
+on:
+  push:
+    branches: [codex/direct-rpc]
+    paths: [patches/mwa/05-direct-rpc.patch, .github/workflows/direct-build.yml, scripts/assemble.sh, scripts/prepare.py]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: direct-rpc-acceptance
+  cancel-in-progress: false
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: 22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+  VERSION: '1.5.0'
+  CODE: '7'
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh build
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: scripts/build-android.sh "$PIN" "$VERSION" "$CODE"
+        env:
+          DIRECT_DEBUG: "true"
+      - id: upload
+        if: ${{ !cancelled() && hashFiles('work/output/SHA256SUMS.txt') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: direct-unsigned-c7-${{ github.run_attempt }}
+          path: |
+            work/output/unsigned.apk
+            work/output/tools.json
+            work/output/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: direct-debug-c7-${{ github.run_attempt }}
+          path: work/debug/debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - run: |
+          mkdir work/parts
+          split -d -a 1 -n 6 work/output/unsigned.apk work/parts/release-
+          split -d -a 1 -n 8 work/debug/debug.apk work/parts/debug-
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-0-${{ github.run_attempt }}
+          path: work/parts/release-0
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-1-${{ github.run_attempt }}
+          path: work/parts/release-1
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-2-${{ github.run_attempt }}
+          path: work/parts/release-2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-3-${{ github.run_attempt }}
+          path: work/parts/release-3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-4-${{ github.run_attempt }}
+          path: work/parts/release-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-5-${{ github.run_attempt }}
+          path: work/parts/release-5
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-0-${{ github.run_attempt }}
+          path: work/parts/debug-0
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-1-${{ github.run_attempt }}
+          path: work/parts/debug-1
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-2-${{ github.run_attempt }}
+          path: work/parts/debug-2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-3-${{ github.run_attempt }}
+          path: work/parts/debug-3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-4-${{ github.run_attempt }}
+          path: work/parts/debug-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-5-${{ github.run_attempt }}
+          path: work/parts/debug-5
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-6-${{ github.run_attempt }}
+          path: work/parts/debug-6
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: debug-7-${{ github.run_attempt }}
+          path: work/parts/debug-7
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+  verify:
+    needs: compile
+    if: ${{ !cancelled() && needs.compile.outputs.artifact_id != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    env:
+      OLD_CODE: '6'
+      OLD_VERSION: '1.5.0'
+      OLD_DIGEST: e997f2ab31f2ab7bc2ca322a977b116401ec27509e4dc524de260cc06a6f5a3f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - env:
+          CURRENT_ID: ${{ needs.compile.outputs.artifact_id }}
+          PRIOR_ID: '17439033660'
+        run: '[[ $CURRENT_ID =~ ^[1-9][0-9]*$ && $PRIOR_ID =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.compile.outputs.artifact_id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50799928419'
+          artifact-ids: '17439033660'
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - id: pair
+        name: Verify previous and new inputs and sign disposable installation copies
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          file=unsigned.apk
+          if [[ $OLD_CODE == 4 && -n $OLD_DIGEST ]]; then file=upgrade.apk; fi
+          mv "work/previous/$file" work/previous/previous.apk
+          scripts/sign-mwa-test.sh
+          echo "digest=$(sha256sum work/input/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Build independent MWA dApp
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: tests/mwa-client/build.sh
+      - name: Verify Devnet authorization, update, retained wallet and launcher unlock
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk

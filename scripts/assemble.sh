@@ -37,6 +37,15 @@ python3 "$root/scripts/verify-apk.py" "$mode" "$out/unsigned.apk" "$pkg" "$1" "$
 jq --arg javac "$java_version" --arg rnJavac "$rn_java" '. + {javac:$javac,rnJavac:$rnJavac} | del(.pnpmSha512)' "$tools" > "$out/tools.json"
 (cd "$out" && sha256sum unsigned.apk tools.json > SHA256SUMS.txt)
 
+if [[ ${DIRECT_DEBUG:-} == true ]]; then
+  df -h .
+  "${gradle[@]}" :app:assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64
+  mkdir -p "$root/work/debug"
+  cp app/build/outputs/apk/debug/app-debug.apk "$root/work/debug/debug.apk"
+  "$ANDROID_HOME/build-tools/$(jq -r .buildTools "$tools")/apksigner" verify "$root/work/debug/debug.apk"
+  sha256sum "$root/work/debug/debug.apk" "$out/unsigned.apk"
+fi
+
 # Scheduled MWA uses the previously verified APK as the upgrade source.
 if [[ ${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true ]]; then exit 0; fi
 

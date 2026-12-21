@@ -64,6 +64,11 @@ def prepare(sha, version, code):
             if code >= 6:
                 subprocess.run(["git", "apply", "--whitespace=error",
                                 ROOT / "patches/mwa/04-seed-length.patch"], check=True)
+            if code >= 7:
+                subprocess.run(["git", "apply", "--whitespace=error",
+                                ROOT / "patches/mwa/05-direct-rpc.patch"], check=True)
+                public = {k: v for k, v in public.items() if k not in {
+                    "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
         else:
             require(preview["sha"] == sha and preview["version"] == version
                     and preview["versionCode"] == code and preview["upgradeVersionCode"] == code + 1 <= MAX_CODE,
