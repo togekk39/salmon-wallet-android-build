@@ -10,7 +10,7 @@ env:
   CI: 'true'
   MWA_AUTOMATIC: 'true'
   CHANNEL: mwa-test
-  PIN: d8ca47db6d9e4d16091184f1c94b98623c515765
+  PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
   VERSION: '1.5.0'
   CODE: '8'
 jobs:
@@ -21,7 +21,7 @@ jobs:
     with:
       automatic: true
       channel: mwa-test
-      sha: d8ca47db6d9e4d16091184f1c94b98623c515765
+      sha: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
       version: '1.5.0'
       code: '8'
   verify:
@@ -31,8 +31,8 @@ jobs:
     env:
       OLD_CODE: '7'
       OLD_VERSION: '1.5.0'
-      PRIOR_RUN: '50905741480'
-      PRIOR_RECIPE: 511dbd08dfbb235f7e93437532fe95a793a4db09
+      PRIOR_RUN: '50906309194'
+      PRIOR_RECIPE: 93b786daa9f2f67d0ee7dc7adc6b6fdeea9bfc58
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
