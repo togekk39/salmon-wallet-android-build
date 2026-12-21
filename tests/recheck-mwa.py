@@ -51,6 +51,10 @@ def reproduce(args):
         recipe = {"buildRun": args.run, "recipe": args.recipe, "upstream": BUILD["sha"]}
     else:
         recipe = json.loads((EVIDENCE / "inputs.json").read_text())
+        # The last verified pair and the next candidate may have different codes.
+        codes = tuple(recipe[key]["versionCode"] for key in NAMES)
+        require(codes[0] > 0 and codes[0] + 1 == codes[1] <= POLICY["lastSignedCode"],
+                "Unrecorded APK sequence")
     require(recipe["upstream"] == BUILD["sha"] and re.fullmatch("[0-9a-f]{40}", recipe["recipe"])
             and recipe["buildRun"] > 0, "Unexpected source")
     out = args.output

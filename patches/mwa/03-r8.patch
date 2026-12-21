@@ -1,0 +1,13 @@
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -14 +14,10 @@
+ # Add any project specific keep options here:
++
++# MWA-only test build: Android 36 rejects the optimized session path at runtime.
++# Preserve the bridge, protocol and transport types. Keep shrinking and
++# obfuscation for the rest of this release build, but skip optimizer rewrites.
++-dontoptimize
++-keep class com.solanamobile.mobilewalletadapterwalletlib.** { *; }
++-keep class com.solana.mobilewalletadapter.** { *; }
++-keep class org.java_websocket.** { *; }
++-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*

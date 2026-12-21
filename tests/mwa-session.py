@@ -196,12 +196,22 @@ def diagnose():
         "wallet-process": r"Process: io[.]github[.]togekk39[.]salmonwallet[.]mwatest,",
         "client-process": r"Process: io[.]github[.]togekk39[.]mwaclient,",
         "null-pointer": r"NullPointerException",
+        "verifier": r"VerifyError",
+        "incompatible-return": r"returning.*but expected",
+        "access-type": r"cannot access|illegal access",
+        "register": r"register [a-z0-9]+ has type",
+        "unresolved-type": r"Unresolved Reference|unresolved type",
+        "initializer": r"uninitialized|Uninitialized",
+        "invalid-receiver": r"not instance of|not assignable|not a subtype",
     }
     script = ";".join(f"s@^.*({pattern}).*$@{key}@p" for key, pattern in flags.items())
     raw = adb("shell", f"logcat -d -b main -b crash -v brief | sed -nE '{script}' | sort -u")
     print("Android events", sorted(set(raw.splitlines()) & flags.keys()), flush=True)
     # Read exception class and method identifiers only. Drop messages and arguments on device.
     traces = adb("shell", r"""logcat -d -b crash -v raw -s AndroidRuntime:E | sed -nE '
+s/.*Verifier rejected class ([A-Za-z_$.0-9]+):.*/\1/p
+s/.*[ ]([A-Za-z_$.0-9]+)[(].*failed to verify.*/\1/p
+s/.*'Reference: ([A-Za-z_$.0-9]+)'.*/\1/p
 s/^(Caused by: )?(([a-zA-Z_$0-9]+[.])+[A-Za-z0-9_$]+(Exception|Error))(:.*)?$/\2/p
 s/^[[:space:]]+at ((com[.]solana|com[.]facebook|io[.]github|android[.]|java[.]|org[.]|kotlin|expo[.]|com[.]android|com[.]neovisionaries)[A-Za-z0-9_.$]+)[(].*$/\1/p' | head -40""")
     names = [s for s in traces.splitlines() if re.fullmatch(r"[a-zA-Z_$0-9.]{4,155}", s)]

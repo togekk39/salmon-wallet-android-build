@@ -73,6 +73,9 @@ def prepare(sha, version, code):
                     "--template", "../../node_modules/expo/template.tgz"], cwd=mobile, env=env, check=True)
     subprocess.run(["git", "apply", "--directory=apps/mobile/android", "--whitespace=error",
                     ROOT / "patches/02-unsigned.patch"], check=True)
+    if os.environ.get("CHANNEL") == "mwa-test":
+        subprocess.run(["git", "apply", "--directory=apps/mobile/android", "--whitespace=error",
+                        ROOT / "patches/mwa/03-r8.patch"], check=True)
     subprocess.run([ROOT / "scripts/assemble.sh", version, str(code)], env=env, check=True)
 
 
