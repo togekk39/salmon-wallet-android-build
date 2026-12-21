@@ -15,7 +15,7 @@ import {
   endpoints,
 } from "../../work/upstream/packages/shared/src/direct/endpoints";
 import { BITCOIN_NETWORKS } from "../../work/upstream/packages/shared/src/blockchain/bitcoin/networks";
-import { createTransferTransaction } from "../../work/upstream/packages/shared/src/blockchain/bitcoin/transfer";
+import { createTransferTransaction, sendBitcoin } from "../../work/upstream/packages/shared/src/blockchain/bitcoin/transfer";
 import {
   fetchUtxos,
   fetchTransactionHex,
@@ -306,6 +306,66 @@ try {
   console.log(
     "PASS two real Regtest inputs, Bech32 output 600000 sat, change 129264 sat, 736 sat fee and confirmation",
   );
+
+  // Exercise the convenience API too. Its historical unit tests have seven
+  // empty it.skip bodies. Use the isolated chain instead of synthetic UTXOs.
+  const from = { node, address, publicKey: node.publicKey };
+  const target = receive(4);
+  let prepared: Transaction | undefined;
+  const refused = await sendBitcoin(
+    BITCOIN_NETWORKS[chain], from, target, 0.001,
+    fetchUtxos, async (id, sender, raw) => {
+      assert.equal(id, chain);
+      assert.equal(sender, address);
+      prepared = Transaction.fromHex(raw);
+      // The operator removes the *only* permitted server after authorizing.
+      await endpoints.save({ ...initialPolicy(), customOnly: true, nodes: {} });
+      return broadcastTransaction(id, sender, raw);
+    }, fetchTransactionHex,
+  );
+  assert(prepared && !refused.success && refused.error);
+  assert.equal(refused.txId, prepared.getId());
+  assert.equal(submissions, 3);
+  assert.deepEqual(JSON.parse(run("getrawmempool")), []);
+  await endpoints.save({ ...initialPolicy(), customOnly: true, nodes: { [chain]: [endpoint] } });
+  await endpoints.probe(chain, endpoint);
+  assert.equal((await api.utxos(target)).length, 0);
+  console.log("PASS sendBitcoin real input, node removed before submission, failure with correct local txid, no POST");
+  const txids = new Set<string>();
+  for (const amount of [0.002, 0.003]) {
+    const paid = await sendBitcoin(
+      BITCOIN_NETWORKS[chain], from, target, amount,
+      fetchUtxos, broadcastTransaction, fetchTransactionHex,
+    );
+    assert(paid.success && paid.txId && !txids.has(paid.txId));
+    txids.add(paid.txId);
+    assert.equal(submissions, 3 + txids.size);
+    assert.deepEqual(JSON.parse(run("getrawmempool")), [paid.txId]);
+    run("generatetoaddress", "1", receive(2));
+    await waitFor(() => api.status(paid.txId!), (s) => s.confirmed);
+    const received = await waitFor(() => api.utxos(target), (list) => list.length === txids.size);
+    assert.equal(received.find((u) => u.txid === paid.txId)?.satoshis, amount * 1e8);
+  }
+  const collector = leaf(4);
+  const finalAddress = payments.p2wpkh({ pubkey: leaf(5).publicKey, network: networks.regtest }).address!;
+  const sweep = await sendBitcoin(
+    BITCOIN_NETWORKS[chain],
+    { node: collector, address: target, publicKey: collector.publicKey },
+    finalAddress, 0.0045, fetchUtxos, broadcastTransaction, fetchTransactionHex,
+  );
+  assert(sweep.success && sweep.txId && finalAddress.startsWith("bcrt1"));
+  assert.deepEqual(JSON.parse(run("getrawmempool")), [sweep.txId]);
+  run("generatetoaddress", "1", receive(2));
+  await waitFor(() => api.status(sweep.txId!), (s) => s.confirmed);
+  const mined = Transaction.fromHex(await api.hex(sweep.txId));
+  assert.equal(mined.getId(), sweep.txId);
+  assert.deepEqual(new Set(mined.ins.map((i) => Buffer.from(i.hash).reverse().toString("hex"))), txids);
+  assert.equal(mined.ins.length, 2);
+  assert.equal((await api.utxos(finalAddress))[0].satoshis, 450000);
+  assert.equal((await api.utxos(target))[0].satoshis, 49264);
+  assert.equal(submissions, 6);
+  assert.deepEqual(JSON.parse(run("getrawmempool")), []);
+  console.log("PASS sendBitcoin two mined sends, 200000 and 300000 sat, spend both to Bech32, fee 736 sat, no duplicate");
 } finally {
   for (const socket of streams) socket.destroy();
   proxy.close();
