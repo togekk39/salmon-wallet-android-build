@@ -8,6 +8,8 @@
             <data android:scheme="solana-wallet" />
         </intent>
     </queries>
+    <!-- Runs only through adb on the CI emulator and targets the test client itself. -->
+    <instrumentation android:name=".LockProbe" android:targetPackage="io.github.togekk39.mwaclient" />
     <application android:label="Salmon MWA test client" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"

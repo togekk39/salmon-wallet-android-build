@@ -48,9 +48,20 @@ def check(ok, reason):
         raise SystemExit("MWA check failed: " + reason)
 
 
-def screen():
+def launcher_controls():
+    # Instrument the disposable dApp only after both MWA sessions have closed.
+    raw = adb("shell", f"am instrument -w -r {CLIENT}/.LockProbe")
+    check("INSTRUMENTATION_CODE: -1" in raw.splitlines(), "launcher inspector unavailable")
+    rows = []
+    for line in raw.splitlines():
+        if line.startswith("INSTRUMENTATION_RESULT: "):
+            rows.append(line.removeprefix("INSTRUMENTATION_RESULT: ").replace("=", " ", 1))
+    return rows
+
+
+def screen(*, launcher=False):
     controls = {}
-    for row in adb("exec-out", FILTER).splitlines():
+    for row in (launcher_controls() if launcher else adb("exec-out", FILTER).splitlines()):
         parts = row.split()
         if row in LABELS:
             controls[row] = True
@@ -80,10 +91,10 @@ sed -nE '
     diagnose()
 
 
-def wait(*names, timeout=40):
+def wait(*names, timeout=40, launcher=False):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        nodes = screen()
+        nodes = screen(launcher=launcher)
         if nodes.keys() & set(names):
             return nodes
         time.sleep(0.6)
@@ -92,8 +103,8 @@ def wait(*names, timeout=40):
                      + " (known controls " + ", ".join(sorted(nodes)) + ")")
 
 
-def tap(name):
-    x, y, *_ = wait(name)[name]
+def tap(name, *, launcher=False):
+    x, y, *_ = wait(name, launcher=launcher)[name]
     adb("shell", f"input tap {x} {y}")
     time.sleep(0.7)
 
@@ -106,11 +117,11 @@ def foreground(activity):
     check(adb("shell", command) == "yes", "wrong foreground activity")
 
 
-def enter(field, password, activity="MainActivity"):
-    tap(field)
+def enter(field, password, activity="MainActivity", *, launcher=False):
+    tap(field, launcher=launcher)
     end = time.monotonic() + 16
     while time.monotonic() < end:
-        nodes = screen()
+        nodes = screen(launcher=launcher)
         if field in nodes and nodes[field][3]:
             break
         time.sleep(0.5)
@@ -368,12 +379,19 @@ def upgrade(path, password):
         check("Status: ok" in response, "launcher after upgrade")
         time.sleep(4)
         foreground("MainActivity")
-        controls = wait(smoke.LOCK, smoke.CREATE, timeout=55)
+        controls = wait(smoke.LOCK, smoke.CREATE, timeout=55, launcher=True)
         check(smoke.LOCK in controls, "expected retained lock")
         print("PASS password lock retained after upgrade", flush=True)
-        enter(smoke.LOCK, password)
-        tap("lock-unlock-button")
-        wait(smoke.HOME, timeout=90)
+        enter(smoke.LOCK, password, launcher=True)
+        tap("lock-unlock-button", launcher=True)
+        end = time.monotonic() + 90
+        while time.monotonic() < end:
+            controls = screen(launcher=True)
+            if smoke.HOME in controls and not {smoke.LOCK, "lock-overlay", "lock-screen"} & controls.keys():
+                break
+            time.sleep(0.6)
+        else:
+            raise SystemExit("Post-upgrade unlocked home unavailable: " + ", ".join(sorted(controls)))
     print("PASS retained lock unlocked and home visible", flush=True)
 
 
