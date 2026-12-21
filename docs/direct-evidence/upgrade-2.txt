@@ -16,4 +16,3 @@ PASS disposable wallet created, reached Home offline
 PASS MWA_ASSOCIATED and MWA_CAPABILITIES_OK (local association and getCapabilities)
 PASS MWA_AUTHORIZED on Devnet without transaction or message signing
 PASS direct release created and authorized a new wallet with external networking off
-

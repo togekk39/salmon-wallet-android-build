@@ -1,8 +1,8 @@
 diff --git a/apps/mobile/app/(app)/send/review.tsx b/apps/mobile/app/(app)/send/review.tsx
-index 8a164b8..e50650e 100644
+index 8a164b8..fb63ca7 100644
 --- a/apps/mobile/app/(app)/send/review.tsx
 +++ b/apps/mobile/app/(app)/send/review.tsx
-@@ -203,7 +203,7 @@ export default function SendReviewScreen() {
+@@ -203,9 +203,16 @@ export default function SendReviewScreen() {
                  layout="stacked"
                  valueFont="mono"
                  label={t('direct.mint')}
@@ -10,7 +10,147 @@ index 8a164b8..e50650e 100644
 +                value={token.address.replace(/^spl:/, '')}
                />
                <KeyValueRow layout="stacked" label={t('direct.units')} value={tokenCosts.rawUnits} />
++              {tokenCosts.permanentDelegate && (
++                <WarningNotice
++                  tone="error"
++                  title={t('direct.delegate', { address: tokenCosts.permanentDelegate })}
++                  style={styles.notice}
++                />
++              )}
                {tokenCosts.withheldUnits !== '0' && (
+                 <KeyValueRow
+                   layout="stacked"
+@@ -247,8 +254,8 @@ export default function SendReviewScreen() {
+             <WarningNotice
+               tone="error"
+               title={t(
+-                sendHook.errorDetail === 'direct.unsupported'
+-                  ? 'direct.unsupported'
++                sendHook.errorDetail?.startsWith('direct.')
++                  ? sendHook.errorDetail
+                   : 'direct.simulation'
+               )}
+               style={styles.notice}
+diff --git a/apps/mobile/src/components/PrivateImage.tsx b/apps/mobile/src/components/PrivateImage.tsx
+index 1d0da62..36affa6 100644
+--- a/apps/mobile/src/components/PrivateImage.tsx
++++ b/apps/mobile/src/components/PrivateImage.tsx
+@@ -1,31 +1,56 @@
+-import { useSyncExternalStore, type ComponentProps } from 'react';
++import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react';
+ import { Image as ExpoImage } from 'expo-image';
+ import { Image as NativeImage } from 'react-native';
+-import { endpoints, isOfficial, PRESET_AVATAR_URLS } from '@salmon/shared';
++import { fetch as expoFetch } from 'expo/fetch';
++import { endpoints, remoteImage, PRESET_AVATAR_URLS } from '@salmon/shared';
+ 
+-function allowed(source: unknown): boolean {
+-  if (typeof source === 'number') return true;
+-  if (Array.isArray(source)) return source.every(allowed);
+-  const uri = typeof source === 'string' ? source : (source as { uri?: string } | undefined)?.uri;
+-  if (!uri || typeof uri !== 'string') return false;
+-  if (PRESET_AVATAR_URLS.includes(uri)) return true;
+-  if (/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(uri) || uri.startsWith('file:///'))
+-    return true;
+-  if (!endpoints.optional?.images) return false;
+-  try {
+-    const url = new URL(uri);
+-    return url.protocol === 'https:' && !url.username && !url.password && !isOfficial(url.hostname);
+-  } catch {
+-    return false;
+-  }
++// Never give the native image loader an external URL, headers or an
++// alternate source. It could follow a redirect without consulting policy.
++function useImageSource(source: unknown) {
++  const version = useSyncExternalStore(endpoints.subscribe, endpoints.version);
++  const [image, setImage] = useState<{ version: number; uri: string; data: string }>();
++  const raw = typeof source === 'string' ? source : (source as { uri?: unknown } | undefined)?.uri;
++  const uri = typeof raw === 'string' ? raw : '';
++  const remote = endpoints.optional?.images && /^https:\/\//i.test(uri);
++  useEffect(() => {
++    if (!remote) return;
++    const stop = new AbortController();
++    void remoteImage(uri, stop.signal, expoFetch as unknown as typeof fetch)
++      .then((data) => {
++        if (!stop.signal.aborted && version === endpoints.version())
++          setImage({ uri, version, data });
++      })
++      .catch(() => {
++        if (!stop.signal.aborted) setImage(undefined);
++      });
++    return () => stop.abort();
++  }, [remote, uri, version]);
++  if (typeof source === 'number') return source;
++  if (
++    PRESET_AVATAR_URLS.includes(uri) ||
++    /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(uri) ||
++    uri.startsWith('file:///')
++  )
++    return { uri };
++  if (remote && image?.uri === uri && image.version === version) return { uri: image.data };
++  return null;
+ }
+ export function Image(props: ComponentProps<typeof ExpoImage>) {
+-  useSyncExternalStore(endpoints.subscribe, endpoints.version);
+-  return allowed(props.source) ? <ExpoImage {...props} placeholder={undefined} /> : null;
++  const source = useImageSource(props.source);
++  return source !== null ? (
++    <ExpoImage {...props} source={source} placeholder={undefined} cachePolicy="none" />
++  ) : null;
+ }
+ export function PrivateNativeImage(props: ComponentProps<typeof NativeImage>) {
+-  useSyncExternalStore(endpoints.subscribe, endpoints.version);
+-  return allowed(props.source) ? (
+-    <NativeImage {...props} src={undefined} srcSet={undefined} />
++  const source = useImageSource(props.source);
++  return source !== null ? (
++    <NativeImage
++      {...props}
++      source={source}
++      src={undefined}
++      srcSet={undefined}
++      defaultSource={undefined}
++      loadingIndicatorSource={undefined}
++    />
+   ) : null;
+ }
+diff --git a/apps/mobile/src/providers/AppProviders.tsx b/apps/mobile/src/providers/AppProviders.tsx
+index 27ba9c5..d235112 100644
+--- a/apps/mobile/src/providers/AppProviders.tsx
++++ b/apps/mobile/src/providers/AppProviders.tsx
+@@ -3,6 +3,7 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
+ import {
+   AccountsProvider,
+   createQueryClient,
++  balanceSnapshots,
+   CurrencyProvider,
+   focusManager,
+   PendingTransactionsProvider,
+@@ -16,7 +17,7 @@ import {
+ } from '@salmon/shared';
+ import { fetch as expoFetch } from 'expo/fetch';
+ import { useFonts } from 'expo-font';
+-import { useState, type ReactNode } from 'react';
++import { useEffect, useState, type ReactNode } from 'react';
+ import { AppState, Platform, useColorScheme } from 'react-native';
+ 
+ import { BiometricProvider } from '../contexts/BiometricContext';
+@@ -30,6 +31,7 @@ const fetchDirect = expoFetch as unknown as typeof fetch;
+ void endpoints.init(
+   {
+     read: (key) => SecureStore.getItemAsync(key),
++    remove: (key) => SecureStore.deleteItemAsync(key),
+     write: (key, value) =>
+       SecureStore.setItemAsync(key, value, {
+         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+@@ -101,6 +103,7 @@ export function useAppFonts() {
+  */
+ export function AppProviders({ children }: { children: ReactNode }) {
+   const [queryClient] = useState(() => createQueryClient());
++  useEffect(() => balanceSnapshots.subscribe(() => queryClient.clear()), [queryClient]);
+   // The OS reader lives here: `packages/shared` stays runtime-agnostic, so the
+   // platform's colour scheme is passed in rather than looked up inside the
+   // provider. Under the 'system' preference this is what picks the mode.
 diff --git a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts b/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
 index c629098..c8ea6a5 100644
 --- a/packages/shared/src/blockchain/solana/SolanaReadAccount.ts
@@ -35,7 +175,7 @@ index c629098..c8ea6a5 100644
        if (bIsSol) return 1;
        return (b.usdBalance || 0) - (a.usdBalance || 0);
 diff --git a/packages/shared/src/blockchain/solana/transfer.ts b/packages/shared/src/blockchain/solana/transfer.ts
-index d45551e..9503517 100644
+index d45551e..29b9f66 100644
 --- a/packages/shared/src/blockchain/solana/transfer.ts
 +++ b/packages/shared/src/blockchain/solana/transfer.ts
 @@ -58,6 +58,7 @@ import { getSetComputeUnitPriceInstruction } from '@solana-program/compute-budge
@@ -55,7 +195,21 @@ index d45551e..9503517 100644
  import type { SolanaRpc } from './networks';
  import { resolvePriorityFeeMicroLamports, toPriorityFeeLamports } from './priority-fee';
  
-@@ -389,7 +390,11 @@ async function rawTransferAmount(
+@@ -104,7 +105,12 @@ export type TransferTransactionVersion = 0 | 1;
+ 
+ export interface TransferOptions {
+   review?: boolean;
+-  onCosts?: (costs: { rentLamports: string; withheldUnits: string; rawUnits: string }) => void;
++  onCosts?: (costs: {
++    rentLamports: string;
++    withheldUnits: string;
++    rawUnits: string;
++    permanentDelegate?: string;
++  }) => void;
+   /** Simulate transaction instead of sending */
+   simulate?: boolean;
+   /** Message version to build; defaults to 0 (see `SOLANA_TRANSACTION_VERSION`) */
+@@ -389,7 +395,11 @@ async function rawTransferAmount(
    extensions: Extension[],
    amount: number,
    decimals: number,
@@ -68,7 +222,7 @@ index d45551e..9503517 100644
  ): Promise<bigint> {
    const display = await readDisplayMultiplier(rpc, extensions);
    const target = typedBaseUnits(amountText ?? amount, decimals);
-@@ -397,13 +402,16 @@ async function rawTransferAmount(
+@@ -397,13 +407,16 @@ async function rawTransferAmount(
  
    const multiplier = parseDecimal(display.multiplier);
    const shown = displayToRawAmount(target, multiplier);
@@ -91,7 +245,7 @@ index d45551e..9503517 100644
  }
  
  /**
-@@ -647,7 +655,7 @@ export async function createSplTransaction(
+@@ -647,7 +660,7 @@ export async function createSplTransaction(
  ): Promise<TransferTransactionMessage> {
    const { memo, references } = opts;
  
@@ -100,15 +254,41 @@ index d45551e..9503517 100644
  
    // The mint's owner is its token program (classic Token or Token-2022).
    const tokenProgram = await getAccountOwner(rpc, mintAddress);
-@@ -691,6 +699,7 @@ export async function createSplTransaction(
+@@ -678,6 +691,11 @@ export async function createSplTransaction(
+       ? getExtensions(unwrapOption(mint.data.extensions))
+       : [];
+   const safeMint = new Set([
++    'PausableConfig',
++    'DefaultAccountState',
++    'PermanentDelegate',
++    'ConfidentialTransferMint',
++    'TransferHook',
+     'TransferFeeConfig',
+     'ScaledUiAmountConfig',
+     'InterestBearingConfig',
+@@ -689,8 +707,20 @@ export async function createSplTransaction(
+     'TokenGroup',
+     'TokenGroupMember',
    ]);
-   if (extensions.some((e) => !safeMint.has(e.__kind))) throw new Error('direct.unsupported');
+-  if (extensions.some((e) => !safeMint.has(e.__kind))) throw new Error('direct.unsupported');
++  for (const extension of extensions) {
++    if (extension.__kind === 'NonTransferable') throw new Error('direct.nonTransferable');
++    if (!safeMint.has(extension.__kind)) throw new Error('direct.unsupported');
++    if (extension.__kind === 'PausableConfig' && extension.paused) throw new Error('direct.paused');
++    // Token-2022 encodes a disabled optional public key as 32 zero bytes.
++    if (
++      extension.__kind === 'TransferHook' &&
++      extension.programId !== '11111111111111111111111111111111'
++    )
++      throw new Error('direct.hook');
++  }
++  const delegate = extensions.find((e) => e.__kind === 'PermanentDelegate');
    let newAccount = false;
 +  const sources: { account: Address; units: bigint }[] = [];
    if (opts.review) {
      if (
        mint.programAddress !== tokenProgram ||
-@@ -698,18 +707,26 @@ export async function createSplTransaction(
+@@ -698,18 +728,29 @@ export async function createSplTransaction(
        (opts.decimals !== undefined && decimals !== opts.decimals)
      )
        throw new Error('direct.unsupported');
@@ -133,23 +313,43 @@ index d45551e..9503517 100644
 -      [destination, to],
 -    ] as const) {
 -      if (!account.exists) continue;
++    if (newAccount && extensions.some((e) => e.__kind === 'DefaultAccountState' && e.state !== 1))
++      throw new Error('direct.frozen');
 +    function validate(
 +      account: Awaited<ReturnType<typeof fetchMaybeToken>>,
 +      owner: Address,
 +      incoming: boolean
 +    ) {
++      if (account.exists && account.data.state === 2) throw new Error('direct.frozen');
        if (
 +        !account.exists ||
          account.programAddress !== tokenProgram ||
          account.data.owner !== owner ||
          account.data.mint !== mintAddress ||
-@@ -719,16 +736,50 @@ export async function createSplTransaction(
+@@ -717,18 +758,66 @@ export async function createSplTransaction(
+       )
+         throw new Error('direct.unsupported');
        for (const x of getExtensions(unwrapOption(account.data.extensions))) {
-         if (!['ImmutableOwner', 'MemoTransfer', 'TransferFeeAmount', 'CpiGuard'].includes(x.__kind))
+-        if (!['ImmutableOwner', 'MemoTransfer', 'TransferFeeAmount', 'CpiGuard'].includes(x.__kind))
++        // Only transparent balances and transparent credits are supported.
++        if (x.__kind === 'ConfidentialTransferAccount') {
++          if (incoming && !x.allowNonConfidentialCredits) throw new Error('direct.privateCredit');
++          continue;
++        }
++        if (x.__kind === 'TransferHookAccount' && !x.transferring) continue;
++        if (
++          ![
++            'ImmutableOwner',
++            'MemoTransfer',
++            'TransferFeeAmount',
++            'CpiGuard',
++            'PausableAccount',
++          ].includes(x.__kind)
++        )
            throw new Error('direct.unsupported');
 -        if (owner === to && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
 +        if (incoming && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
-+          throw new Error('direct.unsupported');
++          throw new Error('direct.memoRequired');
 +      }
 +    }
 +    if (destination.exists) validate(destination, to, true);
@@ -196,7 +396,7 @@ index d45551e..9503517 100644
  
    const instructions: Instruction[] = [
      // Idempotent ATA creation: adds the instruction to the same transaction.
-@@ -745,17 +796,6 @@ export async function createSplTransaction(
+@@ -745,30 +834,19 @@ export async function createSplTransaction(
      }),
    ];
  
@@ -214,8 +414,32 @@ index d45551e..9503517 100644
    if (opts.review && opts.onCosts) {
      let rent = 0n;
      if (newAccount) {
-@@ -778,53 +818,26 @@ export async function createSplTransaction(
++      const accountExtensions: Extension[] = [{ __kind: 'ImmutableOwner' }];
++      if (transferFeeConfig)
++        accountExtensions.push({ __kind: 'TransferFeeAmount', withheldAmount: 0n });
++      if (extensions.some((e) => e.__kind === 'PausableConfig'))
++        accountExtensions.push({ __kind: 'PausableAccount' });
++      if (extensions.some((e) => e.__kind === 'TransferHook'))
++        accountExtensions.push({ __kind: 'TransferHookAccount', transferring: false });
+       const bytes =
+         tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
+-          ? getTokenSize(
+-              transferFeeConfig
+-                ? [
+-                    { __kind: 'ImmutableOwner' },
+-                    { __kind: 'TransferFeeAmount', withheldAmount: 0n },
+-                  ]
+-                : [{ __kind: 'ImmutableOwner' }]
+-            )
++          ? getTokenSize(accountExtensions)
+           : getTokenSize();
+       rent = await rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send();
+     }
+@@ -776,55 +854,29 @@ export async function createSplTransaction(
+       rentLamports: rent.toString(),
+       withheldUnits: fee.toString(),
        rawUnits: transferAmount.toString(),
++      ...(delegate ? { permanentDelegate: delegate.delegate } : {}),
      });
    }
 -  if (transferFeeConfig) {
@@ -287,7 +511,7 @@ index d45551e..9503517 100644
    return buildTransactionMessage(rpc, signer, instructions, opts.version);
  }
  
-@@ -943,7 +956,7 @@ export async function calculateTransferFee(
+@@ -943,7 +995,7 @@ export async function calculateTransferFee(
      return null;
    }
  
@@ -296,7 +520,7 @@ index d45551e..9503517 100644
    const owner = await getAccountOwner(rpc, mintAddress);
  
    if (owner !== TOKEN_2022_PROGRAM_ADDRESS) {
-@@ -986,7 +999,7 @@ export async function requiresMemo(
+@@ -986,7 +1038,7 @@ export async function requiresMemo(
      return false;
    }
  
@@ -305,6 +529,169 @@ index d45551e..9503517 100644
    const tokenProgram = await getAccountOwner(rpc, mintAddress);
  
    if (tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS) {
+diff --git a/packages/shared/src/direct/endpoints.ts b/packages/shared/src/direct/endpoints.ts
+index 6f9f30c..44e9fe0 100644
+--- a/packages/shared/src/direct/endpoints.ts
++++ b/packages/shared/src/direct/endpoints.ts
+@@ -44,6 +44,7 @@ export const initialPolicy = (): Policy => ({
+ });
+ export interface LocalStore {
+   read: (key: string) => Promise<string | null>;
++  remove: (key: string) => Promise<void>;
+   write: (key: string, value: string) => Promise<void>;
+ }
+ export function isOfficial(host: string) {
+diff --git a/packages/shared/src/direct/images.ts b/packages/shared/src/direct/images.ts
+new file mode 100644
+index 0000000..343fa8b
+--- /dev/null
++++ b/packages/shared/src/direct/images.ts
+@@ -0,0 +1,73 @@
++import { Buffer } from 'buffer';
++import { endpoints, isOfficial } from './endpoints';
++
++const maxBytes = 2 * 1024 * 1024;
++export async function remoteImage(uri: string, signal: AbortSignal, fetcher: typeof fetch) {
++  const epoch = endpoints.signal;
++  const url = new URL(uri);
++  if (
++    !endpoints.optional?.images ||
++    uri.length > 2048 ||
++    url.protocol !== 'https:' ||
++    url.username ||
++    url.password ||
++    isOfficial(url.hostname)
++  )
++    throw Error('Image restricted');
++  const stop = new AbortController();
++  const abort = () => stop.abort();
++  const timer = setTimeout(abort, 6000);
++  signal.addEventListener('abort', abort);
++  epoch.addEventListener('abort', abort);
++  try {
++    if (signal.aborted || epoch.aborted) throw Error('Image restricted');
++    const res = await fetcher(url.href, {
++      signal: stop.signal,
++      redirect: 'error',
++      credentials: 'omit',
++      cache: 'no-store',
++      referrerPolicy: 'no-referrer',
++    });
++    if (
++      !res.ok ||
++      res.redirected ||
++      !res.body ||
++      (res.url && new URL(res.url).origin !== url.origin) ||
++      Number(res.headers.get('content-length')) > maxBytes
++    )
++      throw Error('Image refused');
++    const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
++    if (!type || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(type))
++      throw Error('Unsupported image');
++    const reader = res.body.getReader();
++    let length = 0;
++    const blocks: Uint8Array[] = [];
++    while (true) {
++      const { done, value } = await reader.read();
++      if (done) break;
++      length += value.byteLength;
++      if (length > maxBytes || stop.signal.aborted) throw Error('Image refused');
++      blocks.push(value);
++    }
++    const bytes = Buffer.concat(blocks);
++    if (
++      stop.signal.aborted ||
++      bytes.length < 12 ||
++      !(
++        (type === 'image/png' && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') ||
++        (type === 'image/jpeg' && bytes.subarray(0, 3).toString('hex') === 'ffd8ff') ||
++        (type === 'image/gif' && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString())) ||
++        (type === 'image/webp' &&
++          bytes.subarray(0, 4).toString() === 'RIFF' &&
++          bytes.subarray(8, 12).toString() === 'WEBP')
++      )
++    )
++      throw Error('Invalid image');
++    return 'data:' + type + ';base64,' + bytes.toString('base64');
++  } finally {
++    clearTimeout(timer);
++    signal.removeEventListener('abort', abort);
++    epoch.removeEventListener('abort', abort);
++    stop.abort();
++  }
++}
+diff --git a/packages/shared/src/direct/snapshots.ts b/packages/shared/src/direct/snapshots.ts
+new file mode 100644
+index 0000000..d5248ed
+--- /dev/null
++++ b/packages/shared/src/direct/snapshots.ts
+@@ -0,0 +1,66 @@
++import { endpoints } from './endpoints';
++
++// React roots share one JS runtime. Serialize index-before-data writes with
++// deletions, so even an interrupted write leaves a discoverable encrypted key.
++let generation = 0;
++let pending = Promise.resolve();
++const listeners = new Set<() => void>();
++const index = 'direct_snapshots_v1';
++const valid = /^balance_[0-9a-f]{64}$/;
++function enqueue(action: () => Promise<void>) {
++  const result = pending.then(action);
++  pending = result.catch(() => undefined);
++  return result;
++}
++function parse(raw: string | null): string[] {
++  const list = raw === null ? [] : JSON.parse(raw);
++  if (!Array.isArray(list) || list.some((k) => typeof k !== 'string' || !valid.test(k)))
++    throw Error('Invalid snapshot index');
++  return list;
++}
++export const snapshots = {
++  generation: () => generation,
++  subscribe: (listener: () => void) => {
++    listeners.add(listener);
++    return () => {
++      listeners.delete(listener);
++    };
++  },
++  async read(key: string, epoch: number) {
++    if (!valid.test(key)) throw Error('Invalid snapshot key');
++    await pending;
++    const store = endpoints.storage;
++    if (epoch !== generation || !store) return null;
++    const keys = parse(await store.read(index));
++    if (!keys.includes(key)) return null;
++    const data = await store.read(key);
++    return epoch === generation ? data : null;
++  },
++  write(key: string, value: string, epoch: number) {
++    return enqueue(async () => {
++      if (!valid.test(key)) throw Error('Invalid snapshot key');
++      const store = endpoints.storage;
++      if (!store || epoch !== generation) return;
++      const keys = parse(await store.read(index));
++      if (!keys.includes(key)) {
++        if (keys.length >= 256) throw Error('Snapshot storage is full');
++        await store.write(index, JSON.stringify([...keys, key]));
++      }
++      if (epoch === generation) await store.write(key, value);
++    });
++  },
++  // A wallet may have Solana, BTC, and multiple derived addresses. Evict
++  // all balance views on removal rather than assume an address maps 1:1.
++  clear() {
++    generation++;
++    const result = enqueue(async () => {
++      const store = endpoints.storage;
++      if (!store) return;
++      const keys = parse(await store.read(index));
++      for (const key of keys) await store.remove(key);
++      await store.remove(index);
++    });
++    listeners.forEach((listener) => listener());
++    return result;
++  },
++};
 diff --git a/packages/shared/src/direct/solana.ts b/packages/shared/src/direct/solana.ts
 index 9267168..4ca9bb1 100644
 --- a/packages/shared/src/direct/solana.ts
@@ -421,8 +808,43 @@ index 9267168..4ca9bb1 100644
      return describe(
        id,
        owner,
+diff --git a/packages/shared/src/hooks/useAccountsMutations.ts b/packages/shared/src/hooks/useAccountsMutations.ts
+index d932fe7..36259e2 100644
+--- a/packages/shared/src/hooks/useAccountsMutations.ts
++++ b/packages/shared/src/hooks/useAccountsMutations.ts
+@@ -1,5 +1,7 @@
+ import { useCallback, type Dispatch, type SetStateAction } from 'react';
+ import isEqual from 'lodash-es/isEqual';
++import { snapshots } from '../direct/snapshots';
++import { endpoints, initialPolicy } from '../direct/endpoints';
+ 
+ import { encryptMnemonics } from '../crypto/encrypt-mnemonics';
+ import {
+@@ -167,6 +169,14 @@ export function useAccountsMutations({
+     // (A reset from the lock screen has no wallets in memory; Seed Vault's
+     // own settings still list Salmon then, and the user can revoke there.)
+     seedVaultTokens.forEach(releaseSeedVaultAccess);
++    await snapshots.clear();
++    if (endpoints.storage) {
++      // Drop endpoints (including possible URL credentials) and opt-ins. Do
++      // not cause an automatic request to a public node after a private reset.
++      const prior = endpoints.current;
++      const customOnly = !prior || prior.customOnly || Object.keys(prior.nodes).length > 0;
++      await endpoints.save({ ...initialPolicy(), customOnly });
++    }
+   }, [accounts, forgetAccounts]);
+ 
+   const removeAllAccounts = useCallback(
+@@ -424,6 +434,7 @@ export function useAccountsMutations({
+             Object.values(newVault).map((secret) => ({ secret: toAccountSecret(secret) }))
+           );
+         if (release) releaseSeedVaultAccess(release);
++        await snapshots.clear();
+       }),
+     [
+       accountId,
 diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
-index d9c2d52..6a63564 100644
+index d9c2d52..a490649 100644
 --- a/packages/shared/src/hooks/useBalance.ts
 +++ b/packages/shared/src/hooks/useBalance.ts
 @@ -1,3 +1,4 @@
@@ -430,6 +852,17 @@ index d9c2d52..6a63564 100644
  /**
   * useBalance Hook
   *
+@@ -23,8 +24,8 @@
+ 
+ import { sha256 } from '@noble/hashes/sha256';
+ import { Buffer } from 'buffer';
+-import { endpoints } from '../direct/endpoints';
+-import { useCallback, useEffect, useState } from 'react';
++import { snapshots } from '../direct/snapshots';
++import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+ import { useQuery } from '@tanstack/react-query';
+ import type { SolanaReadAccount } from '../blockchain/solana';
+ import type { BitcoinAccount } from '../blockchain/bitcoin';
 @@ -132,7 +133,7 @@ async function fetchSolanaBalance(
        // Native SOL has no mint; routers identify it by the wrapped-SOL
        // pubkey. The previous literal 'solana' propagated to build requests as
@@ -439,6 +872,84 @@ index d9c2d52..6a63564 100644
        // Native SOL is the coin page `solana`, never the wrapped mint's
        // `wrapped-solana` a token-list entry may carry.
        coingeckoId: !item.mint ? 'solana' : item.coingeckoId || undefined,
+@@ -320,9 +321,26 @@ export function useBalance({
+   const accountId = account?.getReceiveAddress() ?? '';
+   const enabled = !skip && !!account && !!networkId && !!accountId;
+ 
++  // Keep offline views outside the live query and transaction builder.
++  const key =
++    'balance_' +
++    Buffer.from(sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam])))).toString(
++      'hex'
++    );
++  type Snapshot = { key: string; at: number; balance: WalletBalance };
++  const generation = useSyncExternalStore(snapshots.subscribe, snapshots.generation);
+   const query = useQuery<WalletBalance, Error>({
+     queryKey: queryKeys.balance({ accountId, networkId, includeSpam }),
+-    queryFn: () => fetchBalanceForAccount(account!, networkId, includeSpam),
++    queryFn: async ({ signal }) => {
++      const balance = await fetchBalanceForAccount(account!, networkId, includeSpam);
++      if (!signal.aborted) {
++        const entry: Snapshot = { key, at: Date.now(), balance };
++        void snapshots
++          .write(key, JSON.stringify(entry), generation)
++          .catch(() => console.warn('Snapshot unavailable'));
++      }
++      return balance;
++    },
+     enabled,
+     staleTime: 15_000,
+     refetchOnMount: 'always',
+@@ -370,26 +388,13 @@ export function useBalance({
+     await refetch();
+   }, [enabled, refetch]);
+ 
+-  // Never seed the online query or transaction builder with a snapshot.
+-  const key =
+-    'balance_' +
+-    Buffer.from(sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam])))).toString(
+-      'hex'
+-    );
+-  type Snapshot = { key: string; at: number; balance: WalletBalance };
+-  const [cached, setCached] = useState<Snapshot | null>(null);
++  const [cached, setCached] = useState<(Snapshot & { generation: number }) | null>(null);
+   useEffect(() => {
+-    if (!enabled || !endpoints.storage) return;
+-    if (query.data && query.dataUpdatedAt > 0) {
+-      const entry: Snapshot = { key, at: query.dataUpdatedAt, balance: query.data };
+-      void endpoints.storage
+-        .write(key, JSON.stringify(entry))
+-        .catch(() => console.warn('Snapshot unavailable'));
+-      return;
+-    }
++    if (!enabled) return;
++    if (query.data) return;
+     let active = true;
+-    void endpoints.storage
+-      .read(key)
++    void snapshots
++      .read(key, generation)
+       .then((raw) => {
+         if (!active || !raw) return;
+         const saved: Snapshot = JSON.parse(raw);
+@@ -400,14 +405,14 @@ export function useBalance({
+           saved.at <= Date.now() &&
+           Array.isArray(saved.balance?.items)
+         )
+-          setCached(saved);
++          setCached({ ...saved, generation });
+       })
+       .catch(() => console.warn('Snapshot unreadable'));
+     return () => {
+       active = false;
+     };
+-  }, [enabled, key, query.data, query.dataUpdatedAt]);
+-  const stored = enabled && cached?.key === key ? cached : null;
++  }, [enabled, key, query.data, query.dataUpdatedAt, generation]);
++  const stored = enabled && cached?.key === key && cached.generation === generation ? cached : null;
+   const data = query.data ?? stored?.balance;
+   const tokens = data?.items ?? [];
+   // The native item carries the chain's own name as its mint (see the three
 diff --git a/packages/shared/src/hooks/useSendFlowState.ts b/packages/shared/src/hooks/useSendFlowState.ts
 index d377629..4657198 100644
 --- a/packages/shared/src/hooks/useSendFlowState.ts
@@ -461,8 +972,37 @@ index d377629..4657198 100644
        const held = holdings.find((tok) => tok.address === mint);
        if (!held) return { ok: false, reason: 'tokenNotHeld' };
  
+diff --git a/packages/shared/src/hooks/useSendTransaction.ts b/packages/shared/src/hooks/useSendTransaction.ts
+index 93715b1..5221183 100644
+--- a/packages/shared/src/hooks/useSendTransaction.ts
++++ b/packages/shared/src/hooks/useSendTransaction.ts
+@@ -198,8 +198,11 @@ export function useSendTransaction({
+         if (!isCurrent(attempt)) return null;
+         setStatus('idle');
+         setErrorDetail(
+-          err instanceof Error && err.message === 'direct.unsupported'
+-            ? 'direct.unsupported'
++          err instanceof Error &&
++            /^direct\.(unsupported|paused|nonTransferable|hook|frozen|privateCredit|memoRequired|sourceLimit|sourceBalance)$/.test(
++              err.message
++            )
++            ? err.message
+             : 'direct.simulation'
+         );
+         setFeeEstimateFailed(true);
+diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
+index a6d2c86..be45b88 100644
+--- a/packages/shared/src/index.ts
++++ b/packages/shared/src/index.ts
+@@ -26,3 +26,6 @@ export * from './theme';
+ export * from './types';
+ export * from './utils';
+ export * from './kit';
++
++export { snapshots as balanceSnapshots } from './direct/snapshots';
++export { remoteImage } from './direct/images';
 diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
-index 27f9669..1c87ee7 100644
+index 27f9669..3d0060b 100644
 --- a/packages/shared/src/locales/en/translation.json
 +++ b/packages/shared/src/locales/en/translation.json
 @@ -1,5 +1,7 @@
@@ -473,8 +1013,22 @@ index 27f9669..1c87ee7 100644
      "networkName": "Network",
      "mint": "Mint address",
      "units": "Amount in base units",
+@@ -45,6 +47,13 @@
+     "timeout": "Timed out",
+     "rejected": "Rejected",
+     "snapshot": "Cached balance · {{time}}",
++    "paused": "Transfers are paused by the issuer.",
++    "frozen": "This account is frozen or would be frozen on creation.",
++    "nonTransferable": "The mint prohibits transfers.",
++    "hook": "Transfer blocked. The required transfer hook cannot be verified.",
++    "memoRequired": "The recipient requires a memo.",
++    "privateCredit": "The recipient does not accept transparent transfers.",
++    "delegate": "Permanent delegate {{address}} can move or burn this token.",
+     "unsupported": "Transfer blocked. This token or account has an unsupported restriction.",
+     "simulation": "Unable to verify the fee or simulate the transfer. Check the network, amount and restrictions.",
+     "retry": "Retry verification"
 diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
-index 9214237..27253f9 100644
+index 9214237..a452b07 100644
 --- a/packages/shared/src/locales/es/translation.json
 +++ b/packages/shared/src/locales/es/translation.json
 @@ -1,5 +1,7 @@
@@ -485,6 +1039,38 @@ index 9214237..27253f9 100644
      "networkName": "Red",
      "mint": "Dirección del token",
      "units": "Cantidad en unidades mínimas",
+@@ -45,6 +47,13 @@
+     "timeout": "Tiempo agotado",
+     "rejected": "Rechazado",
+     "snapshot": "Saldo guardado · {{time}}",
++    "paused": "El emisor ha pausado las transferencias.",
++    "frozen": "Esta cuenta está congelada o se congelaría al crearla.",
++    "nonTransferable": "Este token no permite transferencias.",
++    "hook": "No se puede verificar el programa adicional de transferencia.",
++    "memoRequired": "El destinatario requiere un memo.",
++    "privateCredit": "El destinatario no acepta transferencias transparentes.",
++    "delegate": "El delegado permanente {{address}} puede mover o quemar este token.",
+     "unsupported": "Transferencia bloqueada por una restricción del token o de la cuenta.",
+     "simulation": "No se pudo verificar la comisión o simular la transferencia. Revisá la red, el monto y las restricciones.",
+     "retry": "Volver a verificar"
+diff --git a/packages/shared/src/types/send.ts b/packages/shared/src/types/send.ts
+index 0934a4a..6b93dc9 100644
+--- a/packages/shared/src/types/send.ts
++++ b/packages/shared/src/types/send.ts
+@@ -42,7 +42,12 @@ export interface SendTransactionParams {
+  * Fee estimation result.
+  */
+ export interface FeeEstimateResult {
+-  tokenCosts?: { rentLamports: string; withheldUnits: string; rawUnits: string };
++  tokenCosts?: {
++    rentLamports: string;
++    withheldUnits: string;
++    rawUnits: string;
++    permanentDelegate?: string;
++  };
+   /** Fee amount in native token units (e.g., "0.000005") */
+   fee: string;
+   /** Fee amount in USD */
 diff --git a/packages/shared/src/utils/balance.ts b/packages/shared/src/utils/balance.ts
 index 8ae9f92..5ba5b72 100644
 --- a/packages/shared/src/utils/balance.ts

@@ -43,7 +43,14 @@ try:
     if program != "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" or not metadata["isInitialized"]:
         raise ValueError("Not an initialized Token-2022 mint")
     extensions = sorted(e["extension"] for e in metadata.get("extensions", []))
-    print("READ Jupiter-listed AAPLx", stock, "decimals", metadata["decimals"], "extensions", extensions)
+    print("READ Jupiter-listed AAPLx", stock, "decimals", metadata["decimals"])
+    print("READ extensions", extensions)
+    for item in metadata["extensions"]:
+        state = item.get("state", {})
+        if item["extension"] == "transferHook":
+            print("READ transfer hook installed", bool(state.get("programId")))
+        if item["extension"] == "pausableConfig":
+            print("READ paused", state.get("paused"))
 except Exception as e:
     print("Unavailable stock read", type(e).__name__, getattr(e, "code", ""))
 
@@ -63,4 +70,3 @@ for url in ("https://developers.circle.com/stablecoins/usdc-contract-addresses",
     except Exception as e:
         print("DOCUMENT unavailable", url, type(e).__name__, getattr(e, "code", ""))
     time.sleep(0.25)
-

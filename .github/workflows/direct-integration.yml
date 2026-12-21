@@ -30,7 +30,10 @@ jobs:
           git apply --whitespace=error ../../patches/mwa/05-direct-rpc.patch
           git apply --whitespace=error ../../patches/mwa/07-direct-recovery.patch
           echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Snapshot deletion and image privacy over TLS
+        run: bash tests/chain/privacy.sh
       - name: Bitcoin regtest and public Esplora testnet reads
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: bash tests/direct/bitcoin.sh
       - name: Real Esplora regtest, PSBT, broadcast, mempool and confirmation
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}

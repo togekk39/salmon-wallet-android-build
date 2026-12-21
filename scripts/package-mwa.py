@@ -35,7 +35,8 @@ def validate_review(env, policy, review):
     require(all(type(review[k]) is type(v) and review[k] == v for k, v in expected.items()),
             "Review does not belong to this candidate")
     old = review["previousCode"]
-    require(type(old) is int and policy["lastSignedCode"] <= old < expected["versionCode"] <= MAX_CODE
+    require(type(old) is int and policy["lastSignedCode"] <= old
+            and old + 1 == expected["versionCode"] <= MAX_CODE
             and ("OLD_CODE" not in env or env["OLD_CODE"] == str(old)), "Invalid update sequence")
     require(isinstance(review["files"], list) and all(isinstance(p, str) for p in review["files"]),
             "Invalid change list")
@@ -67,7 +68,8 @@ def package(env):
     patches = PATCHES + ((SEED_PATCH,) if expected["versionCode"] >= 6 else ())
     public = CONFIG["public_config"]
     if expected["versionCode"] >= 7:
-        patches += ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch")
+        patches += ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch",
+                    "patches/mwa/07-direct-recovery.patch")
         public = {k: v for k, v in public.items() if k not in {
             "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,

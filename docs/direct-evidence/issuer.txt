@@ -1,0 +1,14 @@
+https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50843105837/job/156920182328
+PASS live public USDC mint mainnet-beta EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v SPL 6 decimals, read only
+PASS live public USDC mint devnet 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU SPL 6 decimals, read only
+READ Jupiter-listed AAPLx XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp decimals 8 extensions ['confidentialTransferMint', 'defaultAccountState', 'metadataPointer', 'pausableConfig', 'permanentDelegate', 'scaledUiAmountConfig
+DOCUMENT https://developers.circle.com/stablecoins/usdc-contract-addresses 225549 mints found ['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU']
+DOCUMENT unavailable https://xstocks.com/products/aaplx HTTPError 403
+DOCUMENT unavailable https://assets.backed.fi/products/apple-xstock HTTPError 403
+DOCUMENT unavailable https://api.backed.fi/api/v1/tokens HTTPError 403
+DOCUMENT unavailable https://www.coingecko.com/en/api_terms HTTPError 403
+DOCUMENT https://docs.coingecko.com/llms.txt 51695 mints found []
+READ blockstream.info/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 181 ms
+READ blockstream.info/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 66 ms
+READ mempool.space/api 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f 225 ms
+READ mempool.space/testnet/api 000000000933ea01ad0ee984209779baaec3ced90fa3f408719526f8d77f4943 167 ms

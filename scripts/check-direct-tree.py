@@ -41,7 +41,8 @@ def main():
         pkg.write_bytes(original)
         direct_lock.verify(checkout)
         for name in ("patches/01-community.patch", "patches/mwa/04-seed-length.patch",
-                     "patches/mwa/05-direct-rpc.patch", "tests/mwa/identity.patch",
+                     "patches/mwa/05-direct-rpc.patch", "patches/mwa/07-direct-recovery.patch",
+                     "tests/mwa/identity.patch",
                      "tests/direct/upstream-unit.patch"):
             patch = (ROOT / name).read_bytes()
             if name in ("patches/01-community.patch", "tests/mwa/identity.patch"):

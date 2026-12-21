@@ -31,12 +31,12 @@ class VerifiedBundle(unittest.TestCase):
         self.review = {
             "repository": bundle.REPO, "upstream": bundle.UPSTREAM, "recipe": "a" * 40,
             "sha": "b" * 40, "versionName": "1.5.1", "versionCode": 7, "runId": 1234,
-            "previousCode": 5, "sourceOfPrevious": "archived", "files": ["apps/mobile/app.json"],
+            "previousCode": 6, "sourceOfPrevious": "archived", "files": ["apps/mobile/app.json"],
         }
         bundle.REVIEW.write_text(json.dumps(self.review))
         self.env = {
             "PIN": "b" * 40, "VERSION": "1.5.1", "CODE": "7", "GITHUB_SHA": "a" * 40,
-            "GITHUB_RUN_ID": "1234", "GITHUB_REPOSITORY": bundle.REPO, "OLD_CODE": "5",
+            "GITHUB_RUN_ID": "1234", "GITHUB_REPOSITORY": bundle.REPO, "OLD_CODE": "6",
             "EXPECTED_DIGEST": bundle.digest(self.apk),
         }
         self.report = dict(sha256=bundle.digest(self.apk), packageId=bundle.PACKAGE,
@@ -70,10 +70,19 @@ class VerifiedBundle(unittest.TestCase):
         self.assertIn("patches/mwa/03-r8.patch", info["patches"])
         seed = "patches/mwa/04-seed-length.patch"
         self.assertEqual(info["patches"][seed], bundle.digest(bundle.ROOT / seed))
-        for path in ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch"):
+        for path in ("patches/mwa/05-direct-rpc.patch", "patches/mwa/06-reviewed-lock.patch",
+                    "patches/mwa/07-direct-recovery.patch"):
             self.assertEqual(info["patches"][path], bundle.digest(bundle.ROOT / path))
         for key in ("EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"):
             self.assertNotIn(key, info["publicConfig"])
+
+    def test_reject_version_gap_even_if_review_and_job_agree(self):
+        # The phone requires prior == current - 1, even if the package was
+        # never signed on the owner's phone. Do not publish an unusable ZIP.
+        with self.assertRaises(ValueError):
+            bundle.validate_review(self.env | {"OLD_CODE": "5"},
+                json.loads((bundle.ROOT / "config/mwa-signer.json").read_text()),
+                self.review | {"previousCode": 5})
 
     def test_reject_wrong_run_or_source(self):
         for update in [

@@ -10,4 +10,3 @@ PASS offline switched back, removed only the watch-only fixture and unlocked ori
 Observed TLS destinations with responses and blocked connection counts {'api.devnet.solana.com': 0, 'api.mainnet-beta.solana.com': 0, 'api.testnet.solana.com': 0, 'blocked': 0, 'salmon': 0}
 iptables wallet packets denied outside proxy 0
 ip6tables wallet packets denied outside proxy 0
-

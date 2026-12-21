@@ -280,6 +280,9 @@ import {
   getSyncNativeInstruction,
   getTokenSize,
   getMintSize,
+  getPreInitializeInstructionsForMintExtensions,
+  getPauseInstruction,
+  getInitializeTransferHookInstruction,
   getInitializeMint2Instruction,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
@@ -342,10 +345,14 @@ for (const [program, mode] of [
   [TOKEN_2022_PROGRAM_ADDRESS, 'fee'],
   [TOKEN_2022_PROGRAM_ADDRESS, 'scaled'],
   [TOKEN_2022_PROGRAM_ADDRESS, 'blocked'],
+  [TOKEN_2022_PROGRAM_ADDRESS, 'stock'],
+  [TOKEN_2022_PROGRAM_ADDRESS, 'hook'],
 ]) {
+  const stock = mode === 'stock',
+    hook = mode === 'hook';
   const blocked = mode === 'blocked',
     charged = mode === 'fee',
-    scaled = mode === 'scaled';
+    scaled = mode === 'scaled' || stock;
   const schedule = { epoch: 0n, maximumFee: 100000n, transferFeeBasisPoints: 100 };
   const ext = blocked
     ? [{ __kind: 'NonTransferable' }]
@@ -372,7 +379,27 @@ for (const [program, mode] of [
           ]
         : undefined;
   const mint = await generateKeyPairSigner();
-  const space = BigInt(getMintSize(ext));
+  const issuer = stock
+    ? [
+        { __kind: 'PausableConfig', authority: sender.address, paused: false },
+        { __kind: 'DefaultAccountState', state: 1 },
+        {
+          __kind: 'ConfidentialTransferMint',
+          authority: sender.address,
+          autoApproveNewAccounts: true,
+          auditorElgamalPubkey: null,
+        },
+        { __kind: 'PermanentDelegate', delegate: sender.address },
+        { __kind: 'MetadataPointer', authority: sender.address, metadataAddress: mint.address },
+      ]
+    : [];
+  const transferHook = {
+    __kind: 'TransferHook',
+    authority: sender.address,
+    programId: hook ? receiver.address : '11111111111111111111111111111111',
+  };
+  const mintExtensions = stock || hook ? [...(ext ?? []), ...issuer, transferHook] : ext;
+  const space = BigInt(getMintSize(mintExtensions));
   const rent = await r.getMinimumBalanceForRentExemption(space).send();
   const [ata] = await findAssociatedTokenPda({
     owner: sender.address,
@@ -391,6 +418,16 @@ for (const [program, mode] of [
       space,
       programAddress: program,
     }),
+    ...getPreInitializeInstructionsForMintExtensions(mint.address, issuer),
+    ...(stock || hook
+      ? [
+          getInitializeTransferHookInstruction({
+            mint: mint.address,
+            authority: sender.address,
+            programId: hook ? receiver.address : null,
+          }),
+        ]
+      : []),
     ...(blocked ? [getInitializeNonTransferableMintInstruction({ mint: mint.address })] : []),
     ...(charged
       ? [
@@ -413,7 +450,7 @@ for (const [program, mode] of [
         ]
       : []),
     getInitializeMint2Instruction(
-      { mint: mint.address, decimals: 6, mintAuthority: sender.address },
+      { mint: mint.address, decimals: stock ? 8 : 6, mintAuthority: sender.address },
       { programAddress: program },
     ),
     getCreateAssociatedTokenIdempotentInstruction({
@@ -433,10 +470,10 @@ for (const [program, mode] of [
   const before = posts,
     unique = transfers.size;
   let costs;
-  const requested = scaled ? '2.469134' : '1.234567';
+  const requested = stock ? '0.02469134' : scaled ? '2.469134' : '1.234567';
   const transferOptions = {
     ...opts,
-    decimals: 6,
+    decimals: stock ? 8 : 6,
     amountText: requested,
     onCosts: (value) => {
       costs = value;
@@ -444,10 +481,14 @@ for (const [program, mode] of [
   };
   const quote = () =>
     estimateFee(r, sender, receiver.address, mint.address, Number(requested), transferOptions);
-  if (blocked) {
-    await assert.rejects(quote(), /direct.unsupported/);
+  if (blocked || hook) {
+    await assert.rejects(quote(), hook ? /direct.hook/ : /direct.nonTransferable/);
     assert.equal(posts, before);
-    console.log('PASS on-chain NonTransferable extension refused before signing');
+    console.log(
+      'PASS on-chain ' +
+        (hook ? 'active transfer hook' : 'NonTransferable') +
+        ' refused before signing',
+    );
     continue;
   }
   assert((await quote()) > 0);
@@ -470,6 +511,7 @@ for (const [program, mode] of [
     await r.getAccountInfo(dest, { encoding: 'base64', commitment: 'confirmed' }).send()
   ).value.lamports;
   assert.equal(costs.rentLamports, actualRent.toString());
+  if (stock) assert.equal(costs.permanentDelegate, sender.address);
   assert.equal(costs.rawUnits, '1234567');
   assert.equal(costs.withheldUnits, charged ? '12346' : '0');
   const net = charged ? 1222221 : 1234567;
@@ -480,7 +522,7 @@ for (const [program, mode] of [
   const balances = await solanaBalances(chain, receiver.address);
   assert.equal(balances.find((b) => b.mint === mint.address).amount, net);
   if (scaled)
-    assert.equal(Number(balances.find((b) => b.mint === mint.address).uiAmount), 2.469134);
+    assert.equal(Number(balances.find((b) => b.mint === mint.address).uiAmount), Number(requested));
   const rows = await solanaHistory(chain, receiver.address);
   assert(
     rows.transactions.some(
@@ -512,6 +554,16 @@ for (const [program, mode] of [
   });
   assert.equal(next.transactions[0].signature, transfer.txId);
   console.log('PASS token-only history missing from main address, exact delta and pagination');
+  if (stock) {
+    await submit([getPauseInstruction({ mint: mint.address, authority: sender })]);
+    await sleep(500);
+    const count = posts;
+    await assert.rejects(quote(), /direct.paused/);
+    assert.equal(posts, count);
+    console.log(
+      'PASS scaled 8-decimal transparent transfer with issuer controls, exact ATA rent, delegate disclosure and live pause refusal',
+    );
+  }
   if (mode === 'plain' || charged) {
     // Auxiliary accounts belong to the receiver but are not their ATA.
     const aux = await generateKeyPairSigner();

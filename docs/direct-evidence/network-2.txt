@@ -16,4 +16,3 @@ PASS offline receive QR view and public address control rendered
 PASS offline wallets list and account management controls
 PASS offline settings and default RPC test control reachable
 PASS no blocked or Salmon destinations during observed Release flow
-

@@ -17,4 +17,3 @@ Observed TLS destinations with responses and blocked connection counts {'api.dev
 iptables wallet packets denied outside proxy 0
 ip6tables wallet packets denied outside proxy 0
 PASS added fallback, promoted verified Mainnet to primary and tested its identity
-
