@@ -43,6 +43,9 @@ const chain = "bitcoin-regtest";
 const block0 = run("getblockhash", "0");
 assert.equal(genesis[chain], block0);
 const streams = new Set<any>();
+let loseAcknowledgement = false;
+let dropped = 0,
+  submissions = 0;
 // Transport only. Forward the original Esplora HTTP bytes through Docker
 // stdin/stdout. No port on the containers is exposed to the LAN or host.
 const proxy = createServer(
@@ -72,8 +75,28 @@ const proxy = createServer(
     });
     pipe.stdin.on("error", () => socket.destroy());
     socket.on("error", () => pipe.kill());
+    let dropNextResponse = false;
+    socket.on("data", (chunk) => {
+      if (chunk.subarray(0, 9).toString() === "POST /tx ") {
+        submissions++;
+        dropNextResponse = loseAcknowledgement;
+      }
+    });
     socket.pipe(pipe.stdin);
-    pipe.stdout.pipe(socket);
+    // Forward the original request to Esplora. Cut only the return path,
+    // only once, after the real server starts responding to the submission.
+    pipe.stdout.on("data", (chunk) => {
+      if (dropNextResponse) {
+        dropNextResponse = false;
+        loseAcknowledgement = false;
+        dropped++;
+        socket.destroy();
+      } else if (!socket.write(chunk)) {
+        pipe.stdout.pause();
+      }
+    });
+    socket.on("drain", () => pipe.stdout.resume());
+    pipe.stdout.on("end", () => socket.end());
   },
 );
 proxy.listen(0, "127.0.0.1");
@@ -184,6 +207,104 @@ try {
   );
   console.log(
     "PASS mined Esplora confirmation, exact amount received and correct change, no external network",
+  );
+  const second = await createTransferTransaction(
+    BITCOIN_NETWORKS[chain],
+    { node, address, publicKey: node.publicKey },
+    dest,
+    0.0023,
+    fetchUtxos,
+    fetchTransactionHex,
+  );
+  assert.equal(submissions, 1);
+  await endpoints.save({ ...initialPolicy(), customOnly: true, nodes: {} });
+  await assert.rejects(
+    broadcastTransaction(chain, address, second.serializedTx),
+    { code: "BROADCAST_OUTCOME_UNKNOWN" },
+  );
+  assert.deepEqual(JSON.parse(run("getrawmempool")), []);
+  assert.equal(submissions, 1);
+  console.log(
+    "PASS Esplora unavailable with custom-only, wallet refused, no mempool payment and no POST",
+  );
+  await endpoints.save({
+    ...initialPolicy(),
+    customOnly: true,
+    nodes: { [chain]: [endpoint] },
+  });
+  await endpoints.probe(chain, endpoint);
+  // Operator explicitly confirms the identical wire bytes after checking the
+  // isolated node is empty. Deliberately lose this real HTTP response.
+  loseAcknowledgement = true;
+  let proved = false;
+  try {
+    const receipt = await broadcastTransaction(
+      chain,
+      address,
+      second.serializedTx,
+    );
+    assert.equal(receipt.txId, second.txId);
+    assert.equal(receipt.success, true);
+    proved = true;
+  } catch (error) {
+    assert.equal(error.code, "BROADCAST_OUTCOME_UNKNOWN");
+  }
+  assert.equal(dropped, 1);
+  assert.equal(submissions, 2);
+  assert.deepEqual(JSON.parse(run("getrawmempool")), [second.txId]);
+  await endpoints.save({
+    ...initialPolicy(),
+    customOnly: true,
+    nodes: { [chain]: [endpoint] },
+  });
+  run("generatetoaddress", "1", receive(2));
+  await waitFor(
+    () => api.status(second.txId),
+    (s) => s.confirmed,
+  );
+  assert.equal(await api.hex(second.txId), second.serializedTx);
+  const inputs = await waitFor(
+    () => api.utxos(dest),
+    (list) => list.length === 2,
+  );
+  assert.deepEqual(inputs.map((v) => v.satoshis).sort(), [230000, 500000]);
+  console.log(
+    "PASS Esplora response lost, exactly one POST, only original txid mined, wallet result",
+    proved ? "proved via txid" : "pending verification",
+  );
+  const spending = leaf(1);
+  const bech32 = payments.p2wpkh({
+    pubkey: leaf(3).publicKey,
+    network: networks.regtest,
+  }).address!;
+  assert(bech32.startsWith("bcrt1"));
+  const multiple = await createTransferTransaction(
+    BITCOIN_NETWORKS[chain],
+    { node: spending, address: dest, publicKey: spending.publicKey },
+    bech32,
+    0.006,
+    fetchUtxos,
+    fetchTransactionHex,
+  );
+  const parsed = Transaction.fromHex(multiple.serializedTx);
+  assert.equal(parsed.ins.length, 2);
+  assert.equal(
+    730000 - parsed.outs.reduce((n, x) => n + Number(x.value), 0),
+    736,
+  );
+  const last = await broadcastTransaction(chain, dest, multiple.serializedTx);
+  assert(last.success && last.txId === multiple.txId);
+  assert.equal(submissions, 3);
+  run("generatetoaddress", "1", receive(2));
+  await waitFor(
+    () => api.status(multiple.txId),
+    (s) => s.confirmed,
+  );
+  assert.equal((await api.utxos(bech32))[0].satoshis, 600000);
+  assert.equal((await api.utxos(dest))[0].satoshis, 129264);
+  assert.deepEqual(JSON.parse(run("getrawmempool")), []);
+  console.log(
+    "PASS two real Regtest inputs, Bech32 output 600000 sat, change 129264 sat, 736 sat fee and confirmation",
   );
 } finally {
   for (const socket of streams) socket.destroy();
