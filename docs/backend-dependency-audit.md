@@ -4,23 +4,27 @@
 
 未找到 api.salmonwallet.io 的直接字面引用。真正的正式入口為 te4x28v8e0.execute-api.us-east-1.amazonaws.com/prod 及 d1fh2pwo7kzely.cloudfront.net，測試環境另有 vdlgzf8qjd.execute-api.us-east-1.amazonaws.com/staging 與同名 CDN 的 staging 路徑。只封一個域名仍會連外。
 
-| 來源 | 用途和影響 | 替代及稽核時進度 |
+| 來源 | 用途和影響 | c7 的替代、處置與缺口 |
 |---|---|---|
-| S/api/config.ts、client.ts，M/.env*.example、eas.json，建置端 config/upstream.json、scripts/{prepare,verify-apk,package-mwa}.py | API、靜態 CDN、分析網址和平台標頭。舊 APK 驗證器要求存在官方 URL。 | 待改為直接版環境與反向禁用檢查，保留歷史版驗證。 |
-| S/api/services/network.ts、hooks/useAvailableNetworks.ts、utils/{account,derived-accounts}.ts、hooks/useDataAttribution.ts | /v1/networks 遙控鏈、功能、RPC，建立、還原、解鎖、MWA 都可能等待。 | 待換本地目錄，帳戶不依網路可達性。 |
-| S/api/services/solana.ts、blockchain/solana/{SolanaReadAccount,signature-status,networks}.ts | balance、transactions 由服務彙整，餘額、掃描及歷史依賴它。直接 RPC 建立處分散。 | 待統一路由與鏈上資料。 |
-| S/blockchain/solana/{transfer,confirm,simulation*,prepared-transactions,transaction-request*,domains}.ts、core/{broadcast,signing} | SOL、SPL、ATA、費率、部分 Token-2022、域名解析、簽署已在本地。商家連結可索取未簽交易。 | 保留原簽署器，強化交易限制與網路策略。 |
-| S/api/services/bitcoin.ts、config/bitcoin-relays.ts、blockchain/bitcoin/{BitcoinAccount,transfer}.ts | 官方查 UTXO、餘額與歷史，mempool.space 和 blockstream.info 讀父交易及中繼。 | 待統一 Esplora。保留本地 PSBT 及原地址。 |
-| S/api/services/ethereum.ts、blockchain/ethereum、config/blockchains.ts | Ethplorer、LlamaRPC、Sepolia 及後端合約。ETH 不在已啟用鏈中。 | 不新增 ETH，阻止背景探索。 |
-| S/api/services/{price,exchangeRates,tokens}.ts、hooks/useBalance.ts | 法幣、走勢、幣別、搜索和驗證標記。 | 待隔離報價，不以符號推定可信 mint。 |
-| S/api/services/{staking,solana-nft,nft-transfer,nft-burn}.ts | 委託、SKR、NFT 索引及伺服器組交易。 | 待移除後端路徑。未具等價實作前拒絕，列為功能缺口。 |
-| S/api/services/{powerups,dapp}.ts、powerups/{backend,swap}/api.ts、M/src/powerups | 功能開關、dApp 資料、Swap 和其他建構器，不能信任伺服器交易。 | 待關閉未驗證建構功能，保留本地 MWA。 |
-| M/index.js、src/analytics/appAnalytics.ts、S/analytics/{transport,types}.ts | 啟動、背景轉前景、裝置能力及使用事件，選用上傳 /v1/events。 | 待移除初始化與上傳。 |
-| M/app/_layout.tsx、src/updates/{useStoreUpdateGate,useMandatoryUpdate}.ts、app.json | www.salmonwallet.io/app/mobile-release.json 最低版號、Expo OTA。 | OTA 已由 01-community.patch 停用，待移除官方更新閘門。 |
-| S/utils/{avatar,balance,transactions,url}.ts、S/hooks/useHomeShell.ts、M/src/components 下各影像元件 | static.salmonwallet.io、GitHub、IPFS、Arweave、商家與 dApp 圖片足以外洩使用時間和 IP。 | 待套用媒體策略，涵蓋舊儲存的頭像。 |
-| M/app/(auth)/password.tsx、S/{config/links,config/explorers,types/settings}.ts | 條款、FAQ、社群與區塊瀏覽器屬手動外連，外部瀏覽器獨立。 | 揭露，移除官方執行期需求。 |
-| M/plugins/{withMobileWalletAdapter,withSeedVault,withQuietDevMenu}.js、M/src/{mwa,seed-vault,security}、M/src/providers/AppProviders.tsx | 本機 dApp 通道、Seed Vault、生物辨識、網路重抓及商家 fetch。 | 保留本機通道，商家受隱私控制。沒有找到獨立 NFC 支付模組或定期上傳的 Android Worker。 |
-| 建置端 tests/catalog-tunnel.py、tests/mwa-session.py、scripts/emulator-smoke.sh | 舊測試在建立及解鎖時要求連上官方目錄。 | 須讓新版在完全斷網時通過，同時驗證舊版升級。 |
+| S/api/config.ts、client.ts，M/.env*.example、eas.json，建置端 config/upstream.json、scripts/{prepare,verify-apk,package-mwa}.py | API、靜態 CDN、分析網址和平台標頭。舊 APK 驗證器要求存在官方 URL。 | c7 移除建置端三個 URL 變數，舊 REST 與 CDN client 在送出前回報 OFFICIAL_SERVICE_DISABLED。封存版維持反向的原有驗證要求。 |
+| S/api/services/network.ts、hooks/useAvailableNetworks.ts、utils/{account,derived-accounts}.ts、hooks/useDataAttribution.ts | /v1/networks 遙控鏈、功能、RPC，建立、還原、解鎖、MWA 都可能等待。 | 本機目錄只列 Solana 三網與 Bitcoin 兩網。舊名稱與部分合併程式仍在，輸入已是本機常數。沒有透過伺服器發現 RPC。 |
+| S/api/services/solana.ts、blockchain/solana/{SolanaReadAccount,signature-status,networks}.ts | balance、transactions 由服務彙整，餘額、掃描及歷史依賴它。直接 RPC 建立處分散。 | 改由 direct/rpc.ts 及 direct/solana.ts 取得 SOL、兩種 Token Program 的帳戶與歷史。已關閉的歷史代幣帳戶可能無法發現。 |
+| S/blockchain/solana/{transfer,confirm,simulation*,prepared-transactions,transaction-request*,domains}.ts、core/{broadcast,signing} | SOL、SPL、ATA、費率、部分 Token-2022、域名解析、簽署已在本地。商家連結可索取未簽交易。 | 轉帳增加未簽模擬、完整意圖及節點設定綁定、拒絕不支援的擴充。商家協定須先啟用，僅允許 HTTPS。MWA 與 Solana Pay 的請求仍需錢包既有確認。 |
+| S/api/services/bitcoin.ts、config/bitcoin-relays.ts、blockchain/bitcoin/{BitcoinAccount,transfer}.ts | 官方查 UTXO、餘額與歷史，mempool.space 和 blockstream.info 讀父交易及中繼。 | 改走 Esplora，父交易重新計算 txid。保留原地址、PSBT 及本機費率公式。Electrum 及 Core 沒有當作 Esplora 網址使用。 |
+| S/api/services/ethereum.ts、blockchain/ethereum、config/blockchains.ts | Ethplorer、LlamaRPC、Sepolia 及後端合約。ETH 不在已啟用鏈中。 | 本機網路目錄不列 ETH，移除 Ethplorer 搜索和回退。第三方套件仍有靜態 EVM 網址。 |
+| S/api/services/{price,exchangeRates,tokens}.ts、hooks/useBalance.ts | 法幣、走勢、幣別、搜索和驗證標記。 | 餘額不再需要報價。選用 Jupiter 或 CoinGecko 美元現價，預設關閉。舊圖表、匯率與幣種詳情端點拒絕連線。 |
+| S/api/services/{staking,solana-nft,nft-transfer,nft-burn}.ts | 委託、SKR、NFT 索引及伺服器組交易。 | REST 閘門拒絕呼叫，關閉相關目錄入口。NFT 圖庫、建構及質押沒有等價的本機替代，屬功能缺口。 |
+| S/api/services/{powerups,dapp}.ts、powerups/{backend,swap}/api.ts、M/src/powerups | 功能開關、dApp 資料、Swap 和其他建構器，不能信任伺服器交易。 | 取消遙控目錄，只允許本機功能。Jupiter 僅提供報價介面，禁止送簽未知路由，尚未支援可執行的 Swap。既有 MWA 授權走本機協定。 |
+| M/index.js、src/analytics/appAnalytics.ts、S/analytics/{transport,types}.ts | 啟動、背景轉前景、裝置能力及使用事件，選用上傳 /v1/events。 | 取消啟動、首開同意頁與傳送器。舊追蹤呼叫仍有原始碼，沒有初始化傳送對象。Babel 遮蔽 app 和 shared 的一般 console 呼叫，無法涵蓋所有原生日誌。 |
+| M/app/_layout.tsx、src/updates/{useStoreUpdateGate,useMandatoryUpdate}.ts、app.json | www.salmonwallet.io/app/mobile-release.json 最低版號、Expo OTA。 | 移除開機時強制檢查。OTA 保持關閉。舊更新 hook 的原始碼仍在上游，未掛載或隨直接版 App 初始化。 |
+| S/utils/{avatar,balance,transactions,url}.ts、S/hooks/useHomeShell.ts、M/src/components 下各影像元件 | static.salmonwallet.io、GitHub、IPFS、Arweave、商家與 dApp 圖片足以外洩使用時間和 IP。 | 預設禁遠端圖，內建頭像改用資料 URI，非本機圖交由 PrivateImage 檢查。舊官方頭像不會下載。開啟外部圖片後第三方會看到來源 IP。 |
+| M/app/(auth)/password.tsx、S/{config/links,config/explorers,types/settings}.ts | 條款、FAQ、社群與區塊瀏覽器屬手動外連，外部瀏覽器獨立。 | 保留作者資訊、條款、FAQ、社群與區塊瀏覽器的手動連結。可分別失效，無須開啟即可使用核心功能。外部瀏覽器不受 App 內節點策略約束。 |
+| M/plugins/{withMobileWalletAdapter,withSeedVault,withQuietDevMenu}.js、M/src/{mwa,seed-vault,security}、M/src/providers/AppProviders.tsx | 本機 dApp 通道、Seed Vault、生物辨識、網路重抓及商家 fetch。 | 保留 Android 本機通道與商家開關。未找到獨立 NFC 支付模組或定期傳輸的 Android Worker。未進行實體硬體測試。 |
+| 建置端 tests/catalog-tunnel.py、tests/mwa-session.py、scripts/emulator-smoke.sh | 舊測試在建立及解鎖時要求連上官方目錄。 | 舊 c6 前置測試仍只讓測試帳戶接觸舊目錄。c7 改用飛航模式建立、解鎖與授權。另以全新安裝測試外連，避免把舊版本流量算入新版。 |
+
+## 改造後再查核
+
+完整的上游原始碼與這份建置專案是兩個版本庫。APK 套用的修改由 [05-direct-rpc.patch](../patches/mwa/05-direct-rpc.patch) 追蹤。參閱 [套用後的逐檔索引](direct-source-index.md)、[架構與邊界](direct-rpc.md) 及 [驗證紀錄](direct-validation.md)。索引含工具、未用服務、外部連結和註解，舊路徑仍可能存在於原始碼。實際傳輸、端點字串與可執行功能分別核對。
 
 ## 基準驗證
 

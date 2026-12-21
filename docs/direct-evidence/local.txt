@@ -1,0 +1,42 @@
+Application input     22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1
+Candidate build      7142825fa4454932172fbe18f8dec27052b0037f
+Supplemental tests   ba05657b00e3e7bbced95f4b608b1213018e798f
+
+$ python3 scripts/check-direct-tree.py
+PASS reviewed lock applied before any other changes
+PASS one extra byte on package input rejected
+PASS patch replay and license verification
+3a1ed2dd779a88c2f9de343d92261e40a9773574eb169115e9cc75aa65d6d160 package.json
+40acbe072e7e4641515fc80db02edea1b947510bb8d74ccaf1d7f6583f3c25af pnpm-lock.yaml
+75 changed application, dependency and test paths
+Independent full tree comparison with the delivered application sources passed.
+
+$ pnpm install --frozen-lockfile --offline --ignore-scripts
+Passed on the patched source tree. The optional aesscr command in micro-key-producer emitted a missing script warning.
+$ pnpm audit --json
+{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0},"dependencies":1637,"devDependencies":0,"optionalDependencies":0,"totalDependencies":1637}
+$ pnpm audit --json --prod
+{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0},"dependencies":986,"devDependencies":0,"optionalDependencies":0,"totalDependencies":986}
+
+TypeScript checks via pnpm exec tsc --noEmit in packages/shared and apps/mobile succeeded.
+Local Android expo export with reviewed dependencies (an independent local build, distinct from the APK below)
+df11189b86ed4fef8d8263514718193df0ea87f26a51ef3ff3fe43daf10adfc5  work/direct/hermes-direct-security/_expo/static/js/android/index-db4267628fa866204609687f3b42b65d.hbc
+Expected endpoint markers present 5/5, retired markers present 0/7
+
+$ python3 -m unittest discover tests -p 'test_*.py'
+Ran 68 tests in 47.377s
+OK
+actionlint + shellcheck on recipe passed
+Gitleaks 8.30.1 with redaction and ignore-gitleaks-allow
+Recipe findings 0
+Application test findings checked with @solana/kit isAddress on each flagged line
+generic-api-key apps/mobile/__tests__/app/send-screens.test.tsx line 415 — valid Solana address in test code
+generic-api-key packages/shared/src/blockchain/solana/solana-transfer.test.ts line 773 — valid Solana address in test code
+generic-api-key packages/shared/src/core/verify/solana-transaction.test.ts line 556 — valid Solana address in test code
+generic-api-key packages/shared/src/core/verify/swap-effects.test.ts line 57 — valid Solana address in test code
+generic-api-key packages/shared/src/hooks/useSendTransaction.test.tsx line 45 — valid Solana address in test code
+generic-api-key packages/shared/src/hooks/useSolanaTransactionApproval.test.ts line 18 — valid Solana address in test code
+generic-api-key packages/shared/src/powerups/payments/usePaymentsScreenLogic.test.ts line 282 — valid Solana address in test code
+generic-api-key packages/shared/src/powerups/skr/skrView.test.ts line 64 — valid Solana address in test code
+generic-api-key packages/shared/src/utils/staking.test.ts line 145 — valid Solana address in test code
+generic-api-key packages/ui/src/components/DAppApproval/TransactionEffectsCard.test.tsx line 34 — valid Solana address in test code

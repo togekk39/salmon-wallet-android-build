@@ -1,6 +1,16 @@
 # Salmon Wallet 社群 Android 建置
 
-**非官方、自行建置。** 此專案從 [Salmon Wallet V3](https://github.com/Salmon-HQ/salmon-wallet-frontend) 的完整 Git SHA 產生 Android release APK，由社群自行簽署。無法保證與 Play 版二進位相同。建置不需 EAS 雲端、Play 帳號或自架伺服器。使用錢包仍依賴上游的 API、RPC 設定及最低版本服務。
+## MWA 直接連線版
+
+此分支以既有 MWA 專用包名提供 c7 實驗版。錢包改用本機網路目錄、Solana JSON-RPC 和 Bitcoin Esplora。基本收付款不必部署伺服器或填入 API Key。開啟「Settings → Network & privacy → RPC Endpoints」管理節點。只用自有節點時，各條鏈要分別設定，未設定就無法連線。價格、第三方圖像和商家請求預設關閉。
+
+[後端盤點](docs/backend-dependency-audit.md) · [連線與交易架構](docs/direct-rpc.md) · [測試證據與缺口](docs/direct-validation.md) · [檔案清單](docs/direct-files.md)
+
+這是獨立驗收分支，沿用 12／24 詞選擇及預設 24 詞。c7 未登記到正式版本歷史，尚未通過完整驗收。請勿將測試 APK 簽進日常錢包或存入真實資產。Debug 使用測試身分並需要開發工具。Release 保持未簽署。原有主分支的排程、金鑰和更新通道均未變更。
+
+## 既有社群版及歷史建置
+
+**非官方、自行建置。** 此專案從 [Salmon Wallet V3](https://github.com/Salmon-HQ/salmon-wallet-frontend) 的完整 Git SHA 產生 Android release APK，由社群自行簽署。無法保證與 Play 版二進位相同。建置不需 EAS 雲端、Play 帳號或自架伺服器。舊通道與 c6 以前的錢包仍依賴上游 API、網路設定及最低版本服務。
 
 **初始狀態**　只有開發通道。基準 `22c5a0b9311d31cc8f2f57f6ccd553f5d03f87a1` 的 mobile 1.5.0 仍未發行。尚無可靠的官方 Android 發行 SHA，故 `stable` 為 `null`。[查核證據](docs/UPSTREAM.md) · [實測紀錄](docs/VALIDATION.md)
 
