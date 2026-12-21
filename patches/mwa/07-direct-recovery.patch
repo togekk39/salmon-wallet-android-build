@@ -31,6 +31,44 @@ index 8a164b8..fb63ca7 100644
                    : 'direct.simulation'
                )}
                style={styles.notice}
+diff --git a/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx b/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
+index 66168d0..0f98e91 100644
+--- a/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
++++ b/apps/mobile/src/components/BalanceHeader/BalanceHeader.tsx
+@@ -23,7 +23,6 @@ import {
+   formatLargeNumber,
+   getLabelValue,
+   hiddenValue,
+-  isMainnetNetworkId,
+   letterSpacing,
+   motionMs,
+   ms,
+@@ -270,12 +269,10 @@ export const BalanceHeader: React.FC<BalanceHeaderProps> = ({
+   const { usdTotal, nativeAmount, changePercent, changeAmount, loading = false } = current ?? {};
+   const currentNetworkId = current?.network.id ?? 'solana-mainnet';
+ 
+-  // A test network is priced by its native coin at the mainnet price, like a
+-  // real wallet. Where that coin has no price, the total falls back to the
+-  // native quantity, formatted exactly as the token rows format theirs,
+-  // rather than sit on an em-dash forever. Unknown is still unknown — a
+-  // balance that has not been read yet is not a zero.
+-  const isUnpricedTestNetwork = !isMainnetNetworkId(currentNetworkId) && usdTotal === undefined;
++  // A disabled or unavailable price feed must still leave the user a balance,
++  // including on Bitcoin mainnet where the market card needs a price feed.
++  // Show the native asset only. The rest of the portfolio has no known total.
++  const showNativeAmount = usdTotal === undefined;
+   const nativeSymbol = NETWORK_DISPLAY[currentNetworkId]?.symbol ?? '';
+   const nativeTotal =
+     nativeAmount === undefined ? EM_DASH : `${formatLargeNumber(nativeAmount)} ${nativeSymbol}`;
+@@ -338,7 +335,7 @@ export const BalanceHeader: React.FC<BalanceHeaderProps> = ({
+                 >
+                   {hiddenBalance
+                     ? hiddenValue
+-                    : isUnpricedTestNetwork
++                    : showNativeAmount
+                       ? nativeTotal
+                       : formatValue(usdTotal)}
+                 </Text>
 diff --git a/apps/mobile/src/components/NftsTab/NftsTab.tsx b/apps/mobile/src/components/NftsTab/NftsTab.tsx
 index 0a1738b..82ccaa6 100644
 --- a/apps/mobile/src/components/NftsTab/NftsTab.tsx
@@ -3186,7 +3224,7 @@ index 1900473..2cde626 100644
    const networks = useMemo<NetworksByBlockchain>(() => {
      const enabledApiNetworks = apiNetworks.filter((network) => network.enabled);
 diff --git a/packages/shared/src/hooks/useBalance.ts b/packages/shared/src/hooks/useBalance.ts
-index d9c2d52..d98f991 100644
+index d9c2d52..dacda72 100644
 --- a/packages/shared/src/hooks/useBalance.ts
 +++ b/packages/shared/src/hooks/useBalance.ts
 @@ -1,3 +1,4 @@
@@ -3240,7 +3278,34 @@ index d9c2d52..d98f991 100644
      throw error;
    }
  }
-@@ -320,9 +322,32 @@ export function useBalance({
+@@ -285,6 +287,15 @@ function pricedByNativeCoin(balance: WalletBalance, networkId: NetworkId): Walle
+   return { items, usdTotal, last24HoursChange, last24HoursChangePercent: percent };
+ }
+ 
++// The legacy totals helper represents an unpriced portfolio as zero USD.
++// With optional prices disabled, the native quantity is the only real figure.
++// Normalize both live reads and snapshots written by the preceding version.
++function withoutSyntheticZero(balance: WalletBalance): WalletBalance {
++  if (balance.usdTotal !== 0 || balance.items.some((item) => item.usdBalance !== undefined))
++    return balance;
++  return { items: balance.items, usdTotal: undefined };
++}
++
+ export async function fetchBalanceForAccount(
+   account: BlockchainAccount,
+   networkId: NetworkId,
+@@ -304,7 +315,9 @@ export async function fetchBalanceForAccount(
+     return fetchSolanaBalance(account as SolanaReadAccount, includeSpam);
+   })();
+ 
+-  return isMainnetNetworkId(networkId) ? balance : pricedByNativeCoin(balance, networkId);
++  return isMainnetNetworkId(networkId)
++    ? withoutSyntheticZero(balance)
++    : pricedByNativeCoin(balance, networkId);
+ }
+ 
+ // ============================================================================
+@@ -320,9 +333,32 @@ export function useBalance({
    const accountId = account?.getReceiveAddress() ?? '';
    const enabled = !skip && !!account && !!networkId && !!accountId;
  
@@ -3275,7 +3340,7 @@ index d9c2d52..d98f991 100644
      enabled,
      staleTime: 15_000,
      refetchOnMount: 'always',
-@@ -370,26 +395,13 @@ export function useBalance({
+@@ -370,26 +406,13 @@ export function useBalance({
      await refetch();
    }, [enabled, refetch]);
  
@@ -3307,12 +3372,12 @@ index d9c2d52..d98f991 100644
        .then((raw) => {
          if (!active || !raw) return;
          const saved: Snapshot = JSON.parse(raw);
-@@ -400,14 +412,14 @@ export function useBalance({
+@@ -400,14 +423,14 @@ export function useBalance({
            saved.at <= Date.now() &&
            Array.isArray(saved.balance?.items)
          )
 -          setCached(saved);
-+          setCached({ ...saved, generation });
++          setCached({ ...saved, balance: withoutSyntheticZero(saved.balance), generation });
        })
        .catch(() => console.warn('Snapshot unreadable'));
      return () => {
@@ -3377,7 +3442,7 @@ index 5820dbc..5a6015a 100644
 +  return null;
  }
 diff --git a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
-index c839585..0ebcd21 100644
+index c839585..ee8cda0 100644
 --- a/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
 +++ b/packages/shared/src/hooks/useEnsureMirrorNetworks.ts
 @@ -1,4 +1,5 @@
@@ -3387,7 +3452,12 @@ index c839585..0ebcd21 100644
  
  import { useAccountsContext } from '../contexts/AccountsContext';
  import { ensureMirrorNetworks } from '../utils/derived-accounts';
-@@ -23,6 +24,7 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+@@ -19,10 +20,11 @@ import { MIRROR_NETWORK_IDS } from '../utils/network';
+  * returns nothing for them and nothing is written.
+  */
+ export function useEnsureMirrorNetworks(enabled: boolean): void {
+-  const [accountState, accountActions] = useAccountsContext();
++  const [accountState, { editAccount }] = useAccountsContext();
    const { ready, locked, activeAccount } = accountState;
    // One attempt per wallet per session: a failure that repeats every render
    // would re-derive on every keystroke elsewhere in the app.
@@ -3395,7 +3465,7 @@ index c839585..0ebcd21 100644
    const attemptedRef = useRef<string | null>(null);
  
    useEffect(() => {
-@@ -32,13 +34,23 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+@@ -32,29 +34,45 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
      const missing = Object.keys(networksAccounts)
        .flatMap((held) =>
          held === 'solana-mainnet'
@@ -3423,12 +3493,31 @@ index c839585..0ebcd21 100644
  
      // Locking mid-derivation drops the result on the floor rather than writing
      // it after the vault closed.
-@@ -56,5 +68,5 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
+     let cancelled = false;
++    let finishedDeriving = false;
+     void (async () => {
+       try {
+         const derived = await ensureMirrorNetworks(activeAccount, missing);
++        finishedDeriving = true;
+         if (cancelled || derived.length === 0) return;
+-        await accountActions.editAccount(activeAccount.id, { newDerivedAccounts: derived });
+-      } catch (error) {
+-        console.warn('[mirror-networks] derivation failed:', error);
++        await editAccount(activeAccount.id, { newDerivedAccounts: derived });
++      } catch {
++        finishedDeriving = true;
++        console.warn('[mirror-networks] derivation failed');
+       }
+     })();
+ 
      return () => {
        cancelled = true;
++      // The containing actions object changes on unrelated renders. Depend on
++      // its stable method, and let a cancelled, unfinished attempt run again.
++      if (!finishedDeriving && attemptedRef.current === attempt) attemptedRef.current = null;
      };
 -  }, [enabled, ready, locked, activeAccount, accountActions]);
-+  }, [enabled, ready, locked, activeAccount, accountActions, revision]);
++  }, [enabled, ready, locked, activeAccount, editAccount, revision]);
  }
 diff --git a/packages/shared/src/hooks/useNetworkPowerups.ts b/packages/shared/src/hooks/useNetworkPowerups.ts
 index 977bad0..4f7a1d8 100644
