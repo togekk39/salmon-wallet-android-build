@@ -32,7 +32,7 @@ for reverse in (False,True):
     if reverse:
         mints.reverse()
     query=urllib.parse.urlencode(dict(inputMint=mints[0],outputMint=mints[1],amount=1000000 if reverse else 10000000,
-          slippageBps=50,taker=taker,wrapAndUnwrapSol='false',onlyDirectRoutes='true',maxAccounts=28))
+          slippageBps=50,taker=taker,wrapAndUnwrapSol='false',onlyDirectRoutes='true',maxAccounts=28,dexes='Whirlpool'))
     try:
         resp=json.loads(read('https://api.jup.ag/swap/v2/build?'+query))
         print('SHAPE',','.join(sorted(resp.keys()))[:540])
@@ -43,7 +43,9 @@ for reverse in (False,True):
         ix=resp['swapInstruction']
         print('ROUTER',ix['programId'],base64.b64decode(ix['data']).hex()[:190])
         print('ACCOUNTS',len(ix['accounts']), [(i, a['isWritable'],a['isSigner']) for i,a in enumerate(ix['accounts']) if a['pubkey']==taker])
-        print('FIRST',[(i,a['pubkey']) for i,a in enumerate(ix['accounts'][:15]) if a['pubkey']!=taker])
+        for i,meta in enumerate(ix['accounts']):
+            tag='USER' if meta['pubkey']==taker else meta['pubkey']
+            print('META',i,tag,meta['isWritable'],meta['isSigner'])
         print('ROUTE',[(e['swapInfo']['label'],e.get('bps'),e.get('percent')) for e in resp['routePlan']])
     except Exception as e:
         print('UNAVAILABLE',type(e).__name__,getattr(e,'code',''))

@@ -55,15 +55,6 @@ jobs:
             grep -Fq 'Received status code 429' "$RUNNER_TEMP/client-build.log" || exit 1
           done
           exit 1
-      - uses: ./.github/actions/source
-        if: matrix.test == 'payment'
-        with:
-          sha: ${{ env.PIN }}
-      - name: Build isolated Devnet fixture with pinned SDK
-        if: matrix.test == 'payment'
-        run: |
-          cd work/upstream
-          node_modules/.bin/esbuild ../../tests/devnet/fund.ts --bundle --platform=node --format=esm --packages=external --outfile=.devnet-ci.mjs
       - name: Bind to one build on this branch
         id: candidate
         env:
@@ -122,6 +113,17 @@ jobs:
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.test == 'payment'
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Isolated Devnet SDK, no upstream checkout or install scripts
+        if: matrix.test == 'payment'
+        working-directory: tests/devnet
+        run: |
+          npm audit --ignore-scripts --audit-level=low
+          npm ci --ignore-scripts --no-fund --no-audit
       - name: Install direct Release as first version and isolate external traffic
         if: matrix.test != 'upgrade'
         env:

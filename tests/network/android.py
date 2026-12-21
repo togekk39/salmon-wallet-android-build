@@ -391,7 +391,7 @@ def payment_flow(password):
     public = adb("shell", "base64 /data/user/0/" + m.CLIENT + "/files/devnet-public")
     check(re.fullmatch(r"[a-zA-Z0-9+/]{43}=", public), "public account encoding")
     def fixture(action, *args):
-        result = subprocess.run(["node", "work/upstream/.devnet-ci.mjs", action, *args],
+        result = subprocess.run(["node", "tests/devnet/fund.mjs", action, *args],
                                 input=public, text=True, stdout=subprocess.PIPE, timeout=135)
         check(result.returncode == 0, "Devnet " + action + " unavailable. No automatic resubmission")
         return result.stdout.strip()
