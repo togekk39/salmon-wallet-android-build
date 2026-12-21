@@ -30,6 +30,13 @@ jobs:
           git apply --whitespace=error ../../patches/mwa/05-direct-rpc.patch
           git apply --whitespace=error ../../patches/mwa/07-direct-recovery.patch
           echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Check offline address derivation and account restoration
+        working-directory: work/upstream
+        run: |
+          NODE_PATH="$PWD/node_modules" node_modules/.bin/esbuild ../../tests/chain/derivation.ts --bundle --platform=node --format=esm \
+            --banner:js='import {createRequire as _testCreateRequire} from "node:module"; const require=_testCreateRequire(import.meta.url)' \
+            --outfile=.check-derivation.mjs --log-level=error
+          node --no-warnings .check-derivation.mjs
       - name: Snapshot deletion and image privacy over TLS
         run: bash tests/chain/privacy.sh
       - name: Bitcoin regtest and public Esplora testnet reads
