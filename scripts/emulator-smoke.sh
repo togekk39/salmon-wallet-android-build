@@ -239,7 +239,11 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   grep -q '^Success' "$private/client" || fail 'client installation'
   tunnel=tests/catalog-tunnel.py
   if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
-    [[ $1 == work/mwa-signed/second.apk && ${CODE:-0} -ge 7 ]] || fail 'not the direct build'
+    if [[ ${DIRECT_BTC_MIGRATION:-} == true ]]; then
+      [[ $1 == work/mwa-signed/first.apk && ${CODE:-0} == 7 && ${OLD_CODE:-0} == 6 && ${DIRECT_LOCAL:-} == true && ${DIRECT_BTC:-} == true ]] || fail 'incorrect migration input'
+    else
+      [[ $1 == work/mwa-signed/second.apk && ${CODE:-0} -ge 7 ]] || fail 'not the direct build'
+    fi
     tunnel=tests/network/rpc-tunnel.py
   fi
   python3 -I "$tunnel" "$private/port" &

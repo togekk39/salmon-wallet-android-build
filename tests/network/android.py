@@ -39,6 +39,7 @@ m.IDS += ("rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-genesis
 m.IDS += ("onboarding-networks-option-solana-bitcoin", "token-row-BTC")
 local = os.getenv("DIRECT_LOCAL") == "true"
 bitcoin = os.getenv("DIRECT_BTC") == "true"
+migration = os.getenv("DIRECT_BTC_MIGRATION") == "true"
 summary = Path(os.environ["RPC_SUMMARY"])
 port = int(os.environ["RPC_PORT"])
 
@@ -54,7 +55,7 @@ def tap(name):
 def configure():
     m.require_test_avd()
     version, uid = m.smoke.installed()
-    check(1 <= port <= 65535 and version == int(os.environ["CODE"]) >= 7, "direct version/port")
+    check(1 <= port <= 65535 and version == (6 if migration else int(os.environ["CODE"])) and int(os.environ["CODE"]) >= 7, "direct version/port")
     check(uid.isdecimal() and int(uid) >= 10000, "unexpected wallet UID")
     print("Applying isolation to disposable emulator", flush=True)
     adb("root")
@@ -161,17 +162,55 @@ def import_public_vector(password):
     tap("onboarding-networks-option-solana-bitcoin" if bitcoin else "onboarding-networks-option-solana-only")
     m.enter("password-input", password, launcher=True)
     m.enter("password-confirm-input", password, launcher=True)
-    tap("password-submit-button")
     done, skip = "success-go-to-wallet-button", "biometric-skip-button"
-    controls = wait(done, skip, m.smoke.HOME, timeout=120)
+    with m.catalog():
+        tap("password-submit-button")
+        controls = wait(done, skip, m.smoke.HOME, timeout=120)
     if skip in controls:
         tap(skip)
     if m.smoke.HOME not in controls:
         tap(done)
     wait("wallet-header-copy-address", timeout=100)
     m.offline()
-    print("PASS offline BIP39 public vector import and home address control", flush=True)
+    print("PASS c6 BIP39 public vector restored with legacy catalog" if migration else
+          "PASS offline BIP39 public vector import and home address control", flush=True)
     qr()
+
+
+def migrate_btc(password):
+    # Only c6 uses its original public catalog. Do not leave the proxy,
+    # process or ADB route alive when the candidate is installed.
+    version, uid = m.smoke.installed()
+    check(local and bitcoin and migration and version == 6 and int(os.environ["CODE"]) == 7, "wrong legacy input")
+    folder = Path(os.environ["LEDGER_DIR"])
+    target = folder / "legacy-port"
+    check(not target.exists() and not (folder / "relayed").exists(), "duplicate migration")
+    os.environ["CATALOG_COUNT"] = str(folder / "relayed")
+    tunnel = subprocess.Popen([sys.executable, "-I", "tests/catalog-tunnel.py", str(target)])
+    try:
+        for _ in range(50):
+            if target.is_file() and target.stat().st_size > 0:
+                break
+            time.sleep(.2)
+        relay = int(target.read_text())
+        check(1024 <= relay < 65536 and relay != 18898, "catalog port")
+        adb("reverse", "tcp:18901", "tcp:" + str(relay))
+        adb("shell", "settings put global http_proxy 127.0.0.1:18901")
+        import_public_vector(password)
+        adb("shell", "am force-stop " + m.WALLET)
+        adb("shell", "settings put global http_proxy :0")
+        adb("reverse", "--remove", "tcp:18901")
+    finally:
+        tunnel.terminate()
+        tunnel.wait(timeout=8)
+    m.offline()
+    check(adb("shell", "settings get global http_proxy") in ("null", ":0", ""), "legacy proxy retained")
+    check("18901" not in adb("reverse", "--list"), "legacy reverse retained")
+    upgrade = Path("work/mwa-signed/second.apk")
+    check(upgrade.is_file() and not upgrade.is_symlink(), "migration input")
+    result = adb("install", "-r", str(upgrade.resolve()), timeout=180)
+    check("Success" in result.splitlines() and m.smoke.installed() == (7, uid), "legacy BTC upgrade")
+    print("PASS c6 to c7 Bitcoin in-place upgrade with same UID, catalog no longer available", flush=True)
 
 
 def rpc_modal():
@@ -573,11 +612,15 @@ def main():
     password = secrets.token_hex(16).encode("ascii")
     if bitcoin:
         check(local and os.getenv("DIRECT_PAYMENT") == "true", "unexpected BTC flow")
-        import_public_vector(password)
+        if migration:
+            migrate_btc(password)
+        else:
+            import_public_vector(password)
     else:
         m.create(password)
     m.offline()
-    wait("wallet-header-copy-address")
+    if not migration:
+        wait("wallet-header-copy-address")
     if os.getenv("DIRECT_BIOMETRIC") == "true":
         audit_log(password)
         qr()

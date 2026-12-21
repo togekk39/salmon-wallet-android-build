@@ -10,7 +10,7 @@ on:
         required: true
       cases:
         type: string
-        default: '["network","upgrade","settings","accounts","payment","bitcoin","biometric"]'
+        default: '["network","upgrade","settings","accounts","payment","bitcoin","migration","biometric"]'
 permissions:
   contents: read
   actions: read
@@ -138,9 +138,10 @@ jobs:
         if: matrix.test != 'upgrade'
         env:
           DIRECT_TRAFFIC: 'true'
-          DIRECT_PAYMENT: ${{ matrix.test == 'payment' || matrix.test == 'devnet' || matrix.test == 'bitcoin' }}
-          DIRECT_LOCAL: ${{ matrix.test == 'payment' || matrix.test == 'bitcoin' }}
-          DIRECT_BTC: ${{ matrix.test == 'bitcoin' }}
+          DIRECT_PAYMENT: ${{ matrix.test == 'payment' || matrix.test == 'devnet' || matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_LOCAL: ${{ matrix.test == 'payment' || matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_BTC: ${{ matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_BTC_MIGRATION: ${{ matrix.test == 'migration' }}
           DIRECT_BIOMETRIC: ${{ matrix.test == 'biometric' }}
           DIRECT_ACCOUNTS: ${{ matrix.test == 'accounts' }}
           DIRECT_POLICY: ${{ matrix.test == 'settings' }}

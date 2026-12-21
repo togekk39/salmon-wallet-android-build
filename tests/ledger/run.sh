@@ -23,7 +23,11 @@ if [[ ${DIRECT_BTC:-} == true ]]; then
   sleep 1
   python3 -I tests/ledger/bitcoin.py prepare
   if [[ ${CHECK_FIXTURE:-} != true ]]; then
-    scripts/emulator-smoke.sh work/mwa-signed/second.apk
+    if [[ ${DIRECT_BTC_MIGRATION:-} == true ]]; then
+      scripts/emulator-smoke.sh work/mwa-signed/first.apk
+    else
+      scripts/emulator-smoke.sh work/mwa-signed/second.apk
+    fi
   fi
   exit 0
 fi
