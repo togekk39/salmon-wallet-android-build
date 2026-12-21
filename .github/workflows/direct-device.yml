@@ -10,6 +10,6 @@ jobs:
   device:
     uses: ./.github/workflows/direct-traffic.yml
     with:
-      build: '50849314801'
-      commit: b27b3bee64c6e361cda6fba43d518ad3660fd63f
-      cases: '["migration"]'
+      build: '50853177847'
+      commit: 31613d8a9e6d10d9591aebec3c085a4582b6197e
+      cases: '["payment"]'
