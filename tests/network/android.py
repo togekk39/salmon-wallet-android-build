@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("session", Path(__file__).resolve(
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 adb, check = m.adb, m.check
-m.IDS = (*m.IDS, "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
+m.IDS = (*m.IDS, "phrase-reminder-later", "phrase-reminder-open", "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
          "balance-as-of", "home-receive-button", "receive-qr-code", "receive-copy-button",
          "wallet-header-account-switcher", "wallet-header-copy-address", "balance-load-error",
          "token-list-error", "home-loading", "rpc-endpoints", "wallet-header-settings-button",
@@ -689,11 +689,36 @@ def main():
         # Its words must not be read by the instrumentation.
         import_public_vector(password)
     else:
-        m.create(password)
+        m.create(password, defer=os.getenv("DIRECT_BIOMETRIC") == "true")
     m.offline()
     if not migration:
         wait("wallet-header-copy-address")
     if os.getenv("DIRECT_BIOMETRIC") == "true":
+        m.require_test_avd()
+        wait("phrase-reminder-later")
+        tap("phrase-reminder-later")
+        time.sleep(1)
+        check("phrase-reminder-later" not in m.screen(launcher=True), "dismissed banner")
+        print("PASS deferred recovery banner dismissed", flush=True)
+        adb("shell", "am force-stop " + m.WALLET)
+        m.smoke.start()
+        for _ in range(20):
+            if m.fingerprint_prompt() in {"session", "focus", "sensor", "systemui"}:
+                break
+            time.sleep(0.8)
+        else:
+            raise SystemExit("No biometric prompt to cancel")
+        time.sleep(1)
+        adb("shell", "input keyevent BACK")
+        wait(m.smoke.LOCK)
+        m.foreground("MainActivity")
+        check("lock-biometric-button" in m.screen(launcher=True), "missing retry after cancellation")
+        m.enter(m.smoke.LOCK, password, launcher=True)
+        tap("lock-unlock-button")
+        wait("wallet-header-copy-address", timeout=95)
+        time.sleep(3)
+        check("phrase-reminder-later" not in m.screen(launcher=True), "dismissal did not persist")
+        print("PASS cancelled Android prompt, password unlocked wallet and banner stayed dismissed", flush=True)
         audit_log(password)
         qr()
         tally, denied = report()

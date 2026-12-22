@@ -74,7 +74,7 @@ if [[ ${DIRECT_LOCAL:-} == true ]]; then
   printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2640' 'hw.lcd.density=320' >> "$config"
 fi
 if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
-  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'biometric test image'
+  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/c9-device && ${CODE:-0} == 9 ]] || fail 'biometric test image'
   sed -i '/^hw.fingerprint/d' "$ANDROID_AVD_HOME/smoke.avd/config.ini"
   echo 'hw.fingerprint=yes' >> "$ANDROID_AVD_HOME/smoke.avd/config.ini"
 fi

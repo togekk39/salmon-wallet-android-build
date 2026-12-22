@@ -1,0 +1,86 @@
+name: Android c9 Keystore and deferred backup on a disposable API 36 AVD
+on:
+  push:
+    branches: [codex/c9-device]
+    paths: [.github/workflows/c9-device.yml, scripts/emulator-smoke.sh, tests/biometric/enroll.py, tests/mwa-session.py, tests/network/android.py, 'tests/mwa-client/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  biometric:
+    if: github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/codex/c9-device'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      CI: 'true'
+      CHANNEL: mwa-test
+      MWA_AUTOMATIC: 'true'
+      PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
+      CODE: '9'
+      VERSION: '1.5.0'
+      OLD_VERSION: '1.5.0'
+      OLD_CODE: '8'
+      OLD_DIGEST: 4ee72f5bfb46d37f1b9fbf1fd61e4337692350f8808e96e71b6705ce6143aa87
+      BUILD_ID: '51033043764'
+      BUILD_COMMIT: 2c7586f2e8587db0eda6a69cb6e738a294f452f0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Compile permissionless UI probe
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash tests/network/build.sh
+      - name: Require the unique unsigned c9 input produced by the pinned main run
+        id: artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID"
+          gh api "$endpoint" | jq -e '.head_sha==env.BUILD_COMMIT and .head_branch=="main" and
+            .event=="workflow_dispatch" and .path==".github/workflows/track-upstream.yml" and
+            .head_repository.full_name==env.GITHUB_REPOSITORY'
+          gh api "$endpoint/jobs" | jq -e 'any(.jobs[]; .name=="mwa / candidate / compile" and .conclusion=="success")'
+          id=$(gh api "$endpoint/artifacts" | jq -er '
+            [.artifacts[] | select(.name==("internal-mwa-test-"+env.PIN+"-"+env.BUILD_ID+"-1") and
+            .workflow_run.head_sha==env.BUILD_COMMIT and (.expired|not))] |
+            if length==1 then .[0].id else error("expected exactly one unsigned output") end')
+          [[ $id =~ ^[1-9][0-9]*$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_ID }}
+          artifact-ids: ${{ steps.artifact.outputs.id }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50932119680'
+          artifact-ids: '17497320480'
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - name: Sign temporary installation copies with a disposable key
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          mv work/previous/unsigned.apk work/previous/previous.apk
+          scripts/sign-mwa-test.sh
+          sha256sum work/input/unsigned.apk
+      - name: Create offline without exposing a phrase, use system biometrics, cancel and use password
+        env:
+          DIRECT_TRAFFIC: 'true'
+          DIRECT_BIOMETRIC: 'true'
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/second.apk
