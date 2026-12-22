@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -69,3 +70,39 @@ class Readback(unittest.TestCase):
         self.assertNotIn(": write", inspect)
         self.assertNotIn("secrets.", inspect)
         self.assertEqual(inspect.count("GH_TOKEN"), 1)
+        self.assertIn("value: ${{ jobs.inspect.outputs.state_id }}", inspect)
+        self.assertIn("state_id: ${{ steps.state.outputs.artifact-id }}", inspect)
+        self.assertLess(inspect.index("scripts/recheck-mwa-bundle.py verify"), inspect.index("id: state"))
+        upload = inspect.split("id: state\n")[1].split("      - name:")[0]
+        self.assertIn("path: work/MWA-state-${{ steps.verified.outputs.tag }}.json", upload)
+        for option in ("archive: false", "retention-days: 90", "if-no-files-found: error"):
+            self.assertIn(option, upload)
+
+    def test_phone_file_is_exact_ledger_and_remains_separate_from_zip(self):
+        out = self.archive.parent / "output"
+        env = dict(GITHUB_RUN_ATTEMPT="2", GITHUB_RUN_ID="106", GITHUB_OUTPUT=out)
+        before = self.archive.read_bytes()
+        reader.prepare_downloads(self.archive, self.row, env)
+        published = self.archive.parent / "MWA-state-c7-bbbbbbbbbbbb-2.json"
+        self.assertEqual(json.loads(published.read_bytes()), self.row)
+        self.assertEqual(published.read_bytes(), reader.track.state_bytes(self.row))
+        self.assertEqual(dict(line.split("=") for line in out.read_text().splitlines()),
+                         dict(tag="c7-bbbbbbbbbbbb-2", zip_sha=self.row["zipSha256"],
+                              state_sha=hashlib.sha256(published.read_bytes()).hexdigest()))
+        self.assertEqual(before, self.archive.read_bytes())
+        self.assertEqual(list(self.archive.parent.glob("MWA-verified*")), [])
+
+    def test_manual_copy_keeps_original_provenance_and_bytes(self):
+        folder = self.archive.parent
+        env = dict(GITHUB_RUN_ATTEMPT="1", GITHUB_RUN_ID="999", GITHUB_OUTPUT=folder / "output")
+        reader.prepare_downloads(self.archive, self.row, env)
+        self.assertEqual((folder / "MWA-verified-c7-bbbbbbbbbbbb-1.zip").read_bytes(), self.archive.read_bytes())
+        self.assertEqual(json.loads((folder / "MWA-state-c7-bbbbbbbbbbbb-1.json").read_bytes()), self.row)
+
+    def test_phone_export_rejects_extra_fields_and_unsafe_names(self):
+        env = dict(GITHUB_RUN_ATTEMPT="1", GITHUB_RUN_ID="106", GITHUB_OUTPUT=self.archive.parent / "output")
+        with self.assertRaises(ValueError):
+            reader.prepare_downloads(self.archive, dict(self.row, unrelated="data"), env)
+        with self.assertRaises(ValueError):
+            reader.prepare_downloads(self.archive, self.row, dict(env, GITHUB_RUN_ATTEMPT="../2"))
+        self.assertEqual(list(self.archive.parent.glob("MWA-*")), [])

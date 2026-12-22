@@ -1,6 +1,7 @@
 """Resolve the MWA update and advance its separate, durable, compare-and-swap ledger."""
 import argparse
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -52,6 +53,28 @@ def history():
     return checked_sha(response["sha"]), row
 
 
+def candidate(env, artifact_id):
+    """Bind the phone record to the verified ZIP, never to the JSON artifact itself."""
+    row = dict(IDENTITY, versionCode=int(env["CODE"]), versionName=env["VERSION"], sha=env["PIN"],
+               recipe=env["GITHUB_SHA"], runId=int(env["GITHUB_RUN_ID"]), artifact=int(artifact_id),
+               sha256=env["EXPECTED_DIGEST"], zipSha256=env["ZIP_DIGEST"].removeprefix("sha256:"))
+    validate(row)
+    return row
+
+
+def state_bytes(row):
+    """Use identical bytes for the phone download and the durable version ledger."""
+    validate(row)
+    require(row.keys() == IDENTITY.keys() | {"versionCode", "versionName", "sha", "recipe", "runId",
+                                             "artifact", "sha256", "zipSha256"}, "Unexpected state fields")
+    return (json.dumps(row, sort_keys=True, indent=2) + "\n").encode()
+
+
+def artifact_tag(row, attempt):
+    require(re.fullmatch("[1-9][0-9]*", attempt), "Invalid workflow attempt")
+    return f"c{row['versionCode']}-{row['sha'][:12]}-{attempt}"
+
+
 def check_run(env):
     require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_REF"] == "refs/heads/main"
             and env["GITHUB_EVENT_NAME"] in ("schedule", "workflow_dispatch")
@@ -73,6 +96,20 @@ def check_artifact(item, row):
             and (item["name"] == expected if row["versionCode"] == 4 else
                  re.fullmatch(re.escape(expected) + r"[1-9][0-9]*", item["name"])),
             "Artifact provenance mismatch")
+
+
+def check_state_artifact(item, state_id, bundle, row, attempt):
+    # The read-only job uploaded a raw file. Recompute its digest independently
+    # in the ledger job without fetching or executing any artifact there.
+    data = state_bytes(row)
+    tag = artifact_tag(row, attempt)
+    require(item["id"] == state_id and state_id != row["artifact"] and not item["expired"]
+            and item["workflow_run"] == bundle["workflow_run"]
+            and bundle["name"] == f"MWA-verified-{tag}" and item["name"] == f"MWA-state-{tag}.json"
+            and item["size_in_bytes"] == len(data)
+            and item["digest"] == "sha256:" + hashlib.sha256(data).hexdigest(),
+            "Phone state artifact does not match this verified ZIP")
+    return data
 
 
 def archived(row):
@@ -157,10 +194,11 @@ def resolve(env):
                 f"{len(pending['sensitiveFiles'])} sensitive. Previous APK: {pending['sourceOfPrevious']}.\n\n"
                 f"[Review Android build changes](https://github.com/{REPO}/compare/{old['recipe']}...{pending['recipe']}) · "
                 "New wallets use 24 words by default and can select 12.\n\n"
-                "Inspect review.json before local signing. Only use the MWA-verified artifact from a successful run.")
+                "Use the matching MWA-verified ZIP and MWA-state JSON from a successful run. "
+                "Inspect review.json before local signing.")
     else:
         summary(f"### No upstream change · MWA c{old['versionCode']}\n\n"
-                f"[Last verified ZIP]({link(old)}) · [Build]({RUN_URL}{old['runId']})\n\n"
+                f"[Last verified ZIP]({link(old)}) · [Original build and artifacts]({RUN_URL}{old['runId']})\n\n"
                 "If the 90-day archive has expired, manually select rebuild to verify a new version.")
         print("No upstream change. Keeping versionCode", old["versionCode"])
     with open(env["GITHUB_OUTPUT"], "a") as f:
@@ -174,27 +212,31 @@ def record(env):
     code = int(env["CODE"])
     require(token == env["PRIOR_STATE"] and old["versionCode"] + 1 == code,
             "History advanced. Do not sign this run. Start a fresh check.")
-    row = dict(IDENTITY, versionCode=code, versionName=env["VERSION"], sha=env["PIN"],
-               recipe=env["GITHUB_SHA"], runId=int(env["GITHUB_RUN_ID"]), artifact=int(env["ARTIFACT_ID"]),
-               sha256=env["EXPECTED_DIGEST"], zipSha256=env["ZIP_DIGEST"].removeprefix("sha256:"))
-    validate(row)
+    row = candidate(env, env["ARTIFACT_ID"])
     item = github(REPO, f"actions/artifacts/{row['artifact']}")
     check_artifact(item, row)
     require(not item["expired"] and item["name"].endswith("-" + env["GITHUB_RUN_ATTEMPT"]),
             "Stale upload")
+    state_id = int(env["STATE_ARTIFACT_ID"])
+    require(state_id > 0, "Missing phone state upload")
+    state = github(REPO, f"actions/artifacts/{state_id}")
+    data = check_state_artifact(state, state_id, item, row, env["GITHUB_RUN_ATTEMPT"])
     run = github(REPO, f"actions/runs/{row['runId']}")
     require(run["head_sha"] == row["recipe"] and run["head_branch"] == "main" and run["path"] == WORKFLOW
             and run["event"] == env["GITHUB_EVENT_NAME"] and run["head_repository"]["full_name"] == REPO,
             "Wrong workflow")
     # GitHub rejects a stale blob SHA atomically. No upstream programs, APKs or
     # archives are present in this small, write-authorized job.
-    data = (json.dumps(row, sort_keys=True, indent=2) + "\n").encode()
     payload = dict(branch=BRANCH, sha=token, message=f"Verified MWA c{code} from {row['sha']}",
                    content=base64.b64encode(data).decode())
     subprocess.run(["gh", "api", "--silent", "--method", "PUT", f"repos/{REPO}/{PATH}", "--input", "-"],
                    input=json.dumps(payload), text=True, check=True, timeout=60)
-    summary(f"### [Download verified unsigned MWA c{code}]({link(row)})\n\n"
+    summary(f"### MWA c{code} · 手機簽署下載\n\n"
+            f"[① 匯入 state.json]({RUN_URL}{row['runId']}/artifacts/{state_id}) · "
+            f"[② 選取驗證 ZIP]({link(row)})\n\n"
+            "請下載兩份原檔。先匯入 JSON，再選擇未解壓的 ZIP。\n\n"
             f"Version {row['versionName']} · Android 36 · Devnet · c{code-1} → c{code} · same account\n\n"
+            f"JSON SHA-256: `{hashlib.sha256(data).hexdigest()}`\n\n"
             f"APK SHA-256: `{row['sha256']}`\n\nZIP SHA-256: `{row['zipSha256']}`\n\n"
             "Unofficial test build. Check the isolated dependency audit, source changes and APK warnings "
             "before local signing. The MWA test policy permits specific existing moderate advisories "

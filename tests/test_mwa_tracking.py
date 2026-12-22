@@ -1,5 +1,6 @@
 """Scheduled MWA updates must remain monotonically versioned independently of artifact retention."""
 import base64
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -26,6 +27,12 @@ def artifact(row):
                                   head_repository_id=1504871383, head_sha=row["recipe"]))
 
 
+def phone_state(row):
+    data = (json.dumps(row, sort_keys=True, indent=2) + "\n").encode()
+    return dict(artifact(row), id=5433, name=f"MWA-state-c{row['versionCode']}-{row['sha'][:12]}-1.json",
+                size_in_bytes=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+
+
 class Tracking(unittest.TestCase):
     def setUp(self):
         self.repo = self.enterContext(patch.object(m, "github"))
@@ -34,7 +41,8 @@ class Tracking(unittest.TestCase):
         self.enterContext(patch.object(m.resolver, "upstream_json", return_value={"expo": {"version": "1.5.1"}}))
         self.env = dict(PRIOR_STATE=TOKEN, GITHUB_SHA=RECIPE, PIN=SHA, CODE="5", VERSION="1.5.0",
                         GITHUB_RUN_ID="9876", ARTIFACT_ID="5432", EXPECTED_DIGEST=LATEST["sha256"],
-                        GITHUB_RUN_ATTEMPT="1", ZIP_DIGEST=LATEST["zipSha256"], GITHUB_EVENT_NAME="schedule")
+                        GITHUB_RUN_ATTEMPT="1", ZIP_DIGEST=LATEST["zipSha256"], GITHUB_EVENT_NAME="schedule",
+                        STATE_ARTIFACT_ID="5433")
 
     def test_first_candidate_then_no_change(self):
         with patch.object(m, "archived", return_value=True):
@@ -96,17 +104,36 @@ class Tracking(unittest.TestCase):
             for delta in (dict(PRIOR_STATE="e"*40), dict(CODE="4"), dict(CODE="6")):
                 with self.assertRaises(ValueError):
                     m.record(self.env | delta)
-            self.repo.side_effect = [artifact(LATEST), dict(run, event="pull_request")]
+            self.repo.side_effect = [artifact(LATEST), phone_state(LATEST), dict(run, event="pull_request")]
             with self.assertRaises(ValueError):
                 m.record(self.env)
             write.assert_not_called()
-            self.repo.side_effect = [artifact(LATEST), run]
+            self.repo.side_effect = [artifact(LATEST), phone_state(LATEST), run]
             m.record(self.env)
             write.assert_called_once()
             data = json.loads(write.call_args.kwargs["input"])
             self.assertEqual(data["branch"], "mwa-history")
             self.assertEqual(data["sha"], TOKEN)
             self.assertEqual(json.loads(base64.b64decode(data["content"])), LATEST)
+            self.assertEqual(base64.b64decode(data["content"]), m.state_bytes(LATEST))
+
+    def test_missing_or_unrelated_phone_download_cannot_advance_history(self):
+        state = phone_state(LATEST)
+        wrong_digest = phone_state(dict(LATEST, zipSha256="3" * 64))["digest"]
+        with patch.object(m, "history", return_value=(TOKEN, ORIGINAL)), patch.object(m.subprocess, "run") as write:
+            self.repo.side_effect = [artifact(LATEST)]
+            with self.assertRaises(ValueError):
+                m.record(self.env | {"STATE_ARTIFACT_ID": ""})
+            for change in (dict(id=5432), dict(expired=True), dict(name="state.json"),
+                           dict(name=state["name"].replace("-1.json", "-2.json")),
+                           dict(size_in_bytes=state["size_in_bytes"] + 1), dict(digest=wrong_digest),
+                           dict(workflow_run=dict(state["workflow_run"], id=9875)),
+                           dict(workflow_run=dict(state["workflow_run"], head_sha="0"*40))):
+                with self.subTest(change=change):
+                    self.repo.side_effect = [artifact(LATEST), state | change]
+                    with self.assertRaisesRegex(ValueError, "Phone state"):
+                        m.record(self.env)
+            write.assert_not_called()
 
     def test_credential_boundaries_and_gates(self):
         workflow = Path(".github/workflows/mwa-auto.yml").read_text()
@@ -116,6 +143,7 @@ class Tracking(unittest.TestCase):
         self.assertNotIn("download-artifact@", write)
         self.assertNotIn("actions/source", write)
         self.assertIn("needs.bundle.result == 'success'", write)
+        self.assertIn("STATE_ARTIFACT_ID: ${{ needs.readback.outputs.state_id }}", write)
         self.assertIn("needs.verify.result == 'success'", readonly.split("\n  bundle:\n")[1])
         self.assertIn("needs.candidate.outputs.artifact_id", readonly)
         self.assertNotIn("secrets.", workflow)

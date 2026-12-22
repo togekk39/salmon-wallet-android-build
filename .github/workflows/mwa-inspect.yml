@@ -7,6 +7,10 @@ on:
         description: Also prepare five short-lived parts for size-limited offline verification
         default: false
   workflow_call:
+    outputs:
+      state_id:
+        description: ID of the uncompressed phone state for the verified ZIP
+        value: ${{ jobs.inspect.outputs.state_id }}
     inputs:
       artifact:
         type: string
@@ -35,6 +39,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      state_id: ${{ steps.state.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +63,37 @@ jobs:
           EXPECTED_DIGEST: ${{ inputs.digest }}
         run: python3 -I scripts/recheck-mwa-bundle.py download
       - name: Recheck raw ZIP and unsigned APK without signing credentials
+        id: verified
         run: python3 -I scripts/recheck-mwa-bundle.py verify
+      # Automatic builds already have the original ZIP in this run. Only
+      # manual rechecks need a copy. Never wrap either file in another ZIP.
+      - name: Offer the original ZIP again on manual recheck
+        if: ${{ !inputs.artifact }}
+        id: copy
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: work/MWA-verified-${{ steps.verified.outputs.tag }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload the matching phone state as a single JSON file
+        id: state
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: work/MWA-state-${{ steps.verified.outputs.tag }}.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Confirm raw downloads match the verified bytes
+        env:
+          STATE_SHA: ${{ steps.verified.outputs.state_sha }}
+          STATE_DIGEST: ${{ steps.state.outputs.artifact-digest }}
+          ZIP_SHA: ${{ steps.verified.outputs.zip_sha }}
+          ZIP_DIGEST: ${{ inputs.zip || steps.copy.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ $STATE_SHA =~ ^[0-9a-f]{64}$ && ${STATE_DIGEST#sha256:} == "$STATE_SHA" ]]
+          [[ $ZIP_SHA =~ ^[0-9a-f]{64}$ && ${ZIP_DIGEST#sha256:} == "$ZIP_SHA" ]]
       - name: Prepare verified readback for size-limited offline workstations
         if: inputs.offline_parts == true && !inputs.artifact
         run: |

@@ -2,15 +2,23 @@
 
 自動化只提供**未簽署的非官方測試版**。取自 Salmon Wallet V3 的 `staging`，請只用全新無資產的測試錢包。勿在此版本輸入現有助記詞或操作主網資產。
 
-**簽署前請閱讀[安全檢查和未解決事項](MWA-SAFETY.md)。** 測試版保留正式 API 和主網功能。請勿複製機密到剪貼簿，拒絕無法驗證來源的 dApp。官方最低版本服務仍可能要求提高 `versionName`，單獨提高 Android 的 `versionCode` 不保證能進入錢包。
+**簽署前請閱讀[安全檢查和未解決事項](MWA-SAFETY.md)。** c7 起基本收付款改由[裝置直連](direct-rpc.md)處理，仍有主網功能。請勿複製機密到剪貼簿，拒絕無法驗證來源的 dApp。
 
 ## 找到可簽署的下載檔
 
 1. 登入 GitHub，開啟 [Salmon MWA unsigned updates](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/track-upstream.yml)，選 `main` 成功執行的摘要。無更新時，摘要也會連到上次通過的版本。[最新紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json)列出版號、上游 SHA、APK 和 ZIP 的 SHA-256、runId 及 artifact。
-2. 從摘要點選 **Download verified unsigned MWA**，或在 Artifacts 下載唯一的 `MWA-verified-c<版號>-<上游SHA前12碼>-<執行次數>.zip`。保留原始 ZIP。排除 `internal-`、`review-`、`unsigned-`、PR 或失敗工作的輸出。下載檔保留 90 天。請從成功記錄取得雜湊，勿直接採用未知 ZIP 內提供的值。
+2. 從「手機簽署下載」摘要或同一次成功工作的 **Artifacts** 下載下列兩份檔案。比對版號、上游 SHA 前 12 碼和執行次數，三者都要一致。不要使用 `internal-`、`review-`、`unsigned-`、PR 或失敗工作的輸出。兩份檔案保留 90 天。
+   - `MWA-state-c<版號>-<上游SHA前12碼>-<執行次數>.json` 是可直接匯入的 `state.json`，無須解壓或改名。
+   - `MWA-verified-c<版號>-<上游SHA前12碼>-<執行次數>.zip` 含已驗證的未簽署 APK。Actions 可能省略顯示 `.zip`。保留原檔，勿解壓後重打包。
 3. 簽署前閱讀 `review.json` 內的 `compareUrl`、`files`、`sensitiveFiles` 及 `build-info.json` 內的警告、權限、來源和版號。特別審核金鑰處理、相依套件、網路端點、原生模組與交易確認的更動。如果安全性不明，保留原版。通過模擬器測試不代表已經完成安全稽核。
 
-## 第一次準備
+## Android 手機簽署
+
+1. 對照原建置摘要和 `mwa-history` 相同版號的紀錄，核對 APK 與 ZIP 的 SHA-256。不要把歷史 ZIP 配上另一版的最新紀錄。舊建置頁不會補檔，可從下方的手動複驗取得最新已登記的一對檔案。
+2. 初次使用或換機時，先匯入自己的最新 `signed-versions.json`。這是個人的簽署紀錄，請另外保管。每次更新時，在離線簽署器選「其他版本 · 匯入 state.json」，選取這次的 `MWA-state-….json`，再點「選取 ZIP 並驗證」選取對應原始 ZIP。
+3. 確認版號高於已安裝及曾簽署的版本，使用原本的錢包更新金鑰與密碼檔在手機上簽署。先備份新版 `signed-versions.json` 和已簽 APK，再點「安裝更新」。若要求解除安裝，請停止並保留原錢包。此流程不需要助記詞。
+
+## 電腦簽署前的準備
 
 使用乾淨的本機目錄放置從可信提交取得的簽署工具。需要 Python 3.11 以上、JDK 21、Android SDK Build Tools 37.0.0 和 Android SDK Command-line Tools 安裝在 `cmdline-tools/latest`，並設定 `ANDROID_HOME`。以下使用 Linux Bash。Windows 可在配置 Linux 版工具的 WSL 裡操作，金鑰和密碼檔放在有 Unix 權限的 Linux 家目錄下。
 
@@ -52,8 +60,9 @@ python3 -I scripts/sign-mwa-update.py \
 - [追蹤工作](../.github/workflows/track-upstream.yml)在 `main` 每 6 小時查詢一次，UTC 00:17、06:17、12:17、18:17，臺灣時間 02:17、08:17、14:17、20:17。GitHub 可能延遲執行。公開倉庫連續 60 天沒有活動可能停用排程，可從 Actions 頁面選 Enable workflow。
 - 首次從已驗證的版號 4 建立自動化基準版 5。成功後，只有上游 `staging` 新 SHA 會自動產生下一版，兩次檢查間的多次提交合併成當時最新的候選。會驗證官方倉庫、完整來源及快轉歷史。上游分支改名、歷史分歧、工具鏈漂移、補丁不適用、測試失敗時停止，不把失敗版本記成成功。
 - 手動選 **Run workflow → main → mwa** 可立即查詢。通常不要勾 `rebuild`。若下載檔過期或已審查的建置配方需要重建，勾選後，即使上游 SHA 相同也會在成功後使用新號碼。失敗後先查看失敗步驟，再以新的工作重試。
-- [重新檢查已通過的下載檔](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/mwa-inspect.yml)可在 `main` 手動執行。該流程會核對前次成功工作，重新下載原始 ZIP，使用目前的本機簽署工具規則檢查 APK。操作不需要私鑰，不簽署、不更新版號。未來自動建置上傳檔案後，也會先執行同一項檢查才寫入版號紀錄。
+- [重新檢查已通過的下載檔](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/mwa-inspect.yml)可在 `main` 手動執行。只要最新已登記的原始 ZIP 尚未過期，複驗通過後，同一頁的 Artifacts 就會提供原始 ZIP 和配對 JSON。這是原檔副本，JSON 內的 `runId` 和 `artifact` 仍指向原建置。無須私鑰、不重新簽署、不分配新號碼。
 - 如離線傳輸有檔案大小限制，可在手動複驗時勾選 `offline_parts`。通過後提供五個分段，保留一天。解壓分段後按順序執行 `cat section-{0..4} > update.zip`，並核對原始紀錄的完整 ZIP SHA-256。一般下載請直接使用原本的 `MWA-verified` ZIP。
 - [MWA 驗收流程](../.github/workflows/mwa-auto.yml)獨立取得上一版和這次的未簽署 APK。若前版已過保存期限，會重建前版並將 `sourceOfPrevious` 記為 `rebuilt`，不宣稱與過期檔案逐位元相同。預設按先前的配方重新建置，初始版號 4 過期則使用當前配方加上鎖定的原始碼與版號。
-- 在全新 Android 36 AOSP 模擬器，用同一把一次性測試金鑰簽署兩個暫存副本。由獨立 Android App 透過 Solana Mobile clientlib 連接並取得 Devnet 授權，`adb install -r` 更新，檢查 UID、原密碼、重授權帳戶及桌面啟動。建立與解鎖需要上游服務。這項測試不會簽署任何交易或訊息，也不會接觸原更新私鑰。
+- 在全新 Android 36 AOSP 模擬器，用同一把一次性測試金鑰簽署兩個暫存副本。由獨立 Android App 透過 Solana Mobile clientlib 連接並取得 Devnet 授權，`adb install -r` 更新，檢查 UID、原密碼、重授權帳戶及桌面啟動。這項測試不會簽署任何交易或訊息，也不會接觸原更新私鑰。
+- 自動建置回讀 ZIP 並驗證 APK 後，才會以單一 JSON 原檔上傳相同版號的紀錄。登記前再次核對兩個 Artifacts 的來源、名稱、執行次數和雜湊。JSON 的位元組須與即將寫入的 `state.json` 完全一致。上傳失敗或配對不符時停止登記，請勿使用失敗工作的檔案。
 - 打包時獨立核對供下載的未簽署 APK 雜湊與模擬器輸入相符。唯有最後的 `record` 工作可寫入 `mwa-history/state.json`，更新時核對原始檔案 SHA，衝突就停止。這個專用分支保存每次成功的版號與雜湊，請保護分支，勿刪除、重設或直接修改。它與你本機保存的實際簽署紀錄分開管理。原始正式通道保持隔離，不會自動發布 Release。

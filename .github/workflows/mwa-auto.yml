@@ -253,7 +253,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Advance mwa-history only after verified upload
+      - name: Advance mwa-history only after matching the verified ZIP and phone JSON
         env:
           GH_TOKEN: ${{ github.token }}
           PRIOR_STATE: ${{ needs.plan.outputs.state }}
@@ -262,5 +262,6 @@ jobs:
           CODE: ${{ needs.plan.outputs.code }}
           EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
           ARTIFACT_ID: ${{ needs.bundle.outputs.id }}
+          STATE_ARTIFACT_ID: ${{ needs.readback.outputs.state_id }}
           ZIP_DIGEST: ${{ needs.bundle.outputs.archive }}
         run: python3 -I scripts/mwa_track.py record

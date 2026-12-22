@@ -22,10 +22,7 @@ RECORD = Path("work/expected.json")
 def select(env):
     track.check_run(env)
     if env.get("CURRENT_ID") or env.get("PIN"):
-        row = dict(track.IDENTITY, versionCode=int(env["CODE"]), versionName=env["VERSION"], sha=env["PIN"],
-                   recipe=env["GITHUB_SHA"], runId=int(env["GITHUB_RUN_ID"]), artifact=int(env["CURRENT_ID"]),
-                   sha256=env["EXPECTED_DIGEST"], zipSha256=env["ZIP_DIGEST"].removeprefix("sha256:"))
-        track.validate(row)
+        row = track.candidate(env, env["CURRENT_ID"])
     else:
         require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_WORKFLOW_REF"] ==
                 f"{track.REPO}/.github/workflows/mwa-inspect.yml@refs/heads/main", "Manual recheck only")
@@ -67,6 +64,22 @@ def inspect(archive, row):
     return report
 
 
+def prepare_downloads(archive, row, env):
+    """Export only after the original ZIP and APK have passed the signer checks."""
+    data = track.state_bytes(row)
+    tag = track.artifact_tag(row, env["GITHUB_RUN_ATTEMPT"])
+    with (archive.parent / f"MWA-state-{tag}.json").open("xb") as output:
+        output.write(data)
+    if int(env["GITHUB_RUN_ID"]) != row["runId"]:
+        # A manual recheck has no bundle job. Preserve the exact original ZIP
+        # and the original run/artifact IDs in its accompanying state.
+        (archive.parent / f"MWA-verified-{tag}.zip").hardlink_to(archive)
+    with open(env["GITHUB_OUTPUT"], "a") as outputs:
+        print(f"tag={tag}", file=outputs)
+        print(f"state_sha={hashlib.sha256(data).hexdigest()}", file=outputs)
+        print(f"zip_sha={row['zipSha256']}", file=outputs)
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["download"]:
@@ -74,10 +87,13 @@ if __name__ == "__main__":
         else:
             require(sys.argv[1:] == ["verify"] and not any(os.environ.get(k) for k in ("GH_TOKEN", "GITHUB_TOKEN")),
                     "Expected a token-free readback verification")
-            result = inspect(ARCHIVE, json.loads(RECORD.read_text()))
+            record = json.loads(RECORD.read_text())
+            result = inspect(ARCHIVE, record)
+            prepare_downloads(ARCHIVE, record, os.environ)
             print("PASS MWA ZIP readback and unsigned APK inspection")
             print(json.dumps(result, sort_keys=True))
-            track.summary("### Verified MWA download with offline signer checks\n\n```json\n" +
+            track.summary(f"### Verified MWA c{record['versionCode']} with offline signer checks\n\n"
+                          f"[Original ZIP]({track.link(record)}) · ZIP SHA-256 `{record['zipSha256']}`\n\n```json\n" +
                           json.dumps(result, indent=2, sort_keys=True) + "\n```")
     except (ValueError, OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile):
         sys.exit("MWA readback failed. Check exact run, ZIP, metadata, APK and SDK before signing.")

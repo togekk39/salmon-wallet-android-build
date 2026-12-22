@@ -2,11 +2,11 @@
 
 ## MWA 直接連線版
 
-Draft PR #4 使用上游 `staging` 的 [7400656](https://github.com/Salmon-HQ/salmon-wallet-frontend/tree/7400656b72a9a9bd58364e3165eb5b5c24dd8bcb)，以既有 MWA 專用包名驗證 c7 和 c8。錢包改用本機網路目錄、Solana JSON-RPC 和 Bitcoin Esplora。基本收付款不必部署伺服器或填入 API Key。開啟「Settings → Network & privacy → RPC Endpoints」管理節點。只用自有節點時，各條鏈要分別設定，未設定就無法連線。價格、第三方圖像和商家請求預設關閉。
+[PR #4](https://github.com/togekk39/salmon-wallet-android-build/pull/4) 合併後，原排程已使用上游 `staging` 的 [7400656](https://github.com/Salmon-HQ/salmon-wallet-frontend/tree/7400656b72a9a9bd58364e3165eb5b5c24dd8bcb) 驗證並登記 [c7](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50927378722) 和 [c8](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50932119680)。錢包改用本機網路目錄、Solana JSON-RPC 和 Bitcoin Esplora。基本收付款不必部署伺服器或填入 API Key。開啟「Settings → Network & privacy → RPC Endpoints」管理節點。只用自有節點時，各條鏈要分別設定，未設定就無法連線。價格、第三方圖像和商家請求預設關閉。
 
 [後端盤點](docs/backend-dependency-audit.md) · [連線與交易架構](docs/direct-rpc.md) · [第三輪驗收與限制](docs/direct-validation-3.md) · [本輪修改檔案](docs/direct-files-3.md) · [第二輪歷史結果](docs/direct-validation-2.md) · [第一輪結果](docs/direct-validation.md)
 
-這是獨立驗收分支，沿用 12／24 詞選擇及預設 24 詞。測試用 c7 及 c8 均未登記到正式版本歷史。實體 Seed Vault 和 CoinGecko 授權保留未驗收。請勿將測試 APK 簽進日常錢包或存入真實資產。Debug 使用測試身分並需要開發工具。Release 保持未簽署。原有主分支的排程、金鑰和更新通道均未變更。
+驗收分支的同版號候選檔與 `main` 登記的 ZIP 雜湊不同。更新時請核對下載來源及對應的版本紀錄。實體 Seed Vault 和 CoinGecko 授權保留未驗收。請勿將測試 APK 簽進日常錢包或存入真實資產。Debug 使用測試身分並需要開發工具。Release 保持未簽署。
 
 ## 既有社群版及歷史建置
 
@@ -16,9 +16,11 @@ Draft PR #4 使用上游 `staging` 的 [7400656](https://github.com/Salmon-HQ/sa
 
 ## 取得與更新
 
-**MWA 使用者**　[下載通過驗證的未簽署 ZIP](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/track-upstream.yml) · [最新紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json) · [本機簽署和覆蓋更新](docs/MWA-AUTO.md)
+**MWA 使用者**　[下載驗證 ZIP 與配對 JSON](https://github.com/togekk39/salmon-wallet-android-build/actions/workflows/track-upstream.yml) · [最新紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json) · [手機簽署和覆蓋更新](docs/MWA-AUTO.md)
 
-預設每 6 小時追蹤上游 `staging`。只選成功工作中的 `MWA-verified-c…`。此通道採用獨立的 `io.github.togekk39.salmonwallet.mwatest` 包名、固定的更新憑證及遞增版號，僅供無資產測試。GitHub 用一次性金鑰驗證 MWA 和跨版升級，實際更新由你在本機簽署。[初始開發版驗收](docs/MWA-TEST.md)
+預設每 6 小時追蹤上游 `staging`。有新版時，從同一次成功建置的 **Artifacts** 下載 `MWA-state-c….json` 和 `MWA-verified-c….zip`。在手機簽署器先匯入 JSON，再選擇原始 ZIP，兩份都不需解壓。沒有新版時，摘要會連回原建置。
+
+此通道採用獨立的 `io.github.togekk39.salmonwallet.mwatest` 包名、固定的更新憑證及遞增版號，僅供無資產測試。GitHub 用一次性金鑰驗證 MWA 和跨版升級，實際更新由你在本機簽署。[初始開發版驗收](docs/MWA-TEST.md)
 
 ### MWA 新錢包助記詞
 
