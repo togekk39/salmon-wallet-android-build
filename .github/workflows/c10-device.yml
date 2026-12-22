@@ -1,14 +1,18 @@
-name: Android c9 Keystore and deferred backup on a disposable API 36 AVD
+name: Verify c8 to c10 update, Keystore unlock and quick app switches
 on:
   push:
-    branches: [codex/c9-device]
-    paths: [.github/workflows/c9-device.yml, scripts/emulator-smoke.sh, tests/biometric/enroll.py, tests/mwa-session.py, tests/network/android.py, 'tests/mwa-client/**']
+    branches: [codex/c10-device]
+    paths: [.github/workflows/c10-device.yml, scripts/emulator-smoke.sh, tests/biometric/enroll.py, tests/mwa-session.py, tests/network/android.py, 'tests/mwa-client/**']
 permissions:
   contents: read
   actions: read
 jobs:
-  biometric:
-    if: github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/codex/c9-device'
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [biometric, direct-update]
+    if: github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/codex/c10-device'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     env:
@@ -16,13 +20,13 @@ jobs:
       CHANNEL: mwa-test
       MWA_AUTOMATIC: 'true'
       PIN: 7400656b72a9a9bd58364e3165eb5b5c24dd8bcb
-      CODE: '9'
+      CODE: '10'
       VERSION: '1.5.0'
       OLD_VERSION: '1.5.0'
       OLD_CODE: '8'
       OLD_DIGEST: 4ee72f5bfb46d37f1b9fbf1fd61e4337692350f8808e96e71b6705ce6143aa87
-      BUILD_ID: '51033043764'
-      BUILD_COMMIT: 2c7586f2e8587db0eda6a69cb6e738a294f452f0
+      BUILD_ID: '51039517930'
+      BUILD_COMMIT: a2dcf3de7df882b3c06bd76cbc373b3e82d6d208
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -34,11 +38,17 @@ jobs:
           verify-signature: true
           cache-jdk: false
       - run: scripts/sdk.sh
+      - name: Compile independent Solana MWA dApp
+        if: matrix.test == 'direct-update'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
       - name: Compile permissionless UI probe
+        if: matrix.test == 'biometric'
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: bash tests/network/build.sh
-      - name: Require the unique unsigned c9 input produced by the pinned main run
+      - name: Require the unique unsigned c10 input produced by the pinned main run
         id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,7 +88,13 @@ jobs:
           mv work/previous/unsigned.apk work/previous/previous.apk
           scripts/sign-mwa-test.sh
           sha256sum work/input/unsigned.apk
+      - name: Upgrade the archived c8 directly to c10 and compare the authorized Devnet account
+        if: matrix.test == 'direct-update'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
       - name: Create offline without exposing a phrase, use system biometrics, cancel and use password
+        if: matrix.test == 'biometric'
         env:
           DIRECT_TRAFFIC: 'true'
           DIRECT_BIOMETRIC: 'true'

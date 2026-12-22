@@ -489,6 +489,8 @@ def upgrade(path, password):
         else:
             raise SystemExit("Post-upgrade unlocked home unavailable: " + ", ".join(sorted(controls)))
     print("PASS retained lock unlocked and home visible", flush=True)
+    if new >= 10:
+        check_return_grace(password)
     if new >= 6:
         check_phrase_lengths()
     if new >= 7:
@@ -509,6 +511,56 @@ def require_test_avd():
           and "1" in (adb("shell", "getprop ro.boot.qemu"), adb("shell", "getprop ro.kernel.qemu")),
           "requires the disposable API " + expected + " emulator")
     offline()
+
+
+def check_return_grace(password):
+    """Only the disposable AVD. Never inspect a secret screen or expose fields."""
+    require_test_avd()
+    check(adb("shell", "am get-current-user") == "0", "expected primary AVD user")
+    foreground("MainActivity")
+    pid = adb("shell", "pidof " + WALLET)
+    check(pid.isdigit(), "main process missing")
+
+    def switch(seconds):
+        start = time.monotonic()
+        adb("shell", "input keyevent KEYCODE_HOME")
+        time.sleep(1)
+        home = adb("shell", "dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=' | "
+                   "grep -Eq 'com.android.launcher3/' && echo home")
+        check(home == "home", "launcher switch not confirmed")
+        time.sleep(seconds)
+        smoke.start()
+        foreground("MainActivity")
+        check(adb("shell", "pidof " + WALLET) == pid, "app restarted instead of resuming")
+        return time.monotonic() - start
+
+    short = switch(3)
+    check(short < 15, "short switch exceeded deadline")
+    time.sleep(2)
+    controls = screen(launcher=True)
+    check(smoke.HOME in controls and not {smoke.LOCK, "lock-overlay", "lock-screen"} & controls.keys(),
+          "short return unexpectedly locked")
+    print(f"PASS short app switch {short:.1f}s kept the unlocked session", flush=True)
+
+    long = switch(16)
+    check(long >= 15 and smoke.LOCK in wait(smoke.LOCK, launcher=True), "missing lock after deadline")
+    print(f"PASS long app switch {long:.1f}s required authentication", flush=True)
+    enter(smoke.LOCK, password, launcher=True)
+    tap("lock-unlock-button", launcher=True)
+    wait(smoke.HOME, launcher=True)
+    time.sleep(3)
+    check(smoke.LOCK not in screen(launcher=True), "did not unlock before screen-off test")
+    start = time.monotonic()
+    adb("shell", "input keyevent KEYCODE_SLEEP")
+    time.sleep(1.5)
+    check(adb("shell", "dumpsys power | grep -Eq 'mWakefulness=(Asleep|Dozing)' && echo asleep")
+          == "asleep", "screen off not confirmed")
+    adb("shell", "input keyevent KEYCODE_WAKEUP")
+    adb("shell", "wm dismiss-keyguard")
+    smoke.start()
+    check(time.monotonic() - start < 15 and adb("shell", "pidof " + WALLET) == pid, "screen off test duration")
+    wait(smoke.LOCK, launcher=True)
+    print("PASS screen-off cancelled the short return grace", flush=True)
 
 
 def check_phrase_lengths():

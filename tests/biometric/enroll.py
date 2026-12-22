@@ -14,7 +14,7 @@ spec.loader.exec_module(smoke)
 adb, require = smoke.adb, smoke.require
 require(os.getenv("GITHUB_ACTIONS") == os.getenv("DIRECT_BIOMETRIC") == "true"
         and os.getenv("SMOKE_RUNNER") == "github-hosted"
-        and os.getenv("GITHUB_REF") == "refs/heads/codex/c9-device" and os.getenv("CODE") == "9"
+        and os.getenv("GITHUB_REF") == "refs/heads/codex/c10-device" and os.getenv("CODE") == "10"
         and os.getenv("ANDROID_AVD_HOME", "").startswith(os.environ["RUNNER_TEMP"] + "/smoke.")
         and adb("shell", "getprop ro.build.version.sdk") == "36"
         and "1" in [adb("shell", "getprop ro.boot.qemu"),adb("shell", "getprop ro.kernel.qemu")]
