@@ -20,7 +20,8 @@ HOLD = "confirm-dialog-hold"
 GRIDS = {12: "create-seed-12-words", 24: "create-seed-24-words"}
 LENGTHS = {12: "seed-length-12", 24: "seed-length-24"}
 START = "seed-warning-continue-button"
-IDS = (*smoke.IDS, "biometric-enable-button", HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
+LATER = "seed-backup-later"
+IDS = (*smoke.IDS, LATER, "biometric-enable-button", HOLD, "mwa-site", "mwa-wallet", "mwa-lock", "mwa-unverified", "mwa-site-origin",
        *GRIDS.values(), *LENGTHS.values(),
        "lock-screen", "lock-overlay", "lock-biometric-button", "lock-notice", "update-required",
        "lock-error", "lock-throttle-notice", "mwa-message", "mwa-message-text", "mwa-transaction-surface")
@@ -201,18 +202,18 @@ def catalog(*, initial_count=None):
         offline()
 
 
-def read_warning(*, launcher=False, choice=None):
+def read_warning(*, launcher=False, choice=None, action=START):
     # Returning from the phrase may preserve the enabled button but reset the scroll offset.
     for _ in range(8):
-        nodes = wait(START, "seed-warning-body", launcher=launcher)
-        if START in nodes and (choice is None or choice in nodes):
+        nodes = wait(action, "seed-warning-body", launcher=launcher)
+        if action in nodes and (choice is None or choice in nodes):
             break
         check("seed-warning-body" in nodes, "warning scroll area unavailable")
         x, y, height, _ = nodes["seed-warning-body"]
         adb("shell", f"input swipe {x} {y + height//3} {x} {y - height//3} 450")
     if choice is not None:
         tap(choice, launcher=launcher)
-    tap(START, launcher=launcher)
+    tap(action, launcher=launcher)
 
 
 def fingerprint_prompt():
@@ -244,13 +245,19 @@ def touch_virtual_sensor():
     time.sleep(2)
 
 
-def create(password):
+def create(password, *, defer=False):
     print("Creating disposable AVD wallet", flush=True)
     smoke.start()
     wait(smoke.CREATE, timeout=90)
     tap(smoke.CREATE)
-    read_warning()
-    tap("create-backed-up-button")  # Only this no-assets AVD. Never copy the phrase.
+    if defer:
+        read_warning(action=LATER)
+        next_screen = wait("onboarding-networks-option-solana-only", *GRIDS.values())
+        check(not next_screen.keys() & set(GRIDS.values()), "unexpected word grid while deferring backup")
+        print("PASS Back up later reached Networks without showing a phrase grid", flush=True)
+    else:
+        read_warning()
+        tap("create-backed-up-button")  # Only this no-assets AVD. Never copy the phrase.
     tap("onboarding-networks-option-solana-only")
     enter("password-input", password)
     enter("password-confirm-input", password)
@@ -487,7 +494,7 @@ def upgrade(path, password):
     if new >= 7:
         require_test_avd()
         check(adb("shell", "pm clear --user 0 " + WALLET) == "Success", "fresh direct install")
-        create(password)
+        create(password, defer=new >= 9)
         offline()
         session(password)
         print("PASS direct release created and authorized a new wallet with external networking off", flush=True)

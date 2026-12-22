@@ -1,0 +1,210 @@
+diff --git a/apps/mobile/__tests__/app/create-seed-copy.test.tsx b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+index 3939138..299c937 100644
+--- a/apps/mobile/__tests__/app/create-seed-copy.test.tsx
++++ b/apps/mobile/__tests__/app/create-seed-copy.test.tsx
+@@ -81,6 +81,13 @@ jest.mock('../../src/components', () => {
+       React.createElement(Text, { testID: 'grid' }, words.join(' ')),
+     SeedWordInput: () => null,
+     Toggle: () => null,
++    SecondaryButton: (props: {
++      testID: string;
++      disabled?: boolean;
++      onPress: () => void;
++      children: string;
++    }) =>
++      React.createElement(TouchableOpacity, props, React.createElement(Text, null, props.children)),
+     PrimaryButton: ({
+       onPress,
+       disabled,
+@@ -125,6 +132,33 @@ beforeEach(() => {
+ });
+ 
+ describe('phrase length selection', () => {
++  it.each([
++    [12, 128],
++    [24, 256],
++  ])('defers %i words without displaying or copying them', async (size, strength) => {
++    render(<SeedWarningScreen />);
++    const later = screen.getByTestId('seed-backup-later');
++    fireEvent.press(later);
++    expect(mockGenerate).not.toHaveBeenCalled();
++    const body = screen.getByTestId('seed-warning-body');
++    fireEvent(body, 'contentSizeChange', 360, 400);
++    fireEvent(body, 'layout', { nativeEvent: { layout: { height: 600 } } });
++    if (size === 12) fireEvent.press(screen.getByTestId('seed-length-12'));
++    fireEvent.press(later);
++    fireEvent.press(later);
++    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
++    expect(mockPush).toHaveBeenCalledWith({
++      pathname: '/(auth)/networks',
++      params: { type: 'create' },
++    });
++    expect(mockGenerate).toHaveBeenCalledTimes(1);
++    expect(mockGenerate).toHaveBeenCalledWith(strength);
++    expect(mockSetStashItem).toHaveBeenCalledTimes(1);
++    expect(mockSetStashItem.mock.calls[0][1] === mockGenerate.mock.results[0].value).toBe(true);
++    expect(mockSecretCopy).not.toHaveBeenCalled();
++    expect(screen.queryByTestId('grid')).toBeNull();
++  });
++
+   it('keeps Start gated and selects 24 before generating any words', () => {
+     render(<SeedWarningScreen />);
+     const start = screen.getByTestId('seed-warning-continue-button');
+diff --git a/apps/mobile/__tests__/components/security-panel-change-password.test.tsx b/apps/mobile/__tests__/components/security-panel-change-password.test.tsx
+index 7e5ac4b..da34a2b 100644
+--- a/apps/mobile/__tests__/components/security-panel-change-password.test.tsx
++++ b/apps/mobile/__tests__/components/security-panel-change-password.test.tsx
+@@ -6,6 +6,7 @@
+  * packages/shared/src/hooks/useAccountsSecurityHelpers.ts.
+  */
+ import React from 'react';
++import { Platform } from 'react-native';
+ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+ 
+ const mockChangePassword = jest.fn();
+@@ -231,3 +232,24 @@ describe('SecurityPanel — locking now', () => {
+     expect(mockLockAccounts).toHaveBeenCalledTimes(1);
+   });
+ });
++
++describe('Android system authentication', () => {
++  beforeEach(() => {
++    jest.replaceProperty(Platform, 'OS', 'android');
++  });
++  afterEach(() => {
++    jest.restoreAllMocks();
++  });
++
++  it('offers face unlock on a strong face device', () => {
++    const screen = renderPanel({ isBiometricAvailable: true, biometricType: 'facial' });
++    expect(screen.getByText('settings.security.androidFace')).toBeTruthy();
++    expect(screen.getByTestId('security-biometric-toggle')).toBeTruthy();
++  });
++
++  it('explains missing Class 3 enrollment instead of offering a broken toggle', () => {
++    const screen = renderPanel({ biometricType: 'facial' });
++    expect(screen.getByText('settings.security.strongRequired')).toBeTruthy();
++    expect(screen.queryByTestId('security-biometric-toggle')).toBeNull();
++  });
++});
+diff --git a/apps/mobile/src/security/biometric-store.test.ts b/apps/mobile/src/security/biometric-store.test.ts
+index 0fa5334..21390a9 100644
+--- a/apps/mobile/src/security/biometric-store.test.ts
++++ b/apps/mobile/src/security/biometric-store.test.ts
+@@ -1,6 +1,7 @@
+ jest.mock('../../utils/secure-store', () => ({
+   __esModule: true,
+   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 3,
++  canUseBiometricAuthentication: jest.fn(),
+   getItemAsync: jest.fn(),
+   setItemAsync: jest.fn(),
+   deleteItemAsync: jest.fn(),
+@@ -27,6 +28,7 @@ jest.mock('@salmon/shared', () =>
+   })
+ );
+ 
++import { Platform } from 'react-native';
+ import * as SecureStoreModule from '../../utils/secure-store';
+ import * as LocalAuthModule from '../../utils/local-authentication';
+ import { arm, disarm, migrateLegacyRecords, probe, unlock } from './biometric-store';
+@@ -85,6 +87,50 @@ describe('biometricStore', () => {
+     jest.spyOn(console, 'error').mockImplementation(() => {});
+   });
+ 
++  describe('Android system prompt', () => {
++    const strong = jest.mocked(SecureStoreModule.canUseBiometricAuthentication);
++    beforeEach(() => {
++      jest.replaceProperty(Platform, 'OS', 'android');
++      strong.mockReturnValue(true);
++    });
++    afterEach(() => jest.restoreAllMocks());
++
++    it('uses an enrolled strong face, without a fingerprint or a second local prompt', async () => {
++      auth.supportedAuthenticationTypesAsync.mockResolvedValue([2, 2]);
++      await expect(probe()).resolves.toMatchObject({ available: true, kind: 'facial' });
++      const records = await armAndCaptureRecords('test-only');
++      store.getItemAsync.mockImplementation(async (key) =>
++        key === SEAL_ITEM ? records.seal : records.wrapKey
++      );
++      expect((await unlock()).status).toBe('ok');
++      expect(store.getItemAsync).toHaveBeenCalledWith(
++        WRAP_KEY_ITEM,
++        expect.objectContaining({ requireAuthentication: true })
++      );
++      expect(auth.authenticateAsync).not.toHaveBeenCalled();
++    });
++
++    it('does not accept a weak face or store an unprotected key', async () => {
++      strong.mockReturnValue(false);
++      await expect(probe()).resolves.toMatchObject({ available: false });
++      await expect(arm('test-only')).resolves.toBe('failed');
++      expect(store.setItemAsync).not.toHaveBeenCalled();
++    });
++
++    it('does not promise face on a mixed device, and keeps the seal if unavailable', async () => {
++      auth.supportedAuthenticationTypesAsync.mockResolvedValue([1, 2]);
++      await expect(probe()).resolves.toMatchObject({ available: true, kind: null });
++      const records = await armAndCaptureRecords('test-only');
++      strong.mockReturnValue(false);
++      store.getItemAsync.mockImplementation(async (key) =>
++        key === SEAL_ITEM ? records.seal : null
++      );
++      expect((await unlock()).status).toBe('unavailable');
++      await expect(probe()).resolves.toMatchObject({ armed: true, available: false });
++      expect(store.deleteItemAsync).not.toHaveBeenCalledWith(SEAL_ITEM, expect.anything());
++    });
++  });
++
+   describe('arm', () => {
+     it('seals the password and gates only the wrapping key behind biometrics', async () => {
+       await armAndCaptureRecords('correct-horse');
+diff --git a/packages/shared/src/contexts/PhraseBackupContext.test.tsx b/packages/shared/src/contexts/PhraseBackupContext.test.tsx
+index 2d77477..d24bd79 100644
+--- a/packages/shared/src/contexts/PhraseBackupContext.test.tsx
++++ b/packages/shared/src/contexts/PhraseBackupContext.test.tsx
+@@ -89,11 +89,11 @@ const PHRASE =
+ const wallet = (id: string, extra: Partial<Account> = {}) =>
+   ({ id, secret: { kind: 'mnemonic', mnemonic: PHRASE }, ...extra }) as unknown as Account;
+ 
+-function setup(active: Account | undefined) {
++function setup(active: Account | undefined, reminderOnly = false) {
+   const accounts = [{ activeAccount: active }, {}] as unknown as AccountsContextValue;
+   const Wrapper = ({ children }: { children: React.ReactNode }) => (
+     <AccountsContext.Provider value={accounts}>
+-      <PhraseBackupProvider>{children}</PhraseBackupProvider>
++      <PhraseBackupProvider reminderOnly={reminderOnly}>{children}</PhraseBackupProvider>
+     </AccountsContext.Provider>
+   );
+   return renderHook(() => usePhraseBackup(), { wrapper: Wrapper });
+@@ -111,6 +111,31 @@ describe('PhraseBackupProvider', () => {
+     resetStorage();
+   });
+ 
++  it('keeps a deferred wallet unconfirmed across app and dApp roots until a voluntary check', async () => {
++    await setStorageItem(STORAGE_KEYS.UNCONFIRMED_PHRASES, ['new', 'other']);
++    const app = setup(wallet('new'), true);
++    const dapp = setup(wallet('child', { derivedFrom: 'new' }), true);
++    for (const { result } of [app, dapp]) {
++      await waitFor(() => expect(result.current.needsBackup).toBe(true));
++      await act(async () => {
++        expect(await result.current.requireBackup()).toBe(true);
++      });
++      expect(result.current.sheet).toBeNull();
++      act(() => result.current.openBackup());
++      expect(result.current.sheet).toEqual({ reason: 'manual' });
++      act(() => result.current.cancelBackup());
++      expect(result.current.needsBackup).toBe(true);
++    }
++    expect(await getStorageItem(STORAGE_KEYS.UNCONFIRMED_PHRASES)).toEqual(['new', 'other']);
++    act(() => app.result.current.openBackup());
++    await act(() => app.result.current.confirmBackup());
++    await act(async () => {
++      expect(await dapp.result.current.requireBackup()).toBe(true);
++    });
++    expect(dapp.result.current.needsBackup).toBe(false);
++    expect(await getStorageItem(STORAGE_KEYS.UNCONFIRMED_PHRASES)).toEqual(['other']);
++  });
++
+   it('asks nothing of a wallet that was never marked', async () => {
+     const { result } = setup(wallet('imported'));
+ 

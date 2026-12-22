@@ -25,7 +25,7 @@ public final class LockProbe extends Instrumentation {
             "lock-screen", "lock-overlay", "lock-password-input", "lock-unlock-button",
             "lock-error", "lock-throttle-notice", "lock-biometric-button", "lock-notice",
             "select-create-button", "wallet-init-error", "update-required", "home-screen",
-            "seed-warning-body", "seed-warning-continue-button", "seed-length-12", "seed-length-24",
+            "seed-warning-body", "seed-warning-continue-button", "seed-backup-later", "seed-length-12", "seed-length-24",
             "wallets-screen", "wallets-add-wallet", "settings-screen", "rpc-test-0", "rpc-save",
             "rpc-http", "rpc-ws", "rpc-chain-solana-localnet", "rpc-chain-bitcoin-regtest", "rpc-done",
             "rpc-genesis", "settings-developer-networks-toggle", "settings-unverified-tokens-toggle",

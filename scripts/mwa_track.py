@@ -138,19 +138,23 @@ def next_code(previous, changed, rebuild=False):
     return previous + 1
 
 
-def plan(row, recipe, run, rebuild=False):
+def plan(row, recipe, run, rebuild=False, recorded=False):
     validate(row)
     config = json.loads((ROOT / "config/upstream.json").read_text())
-    src = github(UPSTREAM, "")
-    require(config["repository"] == src["full_name"] == UPSTREAM and src["id"] == resolver.UPSTREAM_ID
-            and config["development"]["ref"] == resolver.DEVELOPMENT_REF and src["default_branch"] == "staging",
-            "Official upstream or development ref changed")
-    sha = resolver.branch_sha("staging")
-    code = next_code(row["versionCode"], row["sha"] != sha, rebuild)
+    require(config["repository"] == UPSTREAM and config["development"]["ref"] == resolver.DEVELOPMENT_REF,
+            "Development repository or ref changed")
+    if recorded:
+        sha = row["sha"]
+    else:
+        src = github(UPSTREAM, "")
+        require(src["full_name"] == UPSTREAM and src["id"] == resolver.UPSTREAM_ID
+                and src["default_branch"] == "staging", "Official upstream or development ref changed")
+        sha = resolver.branch_sha("staging")
+    code = next_code(row["versionCode"], row["sha"] != sha, rebuild or recorded)
     if code is None:
         return None
     files = resolver.changed_files(row["sha"], sha)
-    version = resolver.upstream_json(sha, "app.json")["expo"]["version"]
+    version = row["versionName"] if recorded else resolver.upstream_json(sha, "app.json")["expo"]["version"]
     require(VERSION.fullmatch(version) and row["versionCode"] < MAX_CODE, "Check app version or code limit")
     return dict(repository=REPO, upstream=UPSTREAM, sha=sha, recipe=checked_sha(recipe), runId=run,
                 ref=resolver.DEVELOPMENT_REF, previousCode=row["versionCode"], previousSha=row["sha"],
@@ -173,7 +177,9 @@ def link(row):
 
 def resolve(env):
     token, old = history()
-    pending = plan(old, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), env.get("REBUILD") == "true")
+    recorded = env.get("RECORDED") == "true"
+    require(not recorded or env["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Manual rebuild only")
+    pending = plan(old, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), env.get("REBUILD") == "true", recorded)
     outputs = {"build": "true" if pending else "false"}
     if pending:
         Path("work").mkdir(exist_ok=True)

@@ -55,4 +55,7 @@ check tracked-files python3 -I "$root/scripts/direct_lock.py" verify
 if [[ $failed == 0 && (${CHANNEL:-} == mwa-test || ${CHANNEL:-} == pr) ]]; then
   check mwa-phrase-length "$root/scripts/check-seed-length.sh"
 fi
+if [[ $failed == 0 && (${CHANNEL:-} == pr || (${CHANNEL:-} == mwa-test && ${MWA_AUTOMATIC:-} == true && ${CODE:-0} -ge 9)) ]]; then
+  check android-access "$root/scripts/check-android-access.sh"
+fi
 exit "$failed"

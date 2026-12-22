@@ -1,0 +1,698 @@
+diff --git a/apps/mobile/app/(app)/(tabs)/index.tsx b/apps/mobile/app/(app)/(tabs)/index.tsx
+index 6b95bc8..c3161f6 100644
+--- a/apps/mobile/app/(app)/(tabs)/index.tsx
++++ b/apps/mobile/app/(app)/(tabs)/index.tsx
+@@ -57,6 +57,8 @@ import {
+   useTotalNote,
+   useTokenListFold,
+   usePhraseBackup,
++  getStorageItem,
++  setStorageItem,
+   type HomeSubTabKey,
+   isWatchOnlyAccount,
+   getNetworkLabel,
+@@ -259,6 +261,25 @@ export default function HomeScreen() {
+   const { ready, activeAccount, activeBlockchainAccount, networkId, pathIndex, switchingNetwork } =
+     accountState;
+ 
++  // Dismissing the banner is a local display preference, never a backup confirmation.
++  const walletId = activeAccount?.derivedFrom ?? activeAccount?.id;
++  const reminderKey = walletId ? `salmon.backup.later.${walletId}` : null;
++  const [remindFor, setRemindFor] = useState<string | null>(null);
++  useEffect(() => {
++    let active = true;
++    setRemindFor(null);
++    if (reminderKey && phraseBackup.needsBackup) {
++      void getStorageItem<boolean>(reminderKey)
++        .catch(() => false)
++        .then((hidden) => {
++          if (active && hidden !== true) setRemindFor(reminderKey);
++        });
++    }
++    return () => {
++      active = false;
++    };
++  }, [reminderKey, phraseBackup.needsBackup]);
++
+   useEffect(() => {
+     if (!accountState.locked) return;
+ 
+@@ -923,21 +944,32 @@ export default function HomeScreen() {
+                   retry is pull-to-refresh on the token list. Only 'ready'
+                   carries data, so a total failure is left to the list's own
+                   error state rather than told "shown data may be incomplete". */}
+-                  {/* A wallet created without the phrase check (DEV-208): it
+-                  stays until the phrase is confirmed. */}
+-                  {phraseBackup.needsBackup && (
++                  {phraseBackup.needsBackup && reminderKey && remindFor === reminderKey && (
+                     <View style={styles.balanceErrorBanner} testID="phrase-reminder">
+                       <WarningNotice
+                         tone="warning"
+                         title={t('phrase_check.reminder_title')}
+-                        actionPlacement="trailing"
++                        actionPlacement="below"
+                         action={
+-                          <TextButton
+-                            onPress={phraseBackup.openBackup}
+-                            testID="phrase-reminder-open"
+-                          >
+-                            {t('phrase_check.reminder_action')}
+-                          </TextButton>
++                          <>
++                            <TextButton
++                              onPress={phraseBackup.openBackup}
++                              testID="phrase-reminder-open"
++                            >
++                              {t('phrase_check.reminder_action')}
++                            </TextButton>
++                            <TextButton
++                              testID="phrase-reminder-later"
++                              onPress={() => {
++                                setRemindFor(null);
++                                void setStorageItem(reminderKey, true).catch(() =>
++                                  setRemindFor(reminderKey)
++                                );
++                              }}
++                            >
++                              {t('wallet.create.backUpLater')}
++                            </TextButton>
++                          </>
+                         }
+                       >
+                         {t('phrase_check.reminder_body')}
+diff --git a/apps/mobile/app/(auth)/biometric-setup.tsx b/apps/mobile/app/(auth)/biometric-setup.tsx
+index c24d1e3..95cbbd5 100644
+--- a/apps/mobile/app/(auth)/biometric-setup.tsx
++++ b/apps/mobile/app/(auth)/biometric-setup.tsx
+@@ -36,7 +36,7 @@ import { useSemantic, useThemedStyles } from '../../src/theme/useThemedStyles';
+ import { router } from 'expo-router';
+ import { useEffect, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+-import { StyleSheet, Text } from 'react-native';
++import { Platform, StyleSheet, Text } from 'react-native';
+ 
+ // ============================================================================
+ // Constants
+@@ -84,7 +84,11 @@ export default function BiometricSetupScreen() {
+     }
+   }, [ready, available]);
+ 
+-  const buttonLabel = t('wallet.create.biometric_setup_enable');
++  const buttonLabel = t(
++    Platform.OS === 'android' && kind === 'facial'
++      ? 'lock.useAndroidFace'
++      : 'wallet.create.biometric_setup_enable'
++  );
+ 
+   const handleEnable = async () => {
+     setIsStoring(true);
+@@ -139,7 +143,13 @@ export default function BiometricSetupScreen() {
+       mark={<BiometricIcon size={ICON_SIZE} color={semantic.text.primary} />}
+       title={<OnboardingTitle>{t('wallet.create.biometric_setup_title')}</OnboardingTitle>}
+       description={
+-        <OnboardingDescription>{t('wallet.create.biometric_setup_subtitle')}</OnboardingDescription>
++        <OnboardingDescription>
++          {t(
++            Platform.OS === 'android'
++              ? 'settings.security.androidMethods'
++              : 'wallet.create.biometric_setup_subtitle'
++          )}
++        </OnboardingDescription>
+       }
+       assist={
+         error ? (
+diff --git a/apps/mobile/app/(auth)/create.tsx b/apps/mobile/app/(auth)/create.tsx
+index c55e59a..412071d 100644
+--- a/apps/mobile/app/(auth)/create.tsx
++++ b/apps/mobile/app/(auth)/create.tsx
+@@ -2,9 +2,8 @@
+  * CreateWalletScreen - Show and confirm the recovery phrase
+  *
+  * Shows the selected 12- or 24-word phrase, on the onboarding slot grid, and goes on to the
+- * password. The phrase check is not here: the wallet asks for it before its
+- * first send (DEV-208, `PhraseBackupContext`), so creating a wallet costs no
+- * test the owner may not be ready for yet.
++ * password. Confirmation is optional in the Android wallet. The owner can
++ * return to Settings to review and verify the words after setup.
+  *
+  * The consequences copy that used to be a third step in front of these now
+  * has a screen of its own (`seed-warning.tsx`), which is what navigates here.
+@@ -158,7 +157,7 @@ function SeedPhraseStep({ mnemonic, onNext, onBack, t }: SeedPhraseStepProps) {
+       }
+       action={
+         <PrimaryButton onPress={onNext} testID="create-backed-up-button">
+-          {t('wallet.create.saved_it')}
++          {t('actions.continue')}
+         </PrimaryButton>
+       }
+     />
+diff --git a/apps/mobile/app/(auth)/password.tsx b/apps/mobile/app/(auth)/password.tsx
+index 2cb0358..9d0a5f4 100644
+--- a/apps/mobile/app/(auth)/password.tsx
++++ b/apps/mobile/app/(auth)/password.tsx
+@@ -331,7 +331,7 @@ export default function PasswordScreen() {
+       console.log(`[perf] recovery: createAccount ${Date.now() - t0}ms`);
+ 
+       // Add account with password encryption. Created here without the phrase
+-      // check: the save marks it, and the first send asks for it.
++      // check. Keep the unconfirmed status until the owner passes the quiz.
+       const t1 = Date.now();
+       await actions.addAccount(account, password, {
+         unconfirmed: flowType === 'create' && !seedVault,
+diff --git a/apps/mobile/app/(auth)/seed-warning.tsx b/apps/mobile/app/(auth)/seed-warning.tsx
+index a1a6244..0b66e09 100644
+--- a/apps/mobile/app/(auth)/seed-warning.tsx
++++ b/apps/mobile/app/(auth)/seed-warning.tsx
+@@ -22,6 +22,8 @@ import {
+   borderRadius,
+   borderWidth,
+   componentSizes,
++  generateMnemonic,
++  usePendingPhrase,
+   spacing,
+   fontFamilyNative,
+   fontScaleCap,
+@@ -35,13 +37,15 @@ import {
+   OnboardingLayout,
+   OnboardingTitle,
+   PrimaryButton,
++  SecondaryButton,
+   ScreenHeader,
+ } from '../../src/components';
+ import { useSemantic, useThemedStyles } from '../../src/theme/useThemedStyles';
+-import { router } from 'expo-router';
++import { router, useFocusEffect } from 'expo-router';
+ import { useCallback, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import {
++  Alert,
+   Pressable,
+   ScrollView,
+   View,
+@@ -60,10 +64,46 @@ export default function SeedWarningScreen() {
+   const styles = useThemedStyles(stylesFor);
+   const semantic = useSemantic();
+   const [wordCount, setWordCount] = useState<12 | 24>(24);
++  const pending = usePendingPhrase();
++  const busy = useRef(false);
++  const [saving, setSaving] = useState(false);
++  const focus = useRef(0);
+   const [read, setRead] = useState(false);
+   const viewportHeight = useRef(0);
+   const contentHeight = useRef(0);
+ 
++  // Back from Networks discards an abandoned phrase, just like the display route.
++  // No secret goes into navigation params, persistent preferences or the clipboard.
++  useFocusEffect(
++    useCallback(() => {
++      busy.current = false;
++      setSaving(false);
++      void pending.clear();
++      return () => {
++        focus.current += 1;
++      };
++    }, [pending])
++  );
++
++  const backUpLater = async () => {
++    if (!read || busy.current) return;
++    const session = focus.current;
++    busy.current = true;
++    setSaving(true);
++    try {
++      await pending.stash(generateMnemonic(wordCount === 12 ? 128 : 256));
++      if (session === focus.current) {
++        router.push({ pathname: '/(auth)/networks', params: { type: 'create' } });
++      }
++    } catch {
++      if (session !== focus.current) return;
++      busy.current = false;
++      setSaving(false);
++      await pending.clear();
++      Alert.alert(t('general.error'), t('wallet.create.retryPhrase'));
++    }
++  };
++
+   /** Copy that fits without scrolling has already been shown in full. */
+   const settleIfWholeCopyVisible = useCallback(() => {
+     if (viewportHeight.current === 0 || contentHeight.current === 0) return;
+@@ -137,6 +177,7 @@ export default function SeedWarningScreen() {
+                 <Pressable
+                   key={length}
+                   testID={`seed-length-${length}`}
++                  disabled={saving}
+                   accessibilityRole="radio"
+                   accessibilityLabel={label}
+                   accessibilityState={{ checked: selected }}
+@@ -158,15 +199,24 @@ export default function SeedWarningScreen() {
+           </View>
+         </ScrollView>
+       }
++      secondary={
++        <SecondaryButton
++          onPress={backUpLater}
++          disabled={!read || saving}
++          testID="seed-backup-later"
++        >
++          {t('wallet.create.backUpLater')}
++        </SecondaryButton>
++      }
+       action={
+         <PrimaryButton
+           onPress={() =>
+             router.push({ pathname: '/(auth)/create', params: { wordCount: String(wordCount) } })
+           }
+-          disabled={!read}
++          disabled={!read || saving}
+           testID="seed-warning-continue-button"
+         >
+-          {t('actions.start')}
++          {t('wallet.create.showPhrase')}
+         </PrimaryButton>
+       }
+     />
+diff --git a/apps/mobile/src/components/LockOverlay/LockContent.tsx b/apps/mobile/src/components/LockOverlay/LockContent.tsx
+index 0709f8d..3292ed4 100644
+--- a/apps/mobile/src/components/LockOverlay/LockContent.tsx
++++ b/apps/mobile/src/components/LockOverlay/LockContent.tsx
+@@ -31,6 +31,7 @@ import {
+   AppState,
+   findNodeHandle,
+   Keyboard,
++  Platform,
+   StyleSheet,
+   Text,
+   TextInput,
+@@ -164,7 +165,11 @@ export function LockContent({
+ 
+   // One neutral label: the sensor kind Android reports does not match what the
+   // user calls it (a fingerprint phone was offered "Face ID").
+-  const biometricActionLabel = t('lock.use_biometric');
++  const biometricActionLabel = t(
++    Platform.OS === 'android' && biometric?.kind === 'facial'
++      ? 'lock.useAndroidFace'
++      : 'lock.use_biometric'
++  );
+ 
+   // Reset state on *entering* locked, never on leaving it. After a successful
+   // unlock `locked` flips false while the gate is still held and this
+@@ -408,6 +413,9 @@ export function LockContent({
+       // credential could not be carried over (see `migrateLegacyRecords`).
+       // Told once, with where to turn it back on, rather than left to notice.
+       if (biometric?.needsReArm) setNotice(t('lock.biometric_needs_rearm'));
++      else if (Platform.OS === 'android' && biometric?.available && !biometric.armed) {
++        setNotice(t('lock.enableAndroid'));
++      }
+       return;
+     }
+ 
+diff --git a/apps/mobile/src/components/SecurityPanel/SecurityPanel.tsx b/apps/mobile/src/components/SecurityPanel/SecurityPanel.tsx
+index 9446f82..2b1618e 100644
+--- a/apps/mobile/src/components/SecurityPanel/SecurityPanel.tsx
++++ b/apps/mobile/src/components/SecurityPanel/SecurityPanel.tsx
+@@ -9,7 +9,7 @@
+  */
+ 
+ import React, { useCallback, useMemo } from 'react';
+-import { View, Text, StyleSheet } from 'react-native';
++import { View, Text, StyleSheet, Platform } from 'react-native';
+ import { useTranslation } from 'react-i18next';
+ 
+ import {
+@@ -23,7 +23,14 @@ import {
+   useChangePassword,
+ } from '@salmon/shared';
+ import { useThemedStyles } from '../../theme/useThemedStyles';
+-import { FingerprintIcon, KeyIcon, ShieldCheckIcon, SquaresFourIcon, iconSize } from '../../icons';
++import {
++  FingerprintIcon,
++  KeyIcon,
++  ScanIcon,
++  ShieldCheckIcon,
++  SquaresFourIcon,
++  iconSize,
++} from '../../icons';
+ import { SettingsScreenLayout } from '../SettingsScreenLayout';
+ import { PasswordInput, PasswordStrengthBar } from '../PasswordInput';
+ import { PrimaryButton } from '../PrimaryButton';
+@@ -88,13 +95,20 @@ export function SecurityPanel({
+     return { total, enabled, isStrong: enabled === total };
+   }, [isBiometricAvailable, isBiometricEnabled]);
+ 
+-  const biometricKind = t(
+-    biometricType === 'facial'
+-      ? 'settings.security.biometric_face_id'
+-      : biometricType === 'fingerprint'
+-        ? 'settings.security.biometric_touch_id'
+-        : 'settings.security.biometric_generic'
+-  );
++  const android = Platform.OS === 'android';
++  const biometricKind = android
++    ? t(
++        biometricType === 'facial'
++          ? 'settings.security.androidFace'
++          : 'settings.security.androidMethods'
++      )
++    : t(
++        biometricType === 'facial'
++          ? 'settings.security.biometric_face_id'
++          : biometricType === 'fingerprint'
++            ? 'settings.security.biometric_touch_id'
++            : 'settings.security.biometric_generic'
++      );
+ 
+   // Locking is the context's own action; the global LockOverlay is mounted on
+   // `state.locked`, so there is nothing to navigate to afterwards.
+@@ -129,7 +143,7 @@ export function SecurityPanel({
+         })}
+       />
+ 
+-      {isBiometricAvailable && (
++      {(isBiometricAvailable || isBiometricEnabled) && (
+         <ListRow
+           testID="security-biometric-row"
+           leading={
+@@ -137,12 +151,20 @@ export function SecurityPanel({
+               size={ROW_BUBBLE_SIZE}
+               shape="rounded"
+               tone="surface"
+-              icon={FingerprintIcon}
++              icon={biometricType === 'facial' ? ScanIcon : FingerprintIcon}
+               iconSize={iconSize.md}
+             />
+           }
+           title={t('settings.security.biometric_unlock')}
+-          subtitle={biometricKind}
++          subtitle={
++            android ? (
++              <Text style={styles.detail}>
++                {isBiometricAvailable ? biometricKind : t('settings.security.strongRequired')}
++              </Text>
++            ) : (
++              biometricKind
++            )
++          }
+           trailing={
+             <View style={styles.trailing}>
+               <Chip
+@@ -168,6 +190,23 @@ export function SecurityPanel({
+         />
+       )}
+ 
++      {android && !isBiometricAvailable && !isBiometricEnabled && (
++        <ListRow
++          testID="security-biometrics-unavailable"
++          leading={
++            <IconBubble
++              size={ROW_BUBBLE_SIZE}
++              shape="rounded"
++              tone="surface"
++              icon={ScanIcon}
++              iconSize={iconSize.md}
++            />
++          }
++          title={t('settings.security.biometric_unlock')}
++          subtitle={<Text style={styles.detail}>{t('settings.security.strongRequired')}</Text>}
++        />
++      )}
++
+       <SectionLabel variant="title">{t('settings.security.recovery')}</SectionLabel>
+ 
+       <ListRow
+@@ -277,6 +316,12 @@ const stylesFor = (t: Semantic) =>
+       alignItems: 'center',
+       gap: s(spacing.sm),
+     },
++    detail: {
++      color: t.text.secondary,
++      fontFamily: fontFamilyNative.regular,
++      fontSize: s(fontSize.caption),
++      lineHeight: s(fontSize.caption) * lineHeight.snug,
++    },
+     strength: {
+       marginTop: s(spacing.sm),
+       paddingHorizontal: s(spacing.xs),
+diff --git a/apps/mobile/src/contexts/BiometricContext.tsx b/apps/mobile/src/contexts/BiometricContext.tsx
+index a37514e..b96ec07 100644
+--- a/apps/mobile/src/contexts/BiometricContext.tsx
++++ b/apps/mobile/src/contexts/BiometricContext.tsx
+@@ -17,6 +17,7 @@ import type {
+ } from '@salmon/shared';
+ import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+ import type { ReactNode } from 'react';
++import { AppState, Platform } from 'react-native';
+ 
+ import { biometricStore, migrateLegacyRecords } from '../security/biometric-store';
+ 
+@@ -70,6 +71,15 @@ export function BiometricProvider({ children }: { children: ReactNode }) {
+     void start();
+   }, [refresh]);
+ 
++  // An owner can enroll a face in Android Settings and return without restarting.
++  useEffect(() => {
++    if (Platform.OS !== 'android') return;
++    const listener = AppState.addEventListener('change', (state) => {
++      if (state === 'active') void refresh();
++    });
++    return () => listener.remove();
++  }, [refresh]);
++
+   const arm = useCallback(
+     async (password: string) => {
+       const result = await biometricStore.arm(password);
+diff --git a/apps/mobile/src/providers/AppProviders.tsx b/apps/mobile/src/providers/AppProviders.tsx
+index e99a523..92c8e1d 100644
+--- a/apps/mobile/src/providers/AppProviders.tsx
++++ b/apps/mobile/src/providers/AppProviders.tsx
+@@ -128,7 +128,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
+                   copies of that state is how the toggle and the lock screen
+                   came to disagree. */}
+               <BiometricProvider>
+-                <PhraseBackupProvider>{children}</PhraseBackupProvider>
++                <PhraseBackupProvider reminderOnly={Platform.OS === 'android'}>
++                  {children}
++                </PhraseBackupProvider>
+               </BiometricProvider>
+             </ThemeProvider>
+           </CurrencyProvider>
+diff --git a/apps/mobile/src/security/biometric-store.ts b/apps/mobile/src/security/biometric-store.ts
+index 4b1735b..d781333 100644
+--- a/apps/mobile/src/security/biometric-store.ts
++++ b/apps/mobile/src/security/biometric-store.ts
+@@ -82,6 +82,9 @@ const ACCESSIBLE = SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY;
+ // ============================================================================
+ 
+ function toKind(types: LocalAuthentication.AuthenticationType[]): BiometricKind | null {
++  // Android reports hardware, not the methods enrolled at Class 3. Mixed
++  // hardware cannot tell us which one the system will actually offer.
++  if (Platform.OS === 'android' && new Set(types).size > 1) return null;
+   if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) return 'facial';
+   if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) return 'fingerprint';
+   if (types.includes(LocalAuthentication.AuthenticationType.IRIS)) return 'iris';
+@@ -165,16 +168,15 @@ async function deleteLegacyRecords(): Promise<void> {
+ 
+ export async function probe(): Promise<BiometricCapabilities> {
+   try {
+-    const [hasHardware, isEnrolled, types, seal] = await Promise.all([
+-      LocalAuthentication.hasHardwareAsync(),
+-      LocalAuthentication.isEnrolledAsync(),
+-      LocalAuthentication.supportedAuthenticationTypesAsync(),
++    const [available, types, seal] = await Promise.all([
++      canAuthenticate(),
++      LocalAuthentication.supportedAuthenticationTypesAsync().catch(() => []),
+       readSeal(),
+     ]);
+ 
+     return {
+       ready: true,
+-      available: hasHardware && isEnrolled,
++      available,
+       kind: toKind(types),
+       armed: seal !== null,
+     };
+@@ -184,6 +186,13 @@ export async function probe(): Promise<BiometricCapabilities> {
+   }
+ }
+ 
++async function canAuthenticate() {
++  // Use the same AndroidX BIOMETRIC_STRONG check as the Keystore operation.
++  // No fingerprint feature is required. A screen-unlock-only face is not enough.
++  if (Platform.OS === 'android') return SecureStore.canUseBiometricAuthentication();
++  return (await LocalAuthentication.hasHardwareAsync()) && LocalAuthentication.isEnrolledAsync();
++}
++
+ /**
+  * Seals `password` behind a fresh wrapping key.
+  *
+@@ -198,6 +207,7 @@ export async function probe(): Promise<BiometricCapabilities> {
+  */
+ export async function arm(password: string): Promise<BiometricArmResult> {
+   try {
++    if (Platform.OS === 'android' && !(await canAuthenticate())) return 'failed';
+     if (Platform.OS === 'ios') {
+       const confirmed = await LocalAuthentication.authenticateAsync({
+         promptMessage: i18n.t('lock.biometric_enroll_prompt'),
+@@ -219,7 +229,7 @@ export async function arm(password: string): Promise<BiometricArmResult> {
+     // armed with nothing to open.
+     await SecureStore.setItemAsync(WRAP_KEY_ITEM, wrapKey, {
+       requireAuthentication: true,
+-      authenticationPrompt: i18n.t('lock.biometric_prompt'),
++      authenticationPrompt: i18n.t('lock.biometric_enroll_prompt'),
+       keychainService: WRAP_KEY_SERVICE,
+       keychainAccessible: ACCESSIBLE,
+     });
+@@ -278,12 +288,7 @@ export async function unlock(): Promise<BiometricUnlockResult> {
+   }
+ 
+   if (!wrapKey) {
+-    const [hasHardware, isEnrolled] = await Promise.all([
+-      LocalAuthentication.hasHardwareAsync(),
+-      LocalAuthentication.isEnrolledAsync(),
+-    ]);
+-
+-    if (!hasHardware || !isEnrolled) {
++    if (!(await canAuthenticate().catch(() => false))) {
+       return { status: 'unavailable' };
+     }
+ 
+diff --git a/apps/mobile/utils/secure-store.ts b/apps/mobile/utils/secure-store.ts
+index 9de8777..610f9d9 100644
+--- a/apps/mobile/utils/secure-store.ts
++++ b/apps/mobile/utils/secure-store.ts
+@@ -44,14 +44,6 @@ export async function deleteItemAsync(
+   }
+ }
+ 
+-function canUseBiometricAuthentication(): boolean {
++export function canUseBiometricAuthentication(): boolean {
+   return false;
+ }
+-
+-const SecureStore = {
+-  WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+-  getItemAsync,
+-  setItemAsync,
+-  deleteItemAsync,
+-  canUseBiometricAuthentication,
+-};
+diff --git a/packages/shared/src/contexts/PhraseBackupContext.tsx b/packages/shared/src/contexts/PhraseBackupContext.tsx
+index 039c1c6..6faa467 100644
+--- a/packages/shared/src/contexts/PhraseBackupContext.tsx
++++ b/packages/shared/src/contexts/PhraseBackupContext.tsx
+@@ -63,7 +63,14 @@ function walletOf(account: Account | undefined): string | undefined {
+   return account ? (account.derivedFrom ?? account.id) : undefined;
+ }
+ 
+-export function PhraseBackupProvider({ children }: { children: ReactNode }) {
++export function PhraseBackupProvider({
++  children,
++  reminderOnly = false,
++}: {
++  children: ReactNode;
++  /** Keep the warning and manual check, without interrupting an approved transaction. */
++  reminderOnly?: boolean;
++}) {
+   const accounts = useContext(AccountsContext)?.[0];
+   const activeAccount = accounts?.activeAccount;
+   const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
+@@ -120,14 +127,14 @@ export function PhraseBackupProvider({ children }: { children: ReactNode }) {
+     const stored = await getStorageItem<string[]>(STORAGE_KEYS.UNCONFIRMED_PHRASES);
+     const ids = Array.isArray(stored) ? stored : [];
+     if (generation.current === started) setUnconfirmed(ids);
+-    if (!ids.includes(wallet)) return true;
++    if (!ids.includes(wallet) || reminderOnly) return true;
+     // One sheet at a time: a second request answers the first as not confirmed.
+     waiting.current?.(false);
+     return new Promise<boolean>((resolve) => {
+       waiting.current = resolve;
+       setSheet({ reason: 'send' });
+     });
+-  }, [wallet, activeAccount]);
++  }, [wallet, activeAccount, reminderOnly]);
+ 
+   const openBackup = useCallback(() => setSheet({ reason: 'manual' }), []);
+ 
+diff --git a/packages/shared/src/locales/en/translation.json b/packages/shared/src/locales/en/translation.json
+index cd370d2..a255645 100644
+--- a/packages/shared/src/locales/en/translation.json
++++ b/packages/shared/src/locales/en/translation.json
+@@ -458,6 +458,9 @@
+       "score_detail": "{{enabled}} of {{total}} safeguards enabled",
+       "state_on": "On",
+       "state_off": "Off",
++      "androidFace": "Android face unlock (Class 3)",
++      "androidMethods": "Android chooses an enrolled Class 3 method, such as face or fingerprint.",
++      "strongRequired": "No strong biometric is available. Android requires Class 3 to unlock the wallet. Some phones only allow face unlock for the screen.",
+       "biometric_face_id": "Face ID",
+       "biometric_touch_id": "Touch ID",
+       "biometric_generic": "Biometrics",
+@@ -551,6 +554,8 @@
+     "vault_refused_message": "Salmon didn't save the change so it wouldn't overwrite what you already have. Close the app and open it again. If it keeps happening, you can reset Salmon: the wallets on this device are erased, and you can only restore the ones you backed up with their recovery phrase or private key.",
+     "reset_salmon": "Reset Salmon",
+     "unlocking": "Unlocking Wallet",
++    "enableAndroid": "Enable Android biometrics in Settings → Security after unlocking.",
++    "useAndroidFace": "Use face unlock",
+     "use_biometric": "Use Biometrics",
+     "biometric_unlock_failed": "Biometric unlock failed",
+     "biometric_needs_rearm": "Biometric unlock needs to be set up again after this update. Enter your password, then turn it back on in Settings → Security.",
+@@ -614,6 +619,9 @@
+       "creating_account": "Creating Account",
+       "securing_wallet": "Please wait while we secure your wallet",
+       "acknowledge_written_down": "I wrote my recovery phrase down somewhere safe",
++      "backUpLater": "Back up later",
++      "showPhrase": "Show recovery phrase",
++      "retryPhrase": "Could not prepare the wallet. Try again.",
+       "saved_it": "I saved it",
+       "clipboard_hint": "Other apps can read the clipboard: writing it on paper is safer.",
+       "copied_clears": "Copied · clears in {{seconds}} s"
+@@ -1163,7 +1171,7 @@
+     "question_title": "Question {{current}} of {{total}}",
+     "question": "Which is word #{{position}}?",
+     "reminder_title": "Save your recovery phrase",
+-    "reminder_body": "It is the only way to get your funds back if you lose this device. Confirm it before your first send.",
++    "reminder_body": "You can back up in Settings → Security. Without these words you cannot recover your wallet if you lose this phone.",
+     "reminder_action": "Save it now",
+     "settings_action": "Confirm phrase",
+     "settings_pending": "Not confirmed yet"
+diff --git a/packages/shared/src/locales/es/translation.json b/packages/shared/src/locales/es/translation.json
+index 247421a..9a545f0 100644
+--- a/packages/shared/src/locales/es/translation.json
++++ b/packages/shared/src/locales/es/translation.json
+@@ -458,6 +458,9 @@
+       "score_detail": "{{enabled}} de {{total}} protecciones activas",
+       "state_on": "Sí",
+       "state_off": "No",
++      "androidFace": "Desbloqueo facial de Android (clase 3)",
++      "androidMethods": "Android elige un método registrado de clase 3, como el rostro o la huella digital.",
++      "strongRequired": "No hay biometría fuerte disponible. Android requiere la clase 3 para desbloquear la billetera. En algunos teléfonos, el rostro solo desbloquea la pantalla.",
+       "biometric_face_id": "Face ID",
+       "biometric_touch_id": "Touch ID",
+       "biometric_generic": "Biometría",
+@@ -551,6 +554,8 @@
+     "vault_refused_message": "Salmon no guardó el cambio para no pisar lo que ya tenés. Cerrá la app y volvé a abrirla. Si sigue pasando, podés reiniciar Salmon: se borran las billeteras de este dispositivo y solo vas a poder restaurar las que tengas respaldadas con su frase de recuperación o su clave privada.",
+     "reset_salmon": "Reiniciar Salmon",
+     "unlocking": "Desbloqueando billetera",
++    "enableAndroid": "Después de desbloquear, activá la biometría de Android en Ajustes → Seguridad.",
++    "useAndroidFace": "Usar desbloqueo facial",
+     "use_biometric": "Usar Biometría",
+     "biometric_unlock_failed": "Error al desbloquear con biometría",
+     "biometric_needs_rearm": "Después de esta actualización hay que volver a configurar el desbloqueo biométrico. Ingresá tu contraseña y activalo de nuevo en Ajustes → Seguridad.",
+@@ -614,6 +619,9 @@
+       "creating_account": "Creando Cuenta",
+       "securing_wallet": "Esperá mientras aseguramos tu billetera",
+       "acknowledge_written_down": "Anoté mi frase de recuperación en un lugar seguro",
++      "backUpLater": "Respaldar después",
++      "showPhrase": "Ver frase de recuperación",
++      "retryPhrase": "No se pudo preparar la billetera. Volvé a intentarlo.",
+       "saved_it": "Ya la guardé",
+       "clipboard_hint": "Otras apps pueden leer el portapapeles: anotala en papel.",
+       "copied_clears": "Copiada · se borra en {{seconds}} s"
+@@ -1163,7 +1171,7 @@
+     "question_title": "Pregunta {{current}} de {{total}}",
+     "question": "¿Cuál es la palabra #{{position}}?",
+     "reminder_title": "Guardá tu frase de recuperación",
+-    "reminder_body": "Es la única forma de recuperar tus fondos si perdés este dispositivo. Confirmala antes de tu primer envío.",
++    "reminder_body": "Podés hacer una copia en Ajustes → Seguridad. Sin estas palabras, no vas a poder recuperar la billetera si perdés el teléfono.",
+     "reminder_action": "Guardar ahora",
+     "settings_action": "Confirmar frase",
+     "settings_pending": "Sin confirmar"

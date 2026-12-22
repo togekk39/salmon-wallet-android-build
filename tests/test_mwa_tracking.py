@@ -51,6 +51,17 @@ class Tracking(unittest.TestCase):
             self.assertIsNone(m.plan(LATEST, "e"*40, 9878))
             self.assertEqual(m.plan(LATEST, RECIPE, 9879, rebuild=True)["versionCode"], 6)
 
+    def test_manual_recipe_change_keeps_recorded_source(self):
+        with patch.object(m, "archived", return_value=True), patch.object(m.resolver, "upstream_json") as read:
+            row = dict(LATEST, versionCode=8)
+            result = m.plan(row, NEXT, 9988, recorded=True)
+            self.assertEqual((result["sha"], result["versionName"], result["versionCode"], result["files"]),
+                             (row["sha"], row["versionName"], 9, []))
+            self.assertEqual(result["recipe"], NEXT)
+            self.repo.assert_not_called()
+            self.tip.assert_not_called()
+            read.assert_not_called()
+
     def test_update_retries_and_expired_artifact(self):
         self.tip.return_value = NEXT
         with patch.object(m.resolver, "comparison", return_value={"files": [{"filename": "pnpm-lock.yaml"}]}), \

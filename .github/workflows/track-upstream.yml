@@ -6,8 +6,8 @@ on:
     inputs:
       channel:
         type: choice
-        description: Track MWA or the separate generic community candidates
-        options: [mwa, community]
+        description: Track MWA, rebuild the recorded source without checking staging, or track community
+        options: [mwa, mwa-recorded, community]
         default: mwa
       rebuild:
         type: boolean
@@ -21,13 +21,14 @@ jobs:
   mwa:
     if: >-
       github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || inputs.channel == 'mwa')
+      (github.event_name == 'schedule' || inputs.channel == 'mwa' || inputs.channel == 'mwa-recorded')
     permissions:
       actions: read
       contents: write
     uses: ./.github/workflows/mwa-auto.yml
     with:
       rebuild: ${{ inputs.rebuild || false }}
+      recorded: ${{ inputs.channel == 'mwa-recorded' }}
   resolve:
     if: >-
       github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&

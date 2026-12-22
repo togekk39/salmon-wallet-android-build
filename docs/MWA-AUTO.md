@@ -66,3 +66,10 @@ python3 -I scripts/sign-mwa-update.py \
 - 在全新 Android 36 AOSP 模擬器，用同一把一次性測試金鑰簽署兩個暫存副本。由獨立 Android App 透過 Solana Mobile clientlib 連接並取得 Devnet 授權，`adb install -r` 更新，檢查 UID、原密碼、重授權帳戶及桌面啟動。這項測試不會簽署任何交易或訊息，也不會接觸原更新私鑰。
 - 自動建置回讀 ZIP 並驗證 APK 後，才會以單一 JSON 原檔上傳相同版號的紀錄。登記前再次核對兩個 Artifacts 的來源、名稱、執行次數和雜湊。JSON 的位元組須與即將寫入的 `state.json` 完全一致。上傳失敗或配對不符時停止登記，請勿使用失敗工作的檔案。
 - 打包時獨立核對供下載的未簽署 APK 雜湊與模擬器輸入相符。唯有最後的 `record` 工作可寫入 `mwa-history/state.json`，更新時核對原始檔案 SHA，衝突就停止。這個專用分支保存每次成功的版號與雜湊，請保護分支，勿刪除、重設或直接修改。它與你本機保存的實際簽署紀錄分開管理。原始正式通道保持隔離，不會自動發布 Release。
+
+
+### 以相同來源更新 Android 功能
+
+手動執行「Salmon MWA unsigned updates」時，選擇 `mwa-recorded` 就會使用 `mwa-history/state.json` 中的上游 SHA 和 versionName，不查詢 staging 的最新提交。只適用於已登記的來源，仍須通過全部建置與升級驗證才會推進版號。原本的 `mwa` 排程不變。
+
+從 c9 起套用 `patches/mwa/08-android-access.patch`。編譯前的獨立驗收會重播補丁，檢查 Android 強生物辨識的能力判斷、取消後回到密碼、12／24 詞稍後備份與自願確認。Android 36 模擬器會分別驗證顯示助記詞與不顯示助記詞的建立方式。模擬器不能證明特定手機的臉部感測器符合 Class 3。需在手機上登錄臉部，在錢包的 Settings → Security 中啟用，用「Lock now」試一次成功解鎖和一次取消後輸入密碼。請勿把助記詞或密碼傳出裝置。

@@ -14,7 +14,8 @@ POLICY = runpy.run_path(str(ROOT / "scripts/check-mwa-source.py"))
 SEQUENCE = (
     "patches/mwa/06-reviewed-lock.patch", "patches/01-community.patch",
     "patches/mwa/04-seed-length.patch", "patches/mwa/05-direct-rpc.patch",
-    "patches/mwa/07-direct-recovery.patch", "tests/mwa/identity.patch",
+    "patches/mwa/07-direct-recovery.patch", "patches/mwa/08-android-access.patch",
+    "tests/mwa/identity.patch",
 )
 
 
@@ -67,6 +68,8 @@ def preflight(args):
         failed = set()
         for name in SEQUENCE:
             number = Path(name).name[:2]
+            if number == "08" and args.code < 9:
+                continue
             if (number == "07" and "05" in failed) or (name.endswith("identity.patch") and "01" in failed):
                 print("BLOCKED by previous patch", name)
                 continue

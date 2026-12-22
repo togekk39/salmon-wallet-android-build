@@ -70,6 +70,9 @@ def prepare(sha, version, code):
                                 ROOT / "patches/mwa/05-direct-rpc.patch"], check=True)
                 subprocess.run(["git", "apply", "--whitespace=error",
                                 ROOT / "patches/mwa/07-direct-recovery.patch"], check=True)
+                if code >= 9:
+                    subprocess.run(["git", "apply", "--whitespace=error",
+                                    ROOT / "patches/mwa/08-android-access.patch"], check=True)
                 # Expo bundles shared barrel exports even if the app never calls the hook.
                 # Reject a reintroduced store client before prebuild. The APK scan below
                 # independently rejects its endpoint in the compiled application.

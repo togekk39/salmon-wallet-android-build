@@ -72,6 +72,8 @@ def package(env):
                     "patches/mwa/07-direct-recovery.patch")
         public = {k: v for k, v in public.items() if k not in {
             "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
+    if expected["versionCode"] >= 9:
+        patches += ("patches/mwa/08-android-access.patch",)
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,
                 certificateSha256=policy["certificateSha256"], sha256=apk["sha256"], signed=False,
                 abi=apk["abi"], permissions=apk["permissions"], warnings=apk["warnings"],

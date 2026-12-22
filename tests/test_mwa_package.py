@@ -84,6 +84,16 @@ class VerifiedBundle(unittest.TestCase):
                 json.loads((bundle.ROOT / "config/mwa-signer.json").read_text()),
                 self.review | {"previousCode": 5})
 
+    def test_access_patch_in_next_release(self):
+        self.review.update(previousCode=8, versionCode=9)
+        bundle.REVIEW.write_text(json.dumps(self.review))
+        self.report.update(versionCode=9)
+        self.inspect.return_value = json.dumps(self.report)
+        bundle.package(self.env | {"CODE": "9", "OLD_CODE": "8"})
+        info = json.loads((bundle.OUTPUT / "build-info.json").read_text())
+        path = "patches/mwa/08-android-access.patch"
+        self.assertEqual(info["patches"][path], bundle.digest(bundle.ROOT / path))
+
     def test_reject_wrong_run_or_source(self):
         for update in [
             {"sha": "a" * 40}, {"recipe": "b" * 40}, {"versionCode": 7.0}, {"versionName": "2.0.0"},
