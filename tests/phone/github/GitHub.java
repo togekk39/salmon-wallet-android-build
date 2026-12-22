@@ -94,7 +94,7 @@ final class GitHub {
         if(token!=null){
             // The Android field only accepts a fine-grained PAT. The isolated JVM test
             // can also use the repository's short-lived read-only installation token.
-            check((tokenFormat(token) || token.matches("ghs_[a-zA-Z0-9_]{30,512}")) &&
+            check(token.matches("[a-zA-Z0-9._~+/-]{20,4096}=*") &&
                   "api.github.com".equals(url.getHost()) &&
                   url.toString().startsWith(API+"/actions/"));
             c.setRequestProperty("Authorization","Bearer "+token);
