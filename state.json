@@ -1,14 +1,14 @@
 {
-  "artifact": 17538656838,
+  "artifact": 17541481960,
   "certificateSha256": "72f93ce5b571730973014563db7023a821dd42132066a6d5a5e66788b97f7ddb",
   "channel": "mwa-test",
   "packageId": "io.github.togekk39.salmonwallet.mwatest",
-  "recipe": "2c7586f2e8587db0eda6a69cb6e738a294f452f0",
-  "runId": 51033043764,
+  "recipe": "a2dcf3de7df882b3c06bd76cbc373b3e82d6d208",
+  "runId": 51039517930,
   "schema": 1,
   "sha": "7400656b72a9a9bd58364e3165eb5b5c24dd8bcb",
-  "sha256": "3004155e344ebbee69c6011a1b0cab15a021f337d05eea2eeae53cb4d292ddad",
-  "versionCode": 9,
+  "sha256": "5ea2d753a10143676ca00333e1c68b47163740faffe50f57a773f7f4660439ae",
+  "versionCode": 10,
   "versionName": "1.5.0",
-  "zipSha256": "5d43b94813de70c70535cb98354eb5977a68bfa6a33b4a6db8b1b5b71f67c087"
+  "zipSha256": "4eda4efeba6cfccfeff2f22b36a9e3e37621a29a3d50fc851de267e7a7aa7c2e"
 }
