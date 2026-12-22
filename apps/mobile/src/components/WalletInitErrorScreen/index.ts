@@ -1,0 +1,1 @@
+export { WalletInitErrorScreen } from './WalletInitErrorScreen';

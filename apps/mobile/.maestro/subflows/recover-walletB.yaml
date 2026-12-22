@@ -1,0 +1,49 @@
+appId: io.salmonwallet.app
+---
+# Recover Wallet B — fresh install path. Caller must launchApp/clearState first.
+- assertVisible: 'Salmon'
+- assertVisible:
+    id: 'select-recover-button'
+- tapOn:
+    id: 'select-recover-button'
+# The phrase is typed one word per box now. Typing the whole phrase into the
+# first box is a paste as far as the grid is concerned: it splits on
+# whitespace and fills every box at once.
+- extendedWaitUntil:
+    visible:
+      id: 'recover-word-input-1'
+    timeout: 30000
+- runFlow:
+    file: ./type-seed.yaml
+    env:
+      SEED: ${MAESTRO_SALMON_TEST_SEED_B}
+      FIELD: 'recover-word-input'
+- extendedWaitUntil:
+    visible:
+      id: 'recover-next-button'
+    timeout: 10000
+- tapOn:
+    id: 'recover-next-button'
+# The network question sits between the phrase and the password. The caller
+# picks with NETWORK_CHOICE (solana-bitcoin | solana-only); every flow that
+# does not name one keeps Bitcoin on, so it behaves as it always has.
+- extendedWaitUntil:
+    visible:
+      id: 'onboarding-networks-screen'
+    timeout: 30000
+- tapOn:
+    id: onboarding-networks-option-${NETWORK_CHOICE || 'solana-bitcoin'}
+- extendedWaitUntil:
+    visible:
+      id: 'password-input'
+    timeout: 30000
+- tapOn:
+    id: 'password-input'
+- inputText: ${MAESTRO_SALMON_TEST_PASSWORD}
+- runFlow: ./hide-keyboard.yaml
+- tapOn:
+    id: 'password-confirm-input'
+- inputText: ${MAESTRO_SALMON_TEST_PASSWORD}
+- runFlow: ./hide-keyboard.yaml
+- tapOn:
+    id: 'password-submit-button'

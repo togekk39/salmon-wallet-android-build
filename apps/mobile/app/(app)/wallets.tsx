@@ -1,0 +1,530 @@
+/**
+ * Wallets — CORE 10.
+ *
+ * The switcher was a panel behind the gate; it is a screen now, because the
+ * second tap inside it changes what it is (rename, include, add, pick a
+ * derived account). Aggregated balance on top, one card per wallet under an
+ * "Include in total" heading, and an outlined "Add wallet" that routes to the
+ * same add screen Settings → Accounts → Add opens.
+ */
+import React, { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import {
+  useAccountsContext,
+  useCurrencyContext,
+  useWalletsScreen,
+  useWalletCardDerived,
+  fontFamilyNative,
+  fontSize,
+  fontWeight,
+  getAccountAddress,
+  getShortAddress,
+  isWatchOnlyAccount,
+  letterSpacing,
+  ms,
+  s,
+  spacing,
+  tabularNums,
+  vs,
+  type Account,
+  type NetworkId,
+  type Semantic,
+  isSeedVaultAccount,
+  useTotalNote,
+} from '@salmon/shared';
+import {
+  Card,
+  ConfirmSheet,
+  DepthBackground,
+  AccountAvatar,
+  DerivedAccountsSheet,
+  IconBubble,
+  ListRow,
+  ScalesBackground,
+  ScreenHeader,
+  SectionLabel,
+  SubAccountSelector,
+  WalletFamily,
+  WatchOnlyBadge,
+} from '../../src/components';
+import {
+  CheckCircleIcon,
+  CircleIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TreeStructureIcon,
+  iconSize,
+} from '../../src/icons';
+import { useDerivedAccounts } from '../../src/contexts/DerivedAccountsContext';
+import { useUnverifiedTokens } from '../../src/contexts/DeveloperModeContext';
+import { useSemantic, useThemedStyles } from '../../src/theme/useThemedStyles';
+
+/** The inline rename affordance beside the name. */
+const RENAME_BUBBLE_SIZE = 24;
+/** The include control at the end of a wallet card. */
+const INCLUDE_ICON_SIZE = 22;
+
+// `tabularNums.native` types its array as readonly; RN's TextStyle wants a
+// mutable one, so this copy is what satisfies the style typing.
+const TABULAR = { fontVariant: [...tabularNums.native.fontVariant] };
+
+export default function WalletsScreen() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const styles = useThemedStyles(stylesFor);
+  const semantic = useSemantic();
+
+  const [accountState, accountActions] = useAccountsContext();
+  const { accounts, accountId, activeBlockchainAccount, networkId } = accountState;
+  const [, { formatValue }] = useCurrencyContext();
+
+  // The scan is asked for here, so it is waited on and answered here: the sheet
+  // opens the moment the user taps "find derived" and shows the wait until the
+  // scan has something to say.
+  const { rescanningAccountId, sheetVisible, sheetRequested, finds, importFinds, dismiss } =
+    useDerivedAccounts();
+
+  // The eye, the aggregated total, the "include in total" set and the
+  // families the screen lists — the shell shared with the DOM twin
+  // (`useWalletsScreen`). The same list Home totals: a wallet whose balance
+  // is mostly unverified tokens must not read differently here than on the
+  // screen it came from.
+  const showUnverifiedTokens = useUnverifiedTokens();
+  const {
+    hiddenBalance,
+    toggleHidden,
+    totals,
+    isIncluded,
+    includedCount,
+    families,
+    aggregated,
+    stakingUnpriced,
+    toggleInclude,
+  } = useWalletsScreen({
+    accounts,
+    networkId,
+    activeBlockchainAccount,
+    includeSpam: showUnverifiedTokens,
+  });
+  const totalNote = useTotalNote(stakingUnpriced);
+
+  const hiddenValue = '••••';
+
+  const handleSelect = useCallback(
+    async (id: string) => {
+      if (id !== accountId) await accountActions.changeAccount(id);
+      router.back();
+    },
+    [accountId, accountActions, router]
+  );
+
+  const handleRename = useCallback(
+    (id: string) => {
+      // The same rename screen Settings → Accounts → Edit reaches.
+      router.push({
+        pathname: '/settings/[panel]',
+        params: { panel: 'account-name', accountId: id },
+      });
+    },
+    [router]
+  );
+
+  const handleAddWallet = useCallback(() => {
+    // The same add-wallet screen Settings → Accounts → Add reaches; completing
+    // pops it back here with the new wallet already active.
+    router.push({
+      pathname: '/settings/[panel]',
+      params: { panel: 'account-add' },
+    });
+  }, [router]);
+
+  // The total can never be empty: excluding the last included wallet would
+  // leave the card reading a number that belongs to nothing. The refusal is
+  // said in a sheet with nothing to press, as on the DOM twin.
+  const [keepOneNotice, setKeepOneNotice] = useState(false);
+  const handleToggleInclude = useCallback(
+    (walletId: string) => {
+      if (toggleInclude(walletId)) setKeepOneNotice(true);
+    },
+    [toggleInclude]
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Wallets is pushed over the tab shell, so it does not inherit the
+          shell's water — it mounts the same two layers, edge to edge to the
+          physical top, exactly as `LockContent` and `LoadingScreen` do. */}
+      <DepthBackground />
+      <ScalesBackground variant="deepField" />
+      <ScreenHeader
+        onBack={() => router.back()}
+        title={t('settings.wallets.screen_title')}
+        subtitle={t('settings.wallets.screen_subtitle')}
+      />
+      <ScrollView
+        testID="wallets-screen"
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: vs(spacing.screenGutter) }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* The aggregated total. Ink, because it is a different object from the
+            wallet cards under it, not a louder one. */}
+        <Card testID="wallets-total-card" tone="ink" padding="lg" gap={spacing.xs}>
+          <View style={styles.totalLabelRow}>
+            <Text style={styles.totalLabel}>{t('settings.wallets.total_title')}</Text>
+            <IconBubble
+              testID="wallets-balance-eye"
+              size={24}
+              tone="ghost"
+              icon={hiddenBalance ? EyeSlashIcon : EyeIcon}
+              iconSize={iconSize.sm}
+              onPress={toggleHidden}
+              accessibilityLabel={
+                hiddenBalance
+                  ? t('accessibility.show_balance', 'Show balance')
+                  : t('accessibility.hide_balance', 'Hide balance')
+              }
+            />
+          </View>
+          <Text testID="wallets-total-value" style={styles.totalValue} numberOfLines={1}>
+            {hiddenBalance ? hiddenValue : formatValue(aggregated)}
+          </Text>
+          <Text testID="wallets-included-count" style={styles.totalCaption}>
+            {t('settings.wallets.included_count', {
+              included: includedCount,
+              total: accounts.length,
+            })}
+          </Text>
+          {totalNote ? (
+            <Text testID="wallets-total-note" style={styles.totalCaption}>
+              {totalNote}
+            </Text>
+          ) : null}
+        </Card>
+
+        <View style={styles.headingRow}>
+          <SectionLabel variant="caps">{t('settings.wallets.include_in_total')}</SectionLabel>
+          <Text style={styles.headingHint}>{t('settings.wallets.include_hint')}</Text>
+        </View>
+
+        {families.map(({ parent, derived }) => {
+          const card = (account: (typeof accounts)[number], parentName?: string) => (
+            <WalletCard
+              account={account}
+              parentName={parentName}
+              isActive={account.id === accountId}
+              included={isIncluded(account.id)}
+              total={totals[account.id]}
+              hiddenBalance={hiddenBalance}
+              hiddenValue={hiddenValue}
+              formatValue={formatValue}
+              networkId={(networkId ?? undefined) as NetworkId | undefined}
+              onSelect={() => handleSelect(account.id)}
+              onRename={() => handleRename(account.id)}
+              onToggleInclude={() => handleToggleInclude(account.id)}
+            />
+          );
+          return (
+            <WalletFamily
+              key={parent.id}
+              testID={`wallet-family-${parent.id}`}
+              parent={card(parent)}
+              derived={derived.map((child) => ({ id: child.id, card: card(child, parent.name) }))}
+            />
+          );
+        })}
+
+        {/* The one action that is not a wallet: outlined, so it reads as an
+            empty slot rather than a card with nothing in it. */}
+        <Card
+          testID="wallets-add-wallet"
+          padding="lg"
+          onPress={handleAddWallet}
+          accessibilityLabel={t('settings.wallets.add_wallet')}
+          style={styles.addCard}
+        >
+          <View style={styles.addRow}>
+            <PlusIcon size={iconSize.md} color={semantic.accent.ink} />
+            <Text style={styles.addLabel}>{t('settings.wallets.add_wallet')}</Text>
+          </View>
+        </Card>
+      </ScrollView>
+
+      <DerivedAccountsSheet
+        visible={rescanningAccountId !== null || (sheetVisible && sheetRequested)}
+        scanning={rescanningAccountId !== null}
+        finds={finds}
+        onImport={(indexes) => void importFinds(indexes)}
+        onDismiss={() => void dismiss()}
+      />
+
+      <ConfirmSheet
+        visible={keepOneNotice}
+        onClose={() => setKeepOneNotice(false)}
+        title={t('settings.wallets.total_title', 'Total balance')}
+        message={t('settings.wallets.keep_one_included')}
+        acknowledgeOnly
+        onConfirm={() => {}}
+      />
+    </SafeAreaView>
+  );
+}
+
+// ============================================================================
+// One wallet
+// ============================================================================
+
+interface WalletCardProps {
+  account: Account;
+  /** The wallet this one was derived from, when it descends from one. */
+  parentName: string | undefined;
+  isActive: boolean;
+  included: boolean;
+  total: number | undefined;
+  hiddenBalance: boolean;
+  hiddenValue: string;
+  formatValue: (value: number | undefined) => string;
+  networkId: NetworkId | undefined;
+  onSelect: () => void;
+  onRename: () => void;
+  onToggleInclude: () => void;
+}
+
+function WalletCard({
+  account,
+  parentName,
+  isActive,
+  included,
+  total,
+  hiddenBalance,
+  hiddenValue,
+  formatValue,
+  networkId,
+  onSelect,
+  onRename,
+  onToggleInclude,
+}: WalletCardProps): React.ReactElement {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(stylesFor);
+  const semantic = useSemantic();
+  const [{ accountId: activeId, pathIndex }, accountActions] = useAccountsContext();
+  const { scanningAccountId, rescan } = useDerivedAccounts();
+  const address = getAccountAddress(account);
+  const shortAddress = getShortAddress(address) ?? '';
+  // Only a seed has a derivation tree to look through — an imported key or a
+  // watched address has nothing to find, so the action is absent rather than
+  // present and inert. The derived accounts this wallet holds on the chain
+  // being read — shared with the DOM twin (`useWalletCardDerived`); removed
+  // from Home in 015, this is where a wallet's path indexes live now.
+  const { derived, canRescanEligible } = useWalletCardDerived({ account, networkId });
+  const canRescan = canRescanEligible;
+
+  return (
+    // `ListRow` is the card here — its own leading/title/trailing geometry
+    // replaces what used to be hand-drawn styles duplicating it exactly. The
+    // derived-account chips have no slot on `ListRow` (there is no footer),
+    // so a wallet with more than one derived path renders them as a sibling
+    // block below the row instead of inside one shared card. Wrapped in a
+    // `View` (not a fragment) so the screen's sibling gap of 20 applies once,
+    // between wallets — not a second time between a wallet's own row and its
+    // derived chips, which stay at the tighter internal-anatomy step.
+    //
+    // A wallet derived from another one is tied to it by `WalletFamily`'s
+    // rail; this card only says so in its subtitle (spec 025).
+    <View>
+      <ListRow
+        testID={`wallet-card-${account.id}`}
+        padding="lg"
+        onPress={onSelect}
+        accessibilityLabel={
+          isActive
+            ? t('accessibility.active_account', '{{name}}, active', { name: account.name })
+            : account.name
+        }
+        style={isActive ? styles.activeCard : undefined}
+        leading={<AccountAvatar name={account.name} avatarUrl={account.avatar} active={isActive} />}
+        title={account.name}
+        titleAccessory={
+          <>
+            {canRescan && (
+              <IconBubble
+                testID={`wallet-rescan-${account.id}`}
+                size={RENAME_BUBBLE_SIZE}
+                shape="circle"
+                tone="surface"
+                icon={TreeStructureIcon}
+                iconSize={13}
+                onPress={() => void rescan(account.id)}
+                disabled={scanningAccountId !== null}
+                accessibilityLabel={t('settings.wallets.find_derived')}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              />
+            )}
+            <IconBubble
+              testID={`wallet-rename-${account.id}`}
+              size={RENAME_BUBBLE_SIZE}
+              shape="circle"
+              tone="surface"
+              icon={PencilSimpleIcon}
+              iconSize={13}
+              onPress={onRename}
+              accessibilityLabel={t('accessibility.edit_account')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            />
+            {isWatchOnlyAccount(account) && (
+              <WatchOnlyBadge testID={`wallet-watch-only-${account.id}`} />
+            )}
+            {isSeedVaultAccount(account) && (
+              <WatchOnlyBadge kind="seedVault" testID={`wallet-seed-vault-${account.id}`} />
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            <Text testID={`wallet-balance-${account.id}`} style={styles.walletBalance}>
+              {hiddenBalance ? hiddenValue : formatValue(total)}
+              {shortAddress ? ` · ${shortAddress}` : ''}
+            </Text>
+            {parentName && (
+              <Text testID={`wallet-derived-from-${account.id}`} style={styles.derivedFrom}>
+                {t('settings.wallets.derived_from', { name: parentName })}
+              </Text>
+            )}
+          </>
+        }
+        trailing={
+          <IconBubble
+            testID={`wallet-include-${account.id}`}
+            size={24}
+            tone="ghost"
+            icon={included ? CheckCircleIcon : CircleIcon}
+            iconSize={INCLUDE_ICON_SIZE}
+            iconColor={included ? semantic.accent.ink : semantic.text.tertiary}
+            onPress={onToggleInclude}
+            accessibilityLabel={
+              included
+                ? t('settings.wallets.exclude_from_total_a11y', { name: account.name })
+                : t('settings.wallets.include_in_total_a11y', { name: account.name })
+            }
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          />
+        }
+      />
+
+      {derived.length > 0 && (
+        <SubAccountSelector
+          testID={`wallet-derived-${account.id}`}
+          accounts={derived}
+          // `pathIndex` is app state and belongs to whichever wallet is active,
+          // so a chip on any other wallet reads as unselected until that wallet
+          // is the one in use.
+          activeIndex={account.id === activeId ? pathIndex : -1}
+          onSelect={async (index) => {
+            if (account.id !== activeId) await accountActions.changeAccount(account.id);
+            await accountActions.changePathIndex(index);
+          }}
+          style={styles.derivedRow}
+        />
+      )}
+    </View>
+  );
+}
+
+const stylesFor = (t: Semantic) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: s(spacing.screenGutter),
+      // No top padding: the header block already ends 20 above the content.
+      // The component gap (DESIGN.md §Layout): 20 between sibling blocks.
+      gap: vs(spacing.screenGutter),
+    },
+    totalLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: s(spacing.sm),
+    },
+    totalLabel: {
+      flex: 1,
+      color: t.text.secondary,
+      fontFamily: fontFamilyNative.semiBold,
+      fontSize: ms(fontSize.caption),
+    },
+    totalValue: {
+      color: t.text.primary,
+      fontFamily: fontFamilyNative.bold,
+      fontWeight: fontWeight.bold,
+      fontSize: ms(fontSize.display),
+      letterSpacing: letterSpacing.balance,
+      ...TABULAR,
+    },
+    totalCaption: {
+      color: t.text.tertiary,
+      fontFamily: fontFamilyNative.medium,
+      fontSize: ms(fontSize.micro),
+    },
+    headingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    headingHint: {
+      color: t.text.tertiary,
+      fontFamily: fontFamilyNative.semiBold,
+      fontSize: ms(fontSize.micro),
+    },
+    activeCard: {
+      borderWidth: 1,
+      borderColor: t.accent.ink,
+    },
+    // The kept-custom `ListRow` subtitle node: `ListRow` draws a string
+    // subtitle in this same body/secondary style, but the balance needs the
+    // Tabular Rule, which the row's own subtitle text doesn't carry.
+    walletBalance: {
+      color: t.text.secondary,
+      fontFamily: fontFamilyNative.medium,
+      fontSize: ms(fontSize.body),
+      ...TABULAR,
+    },
+    derivedFrom: {
+      color: t.text.tertiary,
+      fontFamily: fontFamilyNative.medium,
+      fontSize: ms(fontSize.micro),
+    },
+    derivedRow: {
+      paddingHorizontal: 0,
+      // `ListRow`'s own card no longer contains these chips (no footer slot),
+      // so the tight internal step that used to be the card's own `gap` prop
+      // is redrawn here instead of falling to the screen's 20 sibling gap.
+      marginTop: vs(spacing.sm),
+    },
+    addCard: {
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: t.border.raised,
+    },
+    addRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: s(spacing.sm),
+    },
+    addLabel: {
+      color: t.accent.ink,
+      fontFamily: fontFamilyNative.bold,
+      fontWeight: fontWeight.bold,
+      fontSize: ms(fontSize.body),
+    },
+  });

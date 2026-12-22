@@ -1,0 +1,61 @@
+# Review requirements. Order matters: the LAST matching pattern wins, so the
+# catch-all goes first and the security-sensitive paths at the bottom always
+# take precedence.
+#
+# Note: these rules only block merges once branch protection enables
+# "Require review from Code Owners" (see docs/REPO-SETTINGS.md).
+
+# Everything defaults to the maintainer.
+*  @Luquish
+
+# Root manifests and tooling — supply-chain surface.
+/package.json      @Luquish
+/pnpm-lock.yaml    @Luquish
+/pnpm-workspace.yaml  @Luquish
+/turbo.json        @Luquish
+/patches/          @Luquish
+/scripts/          @Luquish
+
+# Apps and shared packages.
+/apps/mobile/    @Luquish
+/apps/extension/ @Luquish
+/packages/ui/    @Luquish
+
+# Frontend contract with salmon-api — changes here must track the backend.
+/packages/shared/src/api/  @Luquish
+
+# CI/CD and deploy configuration.
+/.github/  @Luquish
+
+# What coding agents obey: instructions, skills, agent definitions and the git
+# hooks. A change here changes how every later change is written, so it is
+# reviewed like code that runs.
+AGENTS.md     @Luquish
+CLAUDE.md     @Luquish
+/.claude/     @Luquish
+/.githooks/   @Luquish
+/docs/REVIEW-CRITERIA.md     @Luquish
+/docs/ARCHITECTURE-RULES.md  @Luquish
+
+# The structure rules every change is judged by: a change here changes what
+# the architecture check accepts, so a maintainer reads it.
+/architecture.yaml               @Luquish
+/scripts/check-architecture.mjs  @Luquish
+
+# Security-sensitive paths — these areas can lose user funds if broken.
+# Key material, seed encryption, persistence.
+/packages/shared/src/crypto/   @Luquish
+/packages/shared/src/storage/  @Luquish
+
+# Transaction building and signing.
+/packages/shared/src/blockchain/  @Luquish
+
+# Wallet Standard surface and dApp approval flows.
+/apps/extension/src/wallet-standard/  @Luquish
+/apps/extension/src/entrypoints/      @Luquish
+
+# Powerups — a contributed folder is reviewed by a maintainer, always. The
+# reviewer checklist is docs/POWERUPS-UI.md §3.
+/packages/shared/src/powerups/  @Luquish
+/packages/ui/src/powerups.ts    @Luquish
+/apps/mobile/src/powerups/      @Luquish

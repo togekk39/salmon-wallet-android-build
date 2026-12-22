@@ -1,0 +1,187 @@
+/**
+ * DerivedAccountsSheet — "we found these; which do you want?"
+ *
+ * The scan behind it is `packages/shared`'s; this is the question it raises,
+ * drawn once over Home. Every find arrives checked, because a funded path is
+ * almost always the user's own money and unchecking is cheaper than hunting
+ * for the same accounts by hand — but nothing is added until they say so
+ * (spec 025, owner 2026-09-02).
+ *
+ * No derivation index appears here. A user reads wallets by name; the index is
+ * how the app finds the key, not how a person identifies an account.
+ */
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import {
+  componentSizes,
+  fontFamilyNative,
+  fontSize,
+  getInitials,
+  getShortAddress,
+  ms,
+  s,
+  spacing,
+  tabularNums,
+  useAccountsContext,
+  useDerivedFindRows,
+  vs,
+  type Semantic,
+} from '@salmon/shared';
+
+import { useSemantic, useThemedStyles } from '../../theme/useThemedStyles';
+import { useBottomSheetChrome } from '../../../hooks/useBottomSheetChrome';
+import { CheckIcon, iconSize } from '../../icons';
+import { BottomSheetContainer, SheetTitle } from '../BottomSheetContainer';
+import { PrimaryButton } from '../PrimaryButton';
+import { SecondaryButton } from '../SecondaryButton';
+import { IconBubble } from '../IconBubble';
+import { ListRow } from '../ListRow';
+import { SkeletonRow } from '../SkeletonRow';
+import { StateBlock } from '../StateBlock';
+import type { DerivedAccountsSheetProps } from './types';
+
+/** The leading well on a find, the same step every settings row carries. */
+const ROW_BUBBLE_SIZE = 40;
+
+// `tabularNums.native` types its array as readonly; RN's TextStyle wants a
+// mutable one, so this copy is what satisfies the style typing.
+const TABULAR = { fontVariant: [...tabularNums.native.fontVariant] };
+
+/** The wait is not a question: there is nothing to answer and no way out. */
+const IGNORE_DISMISS = (): void => {};
+
+/** Rows the wait stands in for — a list, not a page. */
+const SCANNING_ROWS = 3;
+
+export function DerivedAccountsSheet({
+  visible,
+  scanning,
+  finds,
+  onImport,
+  onDismiss,
+  style,
+  testID = 'derived-accounts-sheet',
+}: DerivedAccountsSheetProps): React.ReactElement {
+  const { t } = useTranslation();
+  const styles = useThemedStyles(stylesFor);
+  const semantic = useSemantic();
+  const { standardContentBottomPadding } = useBottomSheetChrome();
+  const [{ accounts }] = useAccountsContext();
+
+  const { rows, checked, toggle, title } = useDerivedFindRows(finds, accounts.length, t, scanning);
+
+  return (
+    <BottomSheetContainer
+      visible={visible}
+      onClose={scanning ? IGNORE_DISMISS : onDismiss}
+      title={
+        <SheetTitle
+          subtitle={!scanning && rows.length > 0 ? t('wallet.derived.found_body') : undefined}
+        >
+          {title}
+        </SheetTitle>
+      }
+      testID={testID}
+      style={style}
+    >
+      <View style={[styles.content, { paddingBottom: standardContentBottomPadding }]}>
+        {scanning ? (
+          <SkeletonRow testID={`${testID}-scanning`} count={SCANNING_ROWS} />
+        ) : rows.length === 0 ? (
+          <StateBlock
+            tone="empty"
+            testID={`${testID}-empty`}
+            title={t('wallet.derived.none_new_title')}
+            body={t('wallet.derived.none_new_body')}
+          />
+        ) : (
+          <>
+            <View style={styles.list}>
+              {rows.map(({ index, address, balanceFormatted, name }) => {
+                const isChecked = checked.includes(index);
+                return (
+                  <ListRow
+                    key={index}
+                    testID={`${testID}-row-${index}`}
+                    title={name}
+                    accessibilityLabel={
+                      isChecked
+                        ? t('wallet.derived.skip_a11y', { name })
+                        : t('wallet.derived.add_a11y', { name })
+                    }
+                    onPress={() => toggle(index)}
+                    leading={
+                      <IconBubble size={ROW_BUBBLE_SIZE} shape="circle" tone="accent-tint">
+                        {getInitials(name)}
+                      </IconBubble>
+                    }
+                    subtitle={
+                      <Text style={styles.balance}>
+                        {balanceFormatted}
+                        {` · ${getShortAddress(address) ?? address}`}
+                      </Text>
+                    }
+                    // The selection mark the derive-scan step already uses: a
+                    // filled accent well when taken, an empty surface one when
+                    // not — the kit's bubble, not a second checkbox.
+                    trailing={
+                      <IconBubble
+                        testID={`${testID}-check-${index}`}
+                        size={componentSizes.checkboxSize}
+                        shape="rounded"
+                        radius="lg"
+                        tone={isChecked ? 'accent' : 'surface'}
+                        icon={isChecked ? CheckIcon : undefined}
+                        iconSize={iconSize.sm}
+                        iconColor={isChecked ? semantic.accent.onFill : undefined}
+                      />
+                    }
+                  />
+                );
+              })}
+            </View>
+
+            <View style={styles.actions}>
+              <PrimaryButton
+                testID={`${testID}-import`}
+                disabled={checked.length === 0}
+                onPress={() => onImport(checked)}
+              >
+                {t('wallet.derived.import_count', { count: checked.length })}
+              </PrimaryButton>
+              <SecondaryButton testID={`${testID}-dismiss`} onPress={onDismiss}>
+                {t('wallet.derived.not_now')}
+              </SecondaryButton>
+            </View>
+          </>
+        )}
+      </View>
+    </BottomSheetContainer>
+  );
+}
+
+const stylesFor = (t: Semantic) =>
+  StyleSheet.create({
+    content: {
+      paddingHorizontal: s(spacing.screenGutter),
+      paddingTop: vs(spacing.md),
+      // The component gap (DESIGN.md §Layout): 20 between sibling blocks.
+      gap: vs(spacing.xl),
+    },
+    list: {
+      gap: vs(spacing.xl),
+    },
+    actions: {
+      gap: vs(spacing.md),
+    },
+    // `ListRow` draws a string subtitle in this same body/secondary style; the
+    // balance needs the Tabular Rule, which the row's own subtitle text does
+    // not carry.
+    balance: {
+      color: t.text.secondary,
+      fontFamily: fontFamilyNative.medium,
+      fontSize: ms(fontSize.body),
+      ...TABULAR,
+    },
+  });

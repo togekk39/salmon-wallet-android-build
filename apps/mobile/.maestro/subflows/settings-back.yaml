@@ -1,0 +1,7 @@
+appId: io.salmonwallet.app
+---
+# Tap the back well in a settings sub-screen header (top-left).
+- tapOn:
+    id: 'screen-header-back-button'
+- waitForAnimationToEnd:
+    timeout: 2000

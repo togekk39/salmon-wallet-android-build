@@ -1,0 +1,16 @@
+appId: io.salmonwallet.app
+---
+# Change avatar to pumpkin (last in grid).
+- runFlow: ../../../subflows/onboard-walletA.yaml
+- runFlow: ../../../subflows/open-profile-picture.yaml
+- assertVisible: 'Profile Picture'
+# Any preset other than the current one changes the picture; Save enables
+# only once it has.
+- tapOn:
+    id: 'avatar-preset-3'
+- tapOn:
+    id: 'avatar-save-button'
+- extendedWaitUntil:
+    visible: 'Edit Account'
+    timeout: 10000
+- takeScreenshot: screenshots/actions/profile/profile-picture-saved

@@ -1,0 +1,1 @@
+export { CopyTick } from './CopyTick';

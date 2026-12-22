@@ -1,0 +1,13 @@
+appId: io.salmonwallet.app
+---
+# The lock overlay after a relaunch: capture it, then unlock.
+- runFlow: ../../../subflows/onboard-walletA.yaml
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: 'lock-screen'
+    timeout: 60000
+- takeScreenshot: screenshots/smoke/mobile/lock-overlay
+- runFlow: ../../../subflows/unlock.yaml
+- takeScreenshot: screenshots/smoke/mobile/lock-unlocked

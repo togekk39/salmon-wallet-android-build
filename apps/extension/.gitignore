@@ -1,0 +1,10 @@
+.env.local
+.env.*.local
+.env.prod
+.env.production
+.env.staging
+# Committed on purpose: deterministic, secret-free production build inputs
+# required for reproducible AMO/Web Store source builds.
+!.env.production
+.wxt/
+*.zip

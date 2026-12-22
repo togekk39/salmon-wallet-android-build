@@ -1,0 +1,95 @@
+/**
+ * useHomeTabOrder — the order Home draws its sub-tabs in.
+ *
+ * The user arranges the tabs once and every launch honours it, but the set of
+ * tabs is not fixed: a powerup can add one later, and an uninstalled powerup
+ * takes its tab away again. So the stored order is never read as truth — it is
+ * reconciled against the keys the app currently offers. Keys that no longer
+ * exist are dropped; keys the app gained are appended in the default order, so
+ * a new tab shows up at the end instead of the arrangement being thrown away.
+ *
+ * @module hooks/useHomeTabOrder
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+
+import { getStorage, STORAGE_KEYS } from '../storage';
+
+export interface UseHomeTabOrderResult {
+  /** The keys in the order Home should render them. */
+  order: string[];
+  /** Record a new order — applies immediately and persists. */
+  setOrder: (order: string[]) => void;
+  /** The stored order has been read: `order` is the user's, not the default placeholder. */
+  hydrated: boolean;
+}
+
+/**
+ * The stored order, filtered and completed against what the app now offers.
+ *
+ * @param stored - What was read back, or null when nothing was stored.
+ * @param defaults - The keys the app offers today, in their default order.
+ */
+export function reconcileTabOrder(
+  stored: readonly string[] | null,
+  defaults: readonly string[]
+): string[] {
+  if (!stored) return [...defaults];
+
+  const offered = new Set(defaults);
+  const kept: string[] = [];
+  for (const key of stored) {
+    // A duplicate in storage would render the same tab twice, so the first
+    // occurrence wins and the rest are dropped.
+    if (offered.has(key) && !kept.includes(key)) kept.push(key);
+  }
+
+  return [...kept, ...defaults.filter((key) => !kept.includes(key))];
+}
+
+/**
+ * @param defaultKeys - The tabs the app offers, in the order it would use if
+ * the user had never arranged them.
+ */
+export function useHomeTabOrder(defaultKeys: readonly string[]): UseHomeTabOrderResult {
+  // The array arrives as a fresh literal on every render, so the effect below
+  // keys on its contents rather than its identity.
+  const defaultsKey = defaultKeys.join('\0');
+  const [order, setOrderState] = useState<string[]>(() => [...defaultKeys]);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    const defaults = defaultsKey ? defaultsKey.split('\0') : [];
+    let cancelled = false;
+
+    (async () => {
+      let stored: unknown = null;
+      try {
+        stored = await getStorage().getItem<string[]>(STORAGE_KEYS.HOME_TABS_ORDER);
+      } catch (error) {
+        console.error('[useHomeTabOrder] Failed to read the stored order:', error);
+      }
+      if (cancelled) return;
+      const isKeyList = Array.isArray(stored) && stored.every((key) => typeof key === 'string');
+      setOrderState(reconcileTabOrder(isKeyList ? (stored as string[]) : null, defaults));
+      setHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [defaultsKey]);
+
+  const setOrder = useCallback((next: string[]) => {
+    setOrderState(next);
+    void (async () => {
+      try {
+        await getStorage().setItem(STORAGE_KEYS.HOME_TABS_ORDER, next);
+      } catch (error) {
+        console.error('[useHomeTabOrder] Failed to persist the order:', error);
+      }
+    })();
+  }, []);
+
+  return { order, setOrder, hydrated };
+}

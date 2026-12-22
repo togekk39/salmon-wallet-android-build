@@ -1,0 +1,10 @@
+appId: io.salmonwallet.app
+---
+# Decline the first-run analytics consent. The screen follows Success, after
+# key derivation has already finished.
+- extendedWaitUntil:
+    visible:
+      id: 'analytics-consent-screen'
+    timeout: 30000
+- tapOn:
+    id: 'analytics-consent-decline'

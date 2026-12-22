@@ -1,0 +1,8 @@
+appId: io.salmonwallet.app
+---
+# Recover Wallet A, relaunch, and unlock from the lock screen.
+- runFlow: ../../../subflows/onboard-walletA.yaml
+- launchApp:
+    stopApp: true
+- runFlow: ../../../subflows/unlock.yaml
+- takeScreenshot: screenshots/smoke/auth/unlock-success

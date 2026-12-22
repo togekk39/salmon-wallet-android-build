@@ -1,0 +1,1 @@
+export { RevealCover } from './RevealCover';

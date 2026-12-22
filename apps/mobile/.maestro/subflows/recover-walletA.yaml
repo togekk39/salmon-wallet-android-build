@@ -1,0 +1,58 @@
+appId: io.salmonwallet.app
+---
+# Recover Wallet A — fresh install path. Caller must launchApp/clearState first.
+- assertVisible: 'Salmon'
+- assertVisible:
+    id: 'select-recover-button'
+- tapOn:
+    id: 'select-recover-button'
+- extendedWaitUntil:
+    visible:
+      id: 'recover-word-input-1'
+    timeout: 30000
+# One word per box: typing the whole phrase drops characters when the grid
+# moves focus mid-word. The simulator pasteboard is the Mac's, so the seed is
+# typed, never pasted.
+- runFlow:
+    file: ./type-seed.yaml
+    env:
+      SEED: ${MAESTRO_SALMON_TEST_SEED_A}
+      FIELD: 'recover-word-input'
+# iOS: the keyboard is still up after the last word, and a tap meant for Next
+# can land on it; a space there grows the grid to 24 boxes and Next goes away.
+# Tapping the title closes the keyboard first.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: 'onboarding-slot-title'
+- extendedWaitUntil:
+    visible:
+      id: 'recover-next-button'
+    timeout: 10000
+- tapOn:
+    id: 'recover-next-button'
+# The network question sits between the phrase and the password. The caller
+# picks with NETWORK_CHOICE (solana-bitcoin | solana-only); every flow that
+# does not name one keeps Bitcoin on, so it behaves as it always has.
+- extendedWaitUntil:
+    visible:
+      id: 'onboarding-networks-screen'
+    timeout: 30000
+- tapOn:
+    id: onboarding-networks-option-${NETWORK_CHOICE || 'solana-bitcoin'}
+- extendedWaitUntil:
+    visible:
+      id: 'password-input'
+    timeout: 30000
+- tapOn:
+    id: 'password-input'
+- inputText: ${MAESTRO_SALMON_TEST_PASSWORD}
+- runFlow: ./hide-keyboard.yaml
+- tapOn:
+    id: 'password-confirm-input'
+- inputText: ${MAESTRO_SALMON_TEST_PASSWORD}
+- runFlow: ./hide-keyboard.yaml
+- tapOn:
+    id: 'password-submit-button'
