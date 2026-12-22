@@ -1,7 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 
-import { isKeyCacheValid, lockAndGetKey, type DerivedKeyCache } from '../crypto/encryption';
-import { validatePassword } from '../crypto/password';
+import { isKeyCacheValid, lockAndGetKey, type DerivedKeyCache, validatePassword } from '../crypto';
 import {
   getStorageItem,
   removeStashItem,
@@ -9,18 +8,19 @@ import {
   setStorageItem,
   STORAGE_KEYS,
   updateLastActivity,
+  STASH_KEYS,
 } from '../storage';
-import { mainnetReceiveAddresses } from '../utils/account';
-import { toAccountSecret } from '../utils/account-secret';
-import { migrateLegacyWallets } from '../utils/legacy-migration';
 import {
+  mainnetReceiveAddresses,
+  toAccountSecret,
+  migrateLegacyWallets,
   clearUnlockPenalty,
   getUnlockPenalty,
   recordFailedUnlock,
   UnlockThrottledError,
-} from '../utils/unlock-throttle';
+  type SecretVault,
+} from '../utils';
 import type { Account, AccountSecret, StoredAccount } from '../types';
-import type { SecretVault } from '../utils';
 import {
   getStoredMnemonics,
   changeStoredPassword,
@@ -31,7 +31,6 @@ import {
   resolveMnemonicsWithCachedKey,
   resolveMnemonicsWithPassword,
 } from './useAccountsSecurityHelpers';
-import { STASH_KEYS } from '../storage';
 import { withVaultWriteLock } from './useAccountsMutationHelpers';
 
 interface UseAccountsSecurityParams {
