@@ -717,10 +717,39 @@ def main():
         adb("shell", "input keyevent KEYCODE_HOME")
         time.sleep(17)
         m.smoke.start()
+        # The framework can schedule the sensor before SystemUI opens the
+        # session. Wait for the actual OS dialog, not only a sensor name.
+        m.require_test_avd()
+        def visible_prompt():
+            return adb("shell", "uiautomator dump /proc/self/fd/1 2>/dev/null | "
+                       "grep -Eiq 'com.android.systemui:id/(biometric|fingerprint|auth_)' && echo visible || echo absent") == "visible"
+
+        for _ in range(8):
+            if visible_prompt():
+                break
+            print("Awaiting SystemUI biometric dialog", m.fingerprint_prompt(), flush=True)
+            time.sleep(0.8)
+        else:
+            raise SystemExit("No visible OS prompt after long absence")
+        print("PASS SystemUI biometric dialog visible after long absence", flush=True)
+        time.sleep(1.5)
         m.touch_virtual_sensor()
-        wait("wallet-header-copy-address", timeout=75)
-        time.sleep(3)
-        check(m.smoke.LOCK not in m.screen(launcher=True), "lock after fingerprint")
+        for turn in range(18):
+            controls = m.screen(launcher=True)
+            if "wallet-header-copy-address" in controls and not {
+                    m.smoke.LOCK, "lock-screen", "lock-overlay"} & controls.keys():
+                m.foreground("MainActivity")
+                break
+            if turn in (2, 5, 10):
+                visible = visible_prompt()
+                print("Post-touch system prompt visible", visible, "known controls", sorted(controls), flush=True)
+                if visible and turn == 2:
+                    print("Retrying one virtual touch on the same visible OS dialog", flush=True)
+                    m.touch_virtual_sensor()
+            time.sleep(1.25)
+        else:
+            m.ui_status()
+            raise SystemExit("Expected Home after biometric prompt, without typing a password")
         print("PASS elapsed deadline prompted Android biometrics and virtual fingerprint unlocked", flush=True)
         adb("shell", "am force-stop " + m.WALLET)
         m.smoke.start()
