@@ -20,7 +20,7 @@ import {
 } from 'react';
 import mapValues from 'lodash-es/mapValues';
 
-import { isKeyCacheValid, type DerivedKeyCache } from '../crypto/encryption';
+import { isKeyCacheValid, type DerivedKeyCache } from '../crypto';
 import { getStashItem, STASH_KEYS } from '../storage';
 import { useAccountsLoader } from './useAccountsLoader';
 import { useAccountsConnection } from './useAccountsConnection';
@@ -35,20 +35,23 @@ import {
   createBlockchainAccountFromPrivateKey,
   createBlockchainAccountForWatchOnly,
   createBlockchainAccountForSeedVault,
+  getRandomAvatar,
+  sealAccountSecret,
 } from '../utils';
-import { getRandomAvatar } from '../utils/avatar';
-import { sealAccountSecret } from '../utils/account-secret';
-import type { BlockchainAccount } from '../types';
 import type {
+  BlockchainAccount,
   NetworksAccounts,
   StoredAccount,
   Account,
   EditAccountParams,
   RestoreAccountOptions,
   AccountSecret,
+  TrustedApp,
+  TrustedApps,
+  TokenInfo,
+  CustomTokens,
+  TokenToImport,
 } from '../types';
-import type { TrustedApp, TrustedApps } from '../types';
-import type { TokenInfo, CustomTokens, TokenToImport } from '../types';
 
 // ============================================================================
 // Types & Interfaces

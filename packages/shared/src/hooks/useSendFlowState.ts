@@ -16,10 +16,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { endpoints } from '../direct/endpoints';
 import type { TransferRequest } from '../blockchain';
 import type { BlockchainType } from '../config';
-import type { BlockchainAccount } from '../types';
-import type { FeeEstimateResult, SendRecipient, SendRequest, SendToken } from '../types';
-import { SOL_CONSTANTS, splRoute } from '../utils/balance';
-import { withinDecimals } from '../utils/decimals';
+import type { BlockchainAccount, FeeEstimateResult, SendRecipient, SendRequest, SendToken } from '../types';
+import { SOL_CONSTANTS, withinDecimals } from '../utils';
+import { splRoute } from '../utils/balance';
 import type { AmountShortcutKey } from './useAmountShortcuts';
 import { useRecipientWarning } from './useRecipientWarning';
 import { useSendTransaction } from './useSendTransaction';
