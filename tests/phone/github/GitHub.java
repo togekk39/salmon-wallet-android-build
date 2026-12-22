@@ -107,8 +107,8 @@ final class GitHub {
     }
     private static void status(int code,boolean anonymous)throws Exception{
         if(code==200)return;
-        if(code==429)throw new Failure("GitHub 暫時限制下載，請稍後重試。");
-        if(anonymous && (code==401 || code==403 || code==404))throw new Login();
+        if(code==429 && !anonymous)throw new Failure("GitHub 暫時限制下載，請稍後重試。");
+        if(anonymous && (code==401 || code==403 || code==404 || code==429))throw new Login();
         if(code==401 || code==403 || code==404)
             throw new Failure("無法讀取 Actions。請確認唯讀權限、期限與 GitHub 的請求限制。");
         throw new Failure("GitHub 回應異常，請稍後重試。");
@@ -117,7 +117,16 @@ final class GitHub {
         boolean raw=STATE.equals(path);
         try {
             HttpsURLConnection c=open(new URL(API+path),raw?"application/vnd.github.raw+json":"application/vnd.github+json",token);
-            status(c.getResponseCode(),token==null && !raw);
+            int code=c.getResponseCode();
+            // GitHub applies a small anonymous REST limit per IP. The same public
+            // branch is also available from its raw file host without a token.
+            if(raw && (code==403 || code==429)){
+                close();
+                c=open(new URL("https://raw.githubusercontent.com/"+REPO+"/mwa-history/state.json"),
+                    "application/octet-stream",null);
+                code=c.getResponseCode();
+            }
+            status(code,token==null && !raw);
             check(c.getContentLengthLong()<=max);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream body=new ByteArrayOutputStream()){
                 byte[] b=new byte[8192];
