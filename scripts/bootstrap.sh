@@ -5,9 +5,14 @@ sha=${1:?expected a full upstream SHA}
 [[ $sha =~ ^[0-9a-f]{40}$ && ! -e work/upstream ]]
 mkdir -p work/upstream work/pnpm
 git init -q work/upstream
+if [[ -n ${FORK_SOURCE:-} ]]; then
+  [[ $sha == "$PIN" ]]
+  python3 -I scripts/fork_input.py
+else
 git -C work/upstream fetch --no-tags --depth=1 https://github.com/Salmon-HQ/salmon-wallet-frontend.git "$sha"
 git -C work/upstream checkout --detach FETCH_HEAD
 [[ $(git -C work/upstream rev-parse HEAD) == "$sha" ]]
+fi
 cmp LICENSE work/upstream/LICENSE
 cmp NOTICE work/upstream/NOTICE
 if [[ -e work/upstream/apps/mobile/android || -e work/upstream/apps/mobile/app.config.js ||

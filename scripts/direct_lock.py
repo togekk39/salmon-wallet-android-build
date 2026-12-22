@@ -14,6 +14,11 @@ def active():
 
 
 def verify(folder):
+    if os.getenv("FORK_SOURCE"):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import fork_input
+        fork_input.verify(folder)
+        return
     expected = PATCH.read_bytes() if active() else b""
     actual = subprocess.check_output(
         ["git", "diff", "--binary", "--no-ext-diff", "--no-color", "HEAD"], cwd=folder)
@@ -27,6 +32,9 @@ def verify(folder):
 
 
 def install(folder):
+    if os.getenv("FORK_SOURCE"):
+        verify(folder)
+        return
     subprocess.run(["git", "diff", "--quiet", "--exit-code", "HEAD"], cwd=folder, check=True)
     if active():
         subprocess.run(["git", "apply", "--whitespace=error", PATCH], cwd=folder, check=True)

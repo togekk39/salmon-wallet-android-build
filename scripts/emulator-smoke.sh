@@ -35,7 +35,7 @@ image='system-images;android-36;default;x86_64'
 options=()
 if [[ ${DIRECT_LOCAL:-} == true ]]; then
   [[ ${DIRECT_PAYMENT:-} == true && ${DIRECT_TRAFFIC:-} == true &&
-     ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'local AVD settings'
+     ${CHANNEL:-} == mwa-test && ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build && ${CODE:-0} -ge 11 ) ) ]] || fail 'local AVD settings'
   image='system-images;android-33;default;x86_64'
   options=(-writable-system)
 fi
@@ -74,7 +74,7 @@ if [[ ${DIRECT_LOCAL:-} == true ]]; then
   printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2640' 'hw.lcd.density=320' >> "$config"
 fi
 if [[ ${DIRECT_BIOMETRIC:-} == true ]]; then
-  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]] || fail 'biometric test image'
+  [[ ${DIRECT_TRAFFIC:-} == true && ${CHANNEL:-} == mwa-test && ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build && ${CODE:-0} -ge 11 ) ) ]] || fail 'biometric test image'
   sed -i '/^hw.fingerprint/d' "$ANDROID_AVD_HOME/smoke.avd/config.ini"
   echo 'hw.fingerprint=yes' >> "$ANDROID_AVD_HOME/smoke.avd/config.ini"
 fi
@@ -245,7 +245,7 @@ if [[ ${CHANNEL:-} == mwa-test ]]; then
   tunnel=tests/catalog-tunnel.py
   if [[ ${DIRECT_TRAFFIC:-} == true ]]; then
     if [[ ${DIRECT_BTC_MIGRATION:-} == true ]]; then
-      [[ $1 == work/mwa-signed/first.apk && ${CODE:-0} == 7 && ${OLD_CODE:-0} == 6 && ${DIRECT_LOCAL:-} == true && ${DIRECT_BTC:-} == true ]] || fail 'incorrect migration input'
+      [[ $1 == work/mwa-signed/first.apk && ${CODE:-0} -gt ${OLD_CODE:-0} && ${OLD_CODE:-0} -ge 6 && ${DIRECT_LOCAL:-} == true && ${DIRECT_BTC:-} == true ]] || fail 'incorrect migration input'
     else
       [[ $1 == work/mwa-signed/second.apk && ${CODE:-0} -ge 7 ]] || fail 'not the direct build'
     fi

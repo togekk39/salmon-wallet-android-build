@@ -18,7 +18,32 @@ concurrency:
   group: salmon-track-and-release
   cancel-in-progress: false
 jobs:
+  integrate:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || inputs.channel == 'mwa' || inputs.channel == 'mwa-recorded')
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      pin: ${{ steps.fork.outputs.pin }}
+      source: ${{ steps.fork.outputs.source }}
+      snapshot: ${{ steps.fork.outputs.snapshot }}
+      old_source: ${{ steps.fork.outputs.old_source }}
+      old_snapshot: ${{ steps.fork.outputs.old_snapshot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDED: ${{ inputs.channel == 'mwa-recorded' }}
+        run: python3 -I scripts/fork_sync.py
   mwa:
+    needs: integrate
     if: >-
       github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || inputs.channel == 'mwa' || inputs.channel == 'mwa-recorded')
@@ -29,6 +54,11 @@ jobs:
     with:
       rebuild: ${{ inputs.rebuild || false }}
       recorded: ${{ inputs.channel == 'mwa-recorded' }}
+      pin: ${{ needs.integrate.outputs.pin }}
+      source: ${{ needs.integrate.outputs.source }}
+      snapshot: ${{ needs.integrate.outputs.snapshot }}
+      old_source: ${{ needs.integrate.outputs.old_source }}
+      old_snapshot: ${{ needs.integrate.outputs.old_snapshot }}
   resolve:
     if: >-
       github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&

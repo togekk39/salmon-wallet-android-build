@@ -2,6 +2,11 @@ name: Validate MWA from the previous verified APK
 on:
   workflow_call:
     inputs:
+      pin: {type: string, required: true}
+      source: {type: string, required: true}
+      snapshot: {type: string, required: true}
+      old_source: {type: string, required: true}
+      old_snapshot: {type: string, required: true}
       rebuild:
         type: boolean
         default: false
@@ -39,6 +44,10 @@ jobs:
       - id: pin
         env:
           GH_TOKEN: ${{ github.token }}
+          FORK_PIN: ${{ inputs.pin }}
+          FORK_SOURCE: ${{ inputs.source }}
+          FORK_SNAPSHOT: ${{ inputs.snapshot }}
+          OLD_FORK_SOURCE: ${{ inputs.old_source }}
           REBUILD: ${{ inputs.rebuild }}
           RECORDED: ${{ inputs.recorded }}
         run: python3 -I scripts/mwa_track.py resolve
@@ -58,7 +67,19 @@ jobs:
     uses: ./.github/workflows/build-android.yml
     with:
       automatic: true
+      source: ${{ inputs.source }}
+      snapshot: ${{ inputs.snapshot }}
       channel: mwa-test
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      code: ${{ needs.plan.outputs.code }}
+  contracts:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/fork-tests.yml
+    with:
+      source: ${{ inputs.source }}
+      snapshot: ${{ inputs.snapshot }}
       sha: ${{ needs.plan.outputs.sha }}
       version: ${{ needs.plan.outputs.version }}
       code: ${{ needs.plan.outputs.code }}
@@ -70,6 +91,8 @@ jobs:
     permissions:
       contents: read
     env:
+      FORK_SOURCE: ${{ fromJSON(needs.plan.outputs.old_code) >= 11 && inputs.old_source || '' }}
+      FORK_SNAPSHOT: ${{ fromJSON(needs.plan.outputs.old_code) >= 11 && inputs.old_snapshot || '' }}
       PIN: ${{ needs.plan.outputs.old_sha }}
       VERSION: ${{ needs.plan.outputs.old_version }}
       CODE: ${{ needs.plan.outputs.old_code }}
@@ -174,11 +197,30 @@ jobs:
         env:
           SMOKE_RUNNER: ${{ runner.environment }}
         run: scripts/emulator-smoke.sh work/mwa-signed/first.apk
+  devices:
+    needs: [plan, candidate, verify, rebuild-previous]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && needs.candidate.result == 'success'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/fork-devices.yml
+    with:
+      artifact: ${{ needs.candidate.outputs.artifact_id }}
+      prior: ${{ needs.rebuild-previous.outputs.id || needs.plan.outputs.old_artifact }}
+      prior_run: ${{ needs.plan.outputs.previous == 'archived' && needs.plan.outputs.old_run || format('{0}', github.run_id) }}
+      prior_digest: ${{ needs.plan.outputs.old_digest }}
+      digest: ${{ needs.verify.outputs.digest }}
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      code: ${{ needs.plan.outputs.code }}
+      old_code: ${{ needs.plan.outputs.old_code }}
+      old_version: ${{ needs.plan.outputs.old_version }}
   bundle:
-    needs: [plan, candidate, verify]
+    needs: [plan, candidate, verify, devices, contracts]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.candidate.result == 'success' &&
-      needs.verify.result == 'success'
+      needs.verify.result == 'success' && needs.devices.result == 'success' && needs.contracts.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -215,6 +257,8 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           CODE: ${{ needs.plan.outputs.code }}
           OLD_CODE: ${{ needs.plan.outputs.old_code }}
+          FORK_SOURCE: ${{ inputs.source }}
+          FORK_SNAPSHOT: ${{ inputs.snapshot }}
           EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
         run: |
           python3 -I scripts/package-mwa.py
@@ -264,6 +308,8 @@ jobs:
           PIN: ${{ needs.plan.outputs.sha }}
           VERSION: ${{ needs.plan.outputs.version }}
           CODE: ${{ needs.plan.outputs.code }}
+          FORK_SOURCE: ${{ inputs.source }}
+          FORK_SNAPSHOT: ${{ inputs.snapshot }}
           EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
           ARTIFACT_ID: ${{ needs.bundle.outputs.id }}
           STATE_ARTIFACT_ID: ${{ needs.readback.outputs.state_id }}

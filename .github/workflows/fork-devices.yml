@@ -1,0 +1,113 @@
+name: Exact Release network, payment and migration tests
+on:
+  workflow_call:
+    inputs:
+      artifact: {type: string, required: true}
+      prior: {type: string, required: true}
+      prior_run: {type: string, required: true}
+      prior_digest: {type: string, required: true}
+      sha: {type: string, required: true}
+      code: {type: string, required: true}
+      version: {type: string, required: true}
+      old_code: {type: string, required: true}
+      old_version: {type: string, required: true}
+      digest: {type: string, required: true}
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: ${{ inputs.sha }}
+  VERSION: ${{ inputs.version }}
+  CODE: ${{ inputs.code }}
+  OLD_CODE: ${{ inputs.old_code }}
+  OLD_VERSION: ${{ inputs.old_version }}
+  OLD_DIGEST: ${{ inputs.prior_digest }}
+  EXPECTED: ${{ inputs.digest }}
+jobs:
+  traffic:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [network, settings, accounts, payment, bitcoin, migration, biometric]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          verify-signature: true
+          cache-jdk: false
+      - run: scripts/sdk.sh
+      - name: Build permissionless UI probe from the installed Android SDK
+        if: matrix.test != 'payment'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash tests/network/build.sh
+      - name: Compile full MWA client with bounded backoff on Maven rate limiting
+        if: matrix.test == 'payment'
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: bash scripts/retry-gradle.sh tests/mwa-client/build.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact }}
+          merge-multiple: true
+          path: work/input
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.prior_run }}
+          artifact-ids: ${{ inputs.prior }}
+          merge-multiple: true
+          path: work/previous
+          digest-mismatch: error
+      - id: pair
+        name: Verify previous and new inputs and sign disposable installation copies
+        env:
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          file=unsigned.apk
+          if [[ $OLD_CODE == 4 && -n $OLD_DIGEST ]]; then file=upgrade.apk; fi
+          mv "work/previous/$file" work/previous/previous.apk
+          printf '%s  work/input/unsigned.apk\n' "$EXPECTED" | sha256sum --strict --check -
+          scripts/sign-mwa-test.sh
+          echo "digest=$(sha256sum work/input/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.test == 'payment'
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Isolated Solana SDK, no upstream checkout or install scripts
+        if: matrix.test == 'payment'
+        working-directory: tests/devnet
+        run: |
+          npm audit --ignore-scripts --audit-level=low
+          npm ci --ignore-scripts --no-fund --no-audit
+      - name: Install direct Release as first version and isolate external traffic
+        env:
+          DIRECT_TRAFFIC: 'true'
+          DIRECT_PAYMENT: ${{ matrix.test == 'payment' || matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_LOCAL: ${{ matrix.test == 'payment' || matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_BTC: ${{ matrix.test == 'bitcoin' || matrix.test == 'migration' }}
+          DIRECT_BTC_MIGRATION: ${{ matrix.test == 'migration' }}
+          DIRECT_BIOMETRIC: ${{ matrix.test == 'biometric' }}
+          DIRECT_ACCOUNTS: ${{ matrix.test == 'accounts' }}
+          DIRECT_POLICY: ${{ matrix.test == 'settings' }}
+          SMOKE_RUNNER: ${{ runner.environment }}
+        run: |
+          if [[ $DIRECT_BTC == true ]]; then
+            bash tests/chain/esplora.sh
+          elif [[ $DIRECT_LOCAL == true ]]; then
+            bash tests/direct/validator.sh
+          else
+            scripts/emulator-smoke.sh work/mwa-signed/second.apk
+          fi

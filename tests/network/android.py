@@ -60,7 +60,7 @@ def tap(name):
 def configure():
     m.require_test_avd()
     version, uid = m.smoke.installed()
-    check(1 <= port <= 65535 and version == (6 if migration else int(os.environ["CODE"])) and int(os.environ["CODE"]) >= 7, "direct version/port")
+    check(1 <= port <= 65535 and version == (int(os.environ["OLD_CODE" if migration else "CODE"])) and int(os.environ["CODE"]) >= 7, "direct version/port")
     check(uid.isdecimal() and int(uid) >= 10000, "unexpected wallet UID")
     print("Applying isolation to disposable emulator", flush=True)
     adb("root")
@@ -197,36 +197,42 @@ def migrate_btc(password):
     # Only c6 uses its original public catalog. Do not leave the proxy,
     # process or ADB route alive when the candidate is installed.
     version, uid = m.smoke.installed()
-    check(local and bitcoin and migration and version == 6 and int(os.environ["CODE"]) == 7, "wrong legacy input")
-    folder = Path(os.environ["LEDGER_DIR"])
-    target = folder / "legacy-port"
-    check(not target.exists() and not (folder / "relayed").exists(), "duplicate migration")
-    os.environ["CATALOG_COUNT"] = str(folder / "relayed")
-    tunnel = subprocess.Popen([sys.executable, "-I", "tests/catalog-tunnel.py", str(target)])
-    try:
-        for _ in range(50):
-            if target.is_file() and target.stat().st_size > 0:
-                break
-            time.sleep(.2)
-        relay = int(target.read_text())
-        check(1024 <= relay < 65536 and relay != 18898, "catalog port")
-        adb("reverse", "tcp:18901", "tcp:" + str(relay))
-        adb("shell", "settings put global http_proxy 127.0.0.1:18901")
+    check(local and bitcoin and migration and version == int(os.environ["OLD_CODE"]) >= 6 and int(os.environ["CODE"]) > version, "wrong legacy input")
+    if version >= 7:
+        # Direct wallets must import the same public regtest vector offline.
+        m.offline()
         import_public_vector(password)
         adb("shell", "am force-stop " + m.WALLET)
-        adb("shell", "settings put global http_proxy :0")
-        adb("reverse", "--remove", "tcp:18901")
-    finally:
-        tunnel.terminate()
-        tunnel.wait(timeout=8)
+    else:
+        folder = Path(os.environ["LEDGER_DIR"])
+        target = folder / "legacy-port"
+        check(not target.exists() and not (folder / "relayed").exists(), "duplicate migration")
+        os.environ["CATALOG_COUNT"] = str(folder / "relayed")
+        tunnel = subprocess.Popen([sys.executable, "-I", "tests/catalog-tunnel.py", str(target)])
+        try:
+            for _ in range(50):
+                if target.is_file() and target.stat().st_size > 0:
+                    break
+                time.sleep(.2)
+            relay = int(target.read_text())
+            check(1024 <= relay < 65536 and relay != 18898, "catalog port")
+            adb("reverse", "tcp:18901", "tcp:" + str(relay))
+            adb("shell", "settings put global http_proxy 127.0.0.1:18901")
+            import_public_vector(password)
+            adb("shell", "am force-stop " + m.WALLET)
+            adb("shell", "settings put global http_proxy :0")
+            adb("reverse", "--remove", "tcp:18901")
+        finally:
+            tunnel.terminate()
+            tunnel.wait(timeout=8)
     m.offline()
     check(adb("shell", "settings get global http_proxy") in ("null", ":0", ""), "legacy proxy retained")
     check("18901" not in adb("reverse", "--list"), "legacy reverse retained")
     upgrade = Path("work/mwa-signed/second.apk")
     check(upgrade.is_file() and not upgrade.is_symlink(), "migration input")
     result = adb("install", "-r", str(upgrade.resolve()), timeout=180)
-    check("Success" in result.splitlines() and m.smoke.installed() == (7, uid), "legacy BTC upgrade")
-    print("PASS c6 to c7 Bitcoin in-place upgrade with same UID, catalog no longer available", flush=True)
+    check("Success" in result.splitlines() and m.smoke.installed() == (int(os.environ["CODE"]), uid), "legacy BTC upgrade")
+    print("PASS", version, "to", os.environ["CODE"], "Bitcoin in-place upgrade with same UID, catalog no longer available", flush=True)
 
 
 def rpc_modal():
@@ -533,7 +539,7 @@ def reveal_tab(chain):
 
 def payment_flow(password):
     m.require_test_avd()
-    check(os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc", "acceptance branch")
+    check((os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc" or (os.getenv("GITHUB_REF") == "refs/heads/main" and os.getenv("GITHUB_REPOSITORY") == "togekk39/salmon-wallet-android-build" and int(os.environ["CODE"]) >= 11)), "acceptance branch")
     check(adb("shell", "am get-current-user") == "0", "fresh AVD user")
     if not bitcoin:
         # MWA authorizes public-key access to the new disposable account only.

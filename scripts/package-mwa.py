@@ -76,6 +76,13 @@ def package(env):
         patches += ("patches/mwa/08-android-access.patch",)
     if expected["versionCode"] >= 10:
         patches += ("patches/mwa/09-return-grace.patch",)
+    if expected["versionCode"] >= 11:
+        fork = json.loads(raw)["fork"]
+        require(fork["source"] == checked_sha(env["FORK_SOURCE"])
+                and fork["snapshot"] == checked_sha(env["FORK_SNAPSHOT"]) and fork["repository"] == REPO,
+                "Fork review mismatch")
+        expected["fork"] = fork
+        patches = ("patches/02-unsigned.patch", "patches/mwa/03-r8.patch")
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,
                 certificateSha256=policy["certificateSha256"], sha256=apk["sha256"], signed=False,
                 abi=apk["abi"], permissions=apk["permissions"], warnings=apk["warnings"],

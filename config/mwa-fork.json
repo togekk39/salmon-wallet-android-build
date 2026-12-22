@@ -1,0 +1,18 @@
+{
+  "repository": "togekk39/salmon-wallet-android-build",
+  "baseline": {
+    "pin": "7400656b72a9a9bd58364e3165eb5b5c24dd8bcb",
+    "source": "4d92fc326fea294d7c6c57cb5c3cb9874be4bde4",
+    "snapshot": "852974a4ef43af7483ae9ff8e4122b7890ac8868"
+  },
+  "resolution": {
+    "pin": "354610f20ba586876a7b3fe0932eb612f00203e8",
+    "source": "d440e48fcc6264e16543f07dd1bb76d0088320db",
+    "snapshot": "145f62a6e4d2679a9f08723422c431abd8e3867e",
+    "previous": "4d92fc326fea294d7c6c57cb5c3cb9874be4bde4"
+  },
+  "dependencies": {
+    "package.json": "73e83ee9bb7ffcc386734eeedb8dcccea950036de5d4070cf757f754d2c5f87e",
+    "pnpm-lock.yaml": "73e4ec111bd96c35f929998f1cd6a4a6d9789bd34cd9b1bc8f84bf539988272d"
+  }
+}

@@ -138,12 +138,15 @@ def next_code(previous, changed, rebuild=False):
     return previous + 1
 
 
-def plan(row, recipe, run, rebuild=False, recorded=False):
+def plan(row, recipe, run, rebuild=False, recorded=False, pinned=None):
     validate(row)
     config = json.loads((ROOT / "config/upstream.json").read_text())
     require(config["repository"] == UPSTREAM and config["development"]["ref"] == resolver.DEVELOPMENT_REF,
             "Development repository or ref changed")
-    if recorded:
+    if pinned:
+        sha = checked_sha(pinned)
+        require(not recorded or row["sha"] == sha, "Recorded pin changed")
+    elif recorded:
         sha = row["sha"]
     else:
         src = github(UPSTREAM, "")
@@ -179,9 +182,15 @@ def resolve(env):
     token, old = history()
     recorded = env.get("RECORDED") == "true"
     require(not recorded or env["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Manual rebuild only")
-    pending = plan(old, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), env.get("REBUILD") == "true", recorded)
+    pending = plan(old, env["GITHUB_SHA"], int(env["GITHUB_RUN_ID"]), env.get("REBUILD") == "true", recorded, env.get("FORK_PIN"))
     outputs = {"build": "true" if pending else "false"}
     if pending:
+        if env.get("FORK_SOURCE"):
+            pending["fork"] = dict(source=checked_sha(env["FORK_SOURCE"]), snapshot=checked_sha(env["FORK_SNAPSHOT"]),
+                                   previous=checked_sha(env["OLD_FORK_SOURCE"]),
+                                   repository=REPO)
+            pending["forkCompareUrl"] = f"https://github.com/{REPO}/compare/{pending['fork']['previous']}...{pending['fork']['source']}"
+            summary(f"[Review integrated source]({pending['forkCompareUrl']})")
         Path("work").mkdir(exist_ok=True)
         Path("work/review.json").write_text(json.dumps(pending, indent=2, sort_keys=True) + "\n")
         cached = pending["sourceOfPrevious"] == "archived"
@@ -233,10 +242,15 @@ def record(env):
             "Wrong workflow")
     # GitHub rejects a stale blob SHA atomically. No upstream programs, APKs or
     # archives are present in this small, write-authorized job.
-    payload = dict(branch=BRANCH, sha=token, message=f"Verified MWA c{code} from {row['sha']}",
-                   content=base64.b64encode(data).decode())
-    subprocess.run(["gh", "api", "--silent", "--method", "PUT", f"repos/{REPO}/{PATH}", "--input", "-"],
-                   input=json.dumps(payload), text=True, check=True, timeout=60)
+    if env.get("FORK_SOURCE"):
+        import fork_sync
+        fork_sync.publish(env, row, old, token, data)
+    else:
+        require(code < 11, "Missing source history for fork release")
+        payload = dict(branch=BRANCH, sha=token, message=f"Verified MWA c{code} from {row['sha']}",
+                       content=base64.b64encode(data).decode())
+        subprocess.run(["gh", "api", "--silent", "--method", "PUT", f"repos/{REPO}/{PATH}", "--input", "-"],
+                       input=json.dumps(payload), text=True, check=True, timeout=60)
     summary(f"### MWA c{code} · 手機簽署下載\n\n"
             f"[① 匯入 state.json]({RUN_URL}{row['runId']}/artifacts/{state_id}) · "
             f"[② 選取驗證 ZIP]({link(row)})\n\n"

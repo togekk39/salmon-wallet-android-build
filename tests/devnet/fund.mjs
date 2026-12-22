@@ -43,7 +43,7 @@ async function execute() {
     process.env.DIRECT_PAYMENT === 'true' &&
       process.env.GITHUB_ACTIONS === 'true' &&
       process.env.SMOKE_RUNNER === 'github-hosted' &&
-      process.env.GITHUB_REF === 'refs/heads/codex/direct-rpc',
+      (process.env.GITHUB_REF === 'refs/heads/codex/direct-rpc' || (local && process.env.GITHUB_REF === 'refs/heads/main' && process.env.GITHUB_REPOSITORY === 'togekk39/salmon-wallet-android-build')),
   );
   const bytes = Buffer.from(readFileSync(0, 'utf8').trim(), 'base64');
   assert.equal(bytes.length, 32);

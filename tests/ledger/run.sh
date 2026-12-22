@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 [[ ${DIRECT_LOCAL:-} == true && ${DIRECT_PAYMENT:-} == true && ${DIRECT_TRAFFIC:-} == true &&
    ${GITHUB_ACTIONS:-} == true && ${SMOKE_RUNNER:-} == github-hosted &&
-   ${GITHUB_REF:-} == refs/heads/codex/direct-rpc && ${CHANNEL:-} == mwa-test ]]
+   ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build && ${CODE:-0} -ge 11 ) ) && ${CHANNEL:-} == mwa-test ]]
 export LEDGER_DIR LEDGER_GENESIS
 LEDGER_DIR=$(mktemp -d "${RUNNER_TEMP:?}/local-ledger.XXXXXXXX")
 cleanup() {

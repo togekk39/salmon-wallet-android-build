@@ -65,6 +65,14 @@ jobs:
       - name: Recheck raw ZIP and unsigned APK without signing credentials
         id: verified
         run: python3 -I scripts/recheck-mwa-bundle.py verify
+      - name: Verify original Android signer compatibility on the actual ZIP and paired state
+        if: inputs.artifact && fromJSON(inputs.code) >= 11
+        env:
+          CODE: ${{ inputs.code }}
+          TAG: ${{ steps.verified.outputs.tag }}
+        run: |
+          bash tests/phone/v1/deps.sh
+          bash tests/phone/readback.sh tests/phone/v1 "work/MWA-state-$TAG.json" work/readback.zip "$((CODE-1))" "$((CODE-1))"
       # Automatic builds already have the original ZIP in this run. Only
       # manual rechecks need a copy. Never wrap either file in another ZIP.
       - name: Offer the original ZIP again on manual recheck

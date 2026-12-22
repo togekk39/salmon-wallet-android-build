@@ -1,0 +1,52 @@
+--- a/apps/mobile/__tests__/root-layout.test.tsx
++++ b/apps/mobile/__tests__/root-layout.test.tsx
+@@ -250,7 +250,7 @@
+     expect(mockLockAccounts).not.toHaveBeenCalled();
+   });
+
+-  it('locks on repeated active to background cycles', async () => {
++  it('locks once per unlocked session and locks again after unlocking', async () => {
+     jest.spyOn(AppState, 'addEventListener').mockImplementation((eventType: any, listener: any) => {
+       listeners[eventType] ??= [];
+       listeners[eventType].push(listener);
+@@ -259,7 +259,7 @@
+
+     mockLockAccounts.mockResolvedValue(undefined);
+
+-    render(<RootLayout />);
++    const first = render(<RootLayout />);
+
+     await waitFor(() => {
+       expect(listeners.change).toHaveLength(1);
+@@ -271,6 +271,15 @@
+       expect(mockLockAccounts).toHaveBeenCalledTimes(1);
+     });
+
++    listeners.change[0]('active');
++    listeners.change[0]('background');
++    expect(mockLockAccounts).toHaveBeenCalledTimes(1);
++
++    // A new unlocked session installs a fresh listener.
++    first.unmount();
++    listeners = {};
++    render(<RootLayout />);
++    await waitFor(() => expect(listeners.change).toHaveLength(1));
+     listeners.change[0]('active');
+     listeners.change[0]('background');
+     await waitFor(() => {
+@@ -479,13 +488,9 @@
+       ]);
+
+       render(<RootLayout />);
+-      await waitFor(() => {
+-        expect(listeners.change).toHaveLength(1);
+-      });
+-      listeners.change[0]('active');
+-      listeners.change[0]('background');
++      // No lock observer is installed when the wallet has no password.
++      expect(listeners.change ?? []).toHaveLength(0);
+       await Promise.resolve();
+-
+       expect(mockLockAccounts).not.toHaveBeenCalled();
+     });
+   });

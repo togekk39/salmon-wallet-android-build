@@ -1,0 +1,218 @@
+name: MWA fork source acceptance
+on:
+  workflow_call:
+    inputs:
+      sha: {type: string, required: true}
+      source: {type: string, required: true}
+      snapshot: {type: string, required: true}
+      code: {type: string, required: true}
+      version: {type: string, required: true}
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MWA_AUTOMATIC: 'true'
+  CHANNEL: mwa-test
+  PIN: ${{ inputs.sha }}
+  VERSION: ${{ inputs.version }}
+  CODE: ${{ inputs.code }}
+  FORK_SOURCE: ${{ inputs.source }}
+  FORK_SNAPSHOT: ${{ inputs.snapshot }}
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: bash scripts/check-fork-tests.sh mobile
+      - name: Typecheck and run every Android Jest suite, preserving coverage thresholds
+        run: |
+          set -euo pipefail
+          umask 077
+          cd work/upstream
+          grep -q 'useBackgroundLock' apps/mobile/app/_layout.tsx
+          pnpm --filter @salmon/mobile --fail-if-no-match run typecheck
+          pattern=$(node ../../scripts/direct-jest.cjs)
+          status=0
+          NODE_USE_ENV_PROXY=1 pnpm --filter @salmon/mobile --fail-if-no-match run test:coverage --maxWorkers=2 "--transformIgnorePatterns=$pattern" > "$RUNNER_TEMP/regression.log" 2>&1 || status=$?
+          python3 -I ../../scripts/coverage-summary.py "$RUNNER_TEMP/regression.log"
+          python3 - "$RUNNER_TEMP/regression.log" <<'PYTHON'
+          import re, sys
+          log = open(sys.argv[1]).read()
+          for label, minimum in [('Test Suites', 149), ('Tests', 1134)]:
+              match = re.search(rf'^{label}: +(\d+) passed, (\d+) total$', log, re.M)
+              if not match or int(match[1]) < minimum or match[1] != match[2]:
+                  raise SystemExit('Missing Android fork coverage')
+          PYTHON
+          exit "$status"
+      - name: Check Xcode tooling with the updated plist parser
+        working-directory: work/upstream
+        run: |
+          node --input-type=commonjs <<'JS'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const simple = createRequire(require.resolve('xcode'))('simple-plist');
+          const data = { app: 'Salmon', flags: [true, false], count: 7 };
+          assert.deepEqual(simple.parse(simple.stringify(data)), data);
+          console.log('PASS Xcode simple-plist XML round trip');
+          JS
+      - name: Verify the patched HTML parser and entity round trip
+        working-directory: work/upstream
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { parseFragment, serialize } from 'parse5';
+          const html = '<p>Salmon &amp; 錢包</p>';
+          assert.equal(serialize(parseFragment(html)), html);
+          console.log('PASS parse5 HTML and entity round trip');
+          JS
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: bash scripts/check-fork-tests.sh shared
+      - name: Run all shared tests and coverage, redact raw test errors
+        run: |
+          set -euo pipefail
+          umask 077
+          cd work/upstream/packages/shared
+          python3 -I "$GITHUB_WORKSPACE/tests/shared/measure.py" --types
+          pnpm exec tsc --noEmit
+          echo "PASS shared types including direct contract tests"
+          echo "$GITHUB_WORKSPACE/work/pnpm/bin" >> "$GITHUB_PATH"
+      - name: Align V8 reporter with Vitest only in this disposable test job
+        run: |
+          set -euo pipefail
+          folder=$(mktemp -d "$RUNNER_TEMP/v8.XXXXXXXX")
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 90 --retry 2 \
+            'https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-4.1.12.tgz' -o "$folder/v8.tgz"
+          echo "0d3c3ee5c934ec4601eb5a032f07e6ff0a21350f761685c21d60f1be9b080241  $folder/v8.tgz" | sha256sum -c -
+          tar -xzf "$folder/v8.tgz" --no-same-owner -C "$folder"
+          python3 -I tests/shared/coverage-pair.py "$folder" --install-on-runner
+          cd work/upstream
+          node - <<'JS'
+          const { createRequire } = require('node:module');
+          const resolver = createRequire(require.resolve('@vitest/coverage-v8/package.json'));
+          for (const name of ['vitest','@vitest/coverage-v8','@vitest/utils']) {
+            const version = resolver(name + '/package.json').version;
+            if (version !== '4.1.12') throw new Error('Mismatched ' + name);
+            console.log('PASS coverage tools', name, version);
+          }
+          JS
+          git diff --exit-code -- packages/shared/vitest.config.ts
+      - name: Measure all unit tests and real isolated chain tests together
+        env:
+          DIRECT_MEASURE: 'true'
+          METADATA_TEST: 'true'
+        run: bash tests/direct/validator.sh
+  v1:
+    if: github.repository == 'togekk39/salmon-wallet-android-build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - run: bash tests/v1/validate.sh
+  providers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+        with:
+          sha: ${{ env.PIN }}
+      - id: source
+        run: python3 -I scripts/direct_lock.py verify
+      - name: Check offline address derivation and account restoration
+        working-directory: work/upstream
+        run: |
+          NODE_PATH="$PWD/node_modules" node_modules/.bin/esbuild ../../tests/chain/derivation.ts --bundle --platform=node --format=esm \
+            --banner:js='import {createRequire as _testCreateRequire} from "node:module"; const require=_testCreateRequire(import.meta.url)' \
+            --outfile=.check-derivation.mjs --log-level=error
+          node --no-warnings .check-derivation.mjs
+      - name: Snapshot deletion and image privacy over TLS
+        run: bash tests/chain/privacy.sh
+      - name: Bitcoin regtest and public Esplora testnet reads
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/direct/bitcoin.sh
+      - name: Real Esplora regtest, PSBT, broadcast, mempool and confirmation
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tests/chain/esplora.sh
+      - name: Test Solana on isolated Agave with real blocks
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          METADATA_TEST: 'true'
+        run: bash tests/direct/validator.sh
+      - name: Finalize transfers against current public mint layouts on a private Agave fork
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        env:
+          ISSUER_FORK: 'true'
+        run: bash tests/direct/validator.sh
+      - name: Optional market reads and policy enforcement
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          temp=$(mktemp -d "$PWD/.market.XXXXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          node_modules/.bin/esbuild ../../tests/chain/market.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/read.mjs" --log-level=error
+          node "$temp/read.mjs" "$temp"
+      - name: Verify SKR against public Anchor program data without a signing key
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          temp=$(mktemp -d "$PWD/.stake.XXXXXXXX")
+          trap 'rm -rf -- "$temp"' EXIT
+          node_modules/.bin/esbuild ../../tests/chain/skr.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/stake.mjs" --log-level=error
+          node "$temp/stake.mjs" "$temp"
+      - name: Mobile and shared types
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          (cd packages/shared && pnpm exec tsc --noEmit)
+          (cd apps/mobile && pnpm exec tsc --noEmit)
+      - name: Regression suites with updated transport contracts
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          cd work/upstream
+          git apply --whitespace=error ../../tests/direct/upstream-unit.patch
+          git apply --whitespace=error ../../tests/mwa/seed-length-tests.patch
+          git apply --whitespace=error ../../tests/mwa/android-access-tests.patch
+          git apply --whitespace=error ../../tests/mwa/return-grace-tests.patch
+          git apply --include='apps/mobile/__tests__/app/onboarding-grid.test.ts' ../../tests/mobile/direct-contracts.patch
+          cd packages/shared
+          test ! -e src/hooks/recipient.test.tsx
+          cp ../../../../tests/chain/recipient.test.tsx src/hooks/recipient.test.tsx
+          pnpm exec vitest run src/hooks/recipient.test.tsx src/hooks/useAddressValidation.test.ts
+          pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
+            src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
+          pnpm exec vitest run src/blockchain/solana/{transfer-request,transaction-request-checks,transaction-request,transfer-request-settlement}.test.ts \
+            src/utils/{mwa,mwa-sign}.test.ts src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
+            src/hooks/{useAvailableNetworks.security,useAvailableNetworks,useDerivedFindRows}.test.ts \
+            src/crypto/{biometric-seal,password,public-key,encryption,private-key,mnemonic.property,encrypt-mnemonics}.test.ts
+          pnpm exec vitest run src/blockchain/solana/{seed-vault-signer,signing,solana-account}.test.ts \
+            src/utils/{seed-vault-account,seed-phrase,account,walletCards}.test.ts \
+            src/core/{signing/{index,received},verify/{solana-transaction,swap-effects}}.test.ts \
+            src/hooks/{useSeedPhraseEntryLogic.test.ts,useWalletsScreen.test.tsx}
+          cd ../../apps/mobile
+          pattern=$(cd ../.. && node ../../scripts/direct-jest.cjs)
+          node --no-warnings ../../node_modules/jest/bin/jest.js --runInBand --silent "--transformIgnorePatterns=$pattern" --runTestsByPath \
+            src/mwa/{MwaRoot.test.tsx,MwaRequest.test.tsx,MwaRequestDetails.test.tsx,session-open.test.ts,useMwaSession.test.ts} \
+            src/components/{QRCode/QRCode,QRScanner/QRScanner,SolanaPayRequestSheet/SolanaPayRequestSheet}.test.tsx \
+            src/seed-vault/{bridge,useDeviceCapabilities}.test.ts src/security/biometric-store.test.ts __tests__/app/{password,send-solana-pay}.test.tsx

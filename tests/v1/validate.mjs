@@ -26,7 +26,7 @@ async function funding(pubkey) {
   throw Error('funding');
 }
 async function execute() {
-  assert.equal(process.env.GITHUB_REF,'refs/heads/codex/direct-rpc');
+  assert(['refs/heads/codex/direct-rpc','refs/heads/main'].includes(process.env.GITHUB_REF));
   const hash = await rpc('getGenesisHash');
   assert(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(hash));
   assert(!['5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',

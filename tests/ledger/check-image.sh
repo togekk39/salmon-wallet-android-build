@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${SMOKE_RUNNER:-} == github-hosted &&
-   ( ${DIRECT_LOCAL:-} == true || ${DIRECT_BIOMETRIC:-} == true ) && ${GITHUB_REF:-} == refs/heads/codex/direct-rpc ]]
+   ( ${DIRECT_LOCAL:-} == true || ${DIRECT_BIOMETRIC:-} == true ) && ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build && ${CODE:-0} -ge 11 ) ) ]]
 private=$(mktemp -d "${RUNNER_TEMP:?}/smoke.XXXXXXXX")
 export ANDROID_USER_HOME="$private/user" ANDROID_AVD_HOME="$private/avd"
 export LEDGER_DIR

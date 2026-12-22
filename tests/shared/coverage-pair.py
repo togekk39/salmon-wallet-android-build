@@ -46,7 +46,7 @@ if expected != files(new):
 print("PASS official reporter file list and all bytes except expected version references")
 if args.install_on_runner:
     if (os.environ.get('GITHUB_ACTIONS') != 'true' or
-            os.environ.get('GITHUB_REF') != 'refs/heads/codex/direct-rpc' or
+            os.environ.get('GITHUB_REF') not in ('refs/heads/codex/direct-rpc', 'refs/heads/main') or
             not new.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve())):
         raise ValueError('Only replace the reporter in the disposable test job')
     shutil.move(str(old), str(new.parent / 'previous'))

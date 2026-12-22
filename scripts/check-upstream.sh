@@ -50,6 +50,8 @@ for pkg in mobile shared ui; do
   check "$pkg-coverage" pnpm --filter "@salmon/$pkg" --fail-if-no-match run test:coverage --maxWorkers=2 "${extra[@]}"
 done
 check tracked-files python3 -I "$root/scripts/direct_lock.py" verify
+# In fork mode the complete modified mobile and shared suites run separately.
+if [[ ${FORK_ORIGINAL:-} == true && -n ${FORK_SOURCE:-} ]]; then exit "$failed"; fi
 # Keep the original coverage gates on the pinned installation input. Test the
 # MWA-specific UI against that same revision in the isolated quality job.
 if [[ $failed == 0 && (${CHANNEL:-} == mwa-test || ${CHANNEL:-} == pr) ]]; then

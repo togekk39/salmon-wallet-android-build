@@ -3,6 +3,12 @@ on:
   pull_request:
   workflow_call:
     inputs:
+      source:
+        type: string
+        default: ''
+      snapshot:
+        type: string
+        default: ''
       automatic:
         type: boolean
         default: false
@@ -30,6 +36,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CI: 'true'
+  FORK_SOURCE: ${{ inputs.source }}
+  FORK_SNAPSHOT: ${{ inputs.snapshot }}
   MWA_AUTOMATIC: ${{ inputs.automatic && 'true' || 'false' }}
   PIN: ${{ inputs.sha || '7400656b72a9a9bd58364e3165eb5b5c24dd8bcb' }}
   VERSION: ${{ inputs.version || '1.5.0' }}
@@ -53,6 +61,8 @@ jobs:
       - run: scripts/lint-ci.sh
       - run: python3 -m unittest discover -s tests -v
   quality:
+    env:
+      FORK_ORIGINAL: ${{ inputs.source != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -85,6 +95,16 @@ jobs:
         with:
           sha: ${{ env.PIN }}
       - run: scripts/build-android.sh "$PIN" "$VERSION" "$CODE"
+        env:
+          DIRECT_DEBUG: ${{ inputs.source != '' }}
+      - if: inputs.source != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: internal-fork-debug-${{ github.run_attempt }}
+          path: work/debug/debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

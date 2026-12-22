@@ -14,7 +14,7 @@ spec.loader.exec_module(smoke)
 adb, require = smoke.adb, smoke.require
 require(os.getenv("GITHUB_ACTIONS") == os.getenv("DIRECT_BIOMETRIC") == "true"
         and os.getenv("SMOKE_RUNNER") == "github-hosted"
-        and os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc"
+        and (os.getenv("GITHUB_REF") == "refs/heads/codex/direct-rpc" or (os.getenv("GITHUB_REF") == "refs/heads/main" and os.getenv("GITHUB_REPOSITORY") == "togekk39/salmon-wallet-android-build" and int(os.environ["CODE"]) >= 11))
         and os.getenv("ANDROID_AVD_HOME", "").startswith(os.environ["RUNNER_TEMP"] + "/smoke.")
         and adb("shell", "getprop ro.build.version.sdk") == "36"
         and "1" in [adb("shell", "getprop ro.boot.qemu"),adb("shell", "getprop ro.kernel.qemu")]
