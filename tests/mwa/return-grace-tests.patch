@@ -1,0 +1,149 @@
+diff --git a/apps/mobile/src/security/useBackgroundLock.test.ts b/apps/mobile/src/security/useBackgroundLock.test.ts
+new file mode 100644
+index 0000000..feb10d8
+--- /dev/null
++++ b/apps/mobile/src/security/useBackgroundLock.test.ts
+@@ -0,0 +1,143 @@
++import { act, renderHook } from '@testing-library/react-native';
++import { AppState, DeviceEventEmitter, Platform, type AppStateStatus } from 'react-native';
++
++import { setMwaSessionOpen } from '../mwa/session-open';
++import { useBackgroundLock, watchBackground } from './useBackgroundLock';
++
++let mockVault = false;
++let mockClosed: (() => void) | undefined;
++
++jest.mock('../seed-vault/bridge', () => ({
++  isSeedVaultScreenOpen: () => mockVault,
++  onSeedVaultScreensClosed: (cb: () => void) => {
++    mockClosed = cb;
++    return () => {
++      mockClosed = undefined;
++    };
++  },
++  SEED_VAULT_CLOSE_SETTLE_MS: 1000,
++}));
++
++describe('wallet return policy', () => {
++  let change: (s: AppStateStatus) => void;
++  const lock = jest.fn(async () => {});
++  const cover = jest.fn();
++  const original = AppState.currentState;
++  const platform = Platform.OS;
++  let dispose: (() => void) | undefined;
++  function send(next: AppStateStatus) {
++    Object.defineProperty(AppState, 'currentState', { configurable: true, value: next });
++    change(next);
++  }
++  beforeEach(() => {
++    jest.useFakeTimers();
++    lock.mockClear();
++    cover.mockClear();
++    Platform.OS = 'android';
++    mockVault = false;
++    Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
++    jest.spyOn(AppState, 'addEventListener').mockImplementation((event, cb) => {
++      expect(event).toBe('change');
++      change = cb as typeof change;
++      return { remove: () => {} };
++    });
++  });
++  afterEach(() => {
++    dispose?.();
++    dispose = undefined;
++    Platform.OS = platform;
++    Object.defineProperty(AppState, 'currentState', { configurable: true, value: original });
++    jest.restoreAllMocks();
++    jest.useRealTimers();
++  });
++  it('returns without a prompt after 14,999 ms and cancels the original deadline', () => {
++    dispose = watchBackground(true, lock, cover);
++    send('background');
++    expect(cover).toHaveBeenLastCalledWith(true);
++    jest.advanceTimersByTime(14999);
++    send('active');
++    expect(cover).toHaveBeenLastCalledWith(false);
++    jest.advanceTimersByTime(60000);
++    DeviceEventEmitter.emit('salmonAndroidLock', 'timeout');
++    expect(lock).not.toHaveBeenCalled();
++  });
++  it('starts a new deadline for a new absence and handles repeated notifications', () => {
++    dispose = watchBackground(true, lock, cover);
++    send('background');
++    jest.advanceTimersByTime(13000);
++    send('active');
++    send('background');
++    jest.advanceTimersByTime(4000);
++    send('background');
++    jest.advanceTimersByTime(10999);
++    expect(lock).not.toHaveBeenCalled();
++    jest.advanceTimersByTime(1);
++    send('active');
++    expect(lock).toHaveBeenCalledTimes(1);
++  });
++  it.each([15000, 3600000, -1000])(
++    'checks the clock on resume even if timers slept (%i ms)',
++    (delta) => {
++      dispose = watchBackground(true, lock, cover);
++      send('background');
++      jest.setSystemTime(Date.now() + delta);
++      send('active');
++      expect(lock).toHaveBeenCalledTimes(1);
++      expect(lock.mock.invocationCallOrder[0]).toBeLessThan(cover.mock.invocationCallOrder[1]);
++    }
++  );
++  it.each(['screen', 'destroy', 'timeout'])('respects native lock signal %s', (reason) => {
++    dispose = watchBackground(true, lock, cover);
++    send('background');
++    DeviceEventEmitter.emit('salmonAndroidLock', reason);
++    send('active');
++    expect(lock).toHaveBeenCalledTimes(1);
++  });
++  it('invalidates a short absence before a new MWA session', () => {
++    dispose = watchBackground(true, lock, cover);
++    send('background');
++    setMwaSessionOpen(true);
++    setMwaSessionOpen(false);
++    expect(lock).toHaveBeenCalledTimes(1);
++  });
++  it('keeps a Seed Vault prompt open but locks after leaving during the prompt', () => {
++    dispose = watchBackground(true, lock, cover);
++    mockVault = true;
++    send('background');
++    DeviceEventEmitter.emit('salmonAndroidLock', 'timeout');
++    jest.advanceTimersByTime(30000);
++    expect(lock).not.toHaveBeenCalled();
++    mockVault = false;
++    mockClosed?.();
++    jest.advanceTimersByTime(1000);
++    expect(lock).toHaveBeenCalledTimes(1);
++  });
++  it('keeps the immediate background lock and inactive exception on iOS', () => {
++    dispose = watchBackground(false, lock, cover);
++    send('inactive');
++    expect(lock).not.toHaveBeenCalled();
++    send('background');
++    expect(lock).toHaveBeenCalledTimes(1);
++  });
++  it('survives action changes and never clears a manual lock', () => {
++    const replacement = jest.fn(async () => {});
++    const root = renderHook<boolean, { enabled: boolean; action: () => Promise<void> }>(
++      ({ enabled, action }) => useBackgroundLock(enabled, action),
++      {
++        initialProps: { enabled: true, action: lock },
++      }
++    );
++    act(() => send('background'));
++    expect(root.result.current).toBe(true);
++    act(() => jest.advanceTimersByTime(10000));
++    root.rerender({ enabled: true, action: replacement });
++    act(() => jest.advanceTimersByTime(5000));
++    expect(replacement).toHaveBeenCalledTimes(1);
++    expect(lock).not.toHaveBeenCalled();
++    root.rerender({ enabled: false, action: replacement });
++    expect(root.result.current).toBe(false);
++    act(() => DeviceEventEmitter.emit('salmonAndroidLock', 'destroy'));
++    expect(replacement).toHaveBeenCalledTimes(1);
++    root.unmount();
++  });
++});

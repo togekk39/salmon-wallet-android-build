@@ -9,8 +9,10 @@ patches=(
   "$root/patches/mwa/05-direct-rpc.patch"
   "$root/patches/mwa/07-direct-recovery.patch"
   "$root/patches/mwa/08-android-access.patch"
+  "$root/patches/mwa/09-return-grace.patch"
   "$root/tests/mwa/seed-length-tests.patch"
   "$root/tests/mwa/android-access-tests.patch"
+  "$root/tests/mwa/return-grace-tests.patch"
 )
 # Apply independently so consecutive patches can touch the same files.
 for patch in "${patches[@]}"; do git apply --whitespace=error "$patch"; done
@@ -21,6 +23,7 @@ pattern=$(node "$root/scripts/direct-jest.cjs")
   cd apps/mobile
   pnpm run typecheck
   suites=(src/security/biometric-store.test.ts src/components/LockOverlay/LockContent.test.tsx
+          src/security/useBackgroundLock.test.ts src/mwa/session-open.test.ts
           __tests__/app/create-seed-copy.test.tsx __tests__/components/security-panel-change-password.test.tsx
           src/components/BackupPanel/BackupPanel.test.tsx src/mwa/MwaRoot.test.tsx
           __tests__/app/onboarding-grid.test.ts __tests__/app/app-lock.test.tsx)

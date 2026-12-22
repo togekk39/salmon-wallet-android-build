@@ -93,6 +93,17 @@ class VerifiedBundle(unittest.TestCase):
         info = json.loads((bundle.OUTPUT / "build-info.json").read_text())
         path = "patches/mwa/08-android-access.patch"
         self.assertEqual(info["patches"][path], bundle.digest(bundle.ROOT / path))
+        self.assertNotIn("patches/mwa/09-return-grace.patch", info["patches"])
+
+    def test_return_grace_digest_and_access_in_c10(self):
+        self.review.update(previousCode=9, versionCode=10)
+        bundle.REVIEW.write_text(json.dumps(self.review))
+        self.report.update(versionCode=10)
+        self.inspect.return_value = json.dumps(self.report)
+        bundle.package(self.env | {"CODE": "10", "OLD_CODE": "9"})
+        info = json.loads((bundle.OUTPUT / "build-info.json").read_text())
+        for path in ("patches/mwa/08-android-access.patch", "patches/mwa/09-return-grace.patch"):
+            self.assertEqual(info["patches"][path], bundle.digest(bundle.ROOT / path))
 
     def test_reject_wrong_run_or_source(self):
         for update in [

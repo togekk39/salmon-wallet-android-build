@@ -1,0 +1,399 @@
+diff --git a/apps/mobile/app.json b/apps/mobile/app.json
+index b7cbec4..8fff119 100644
+--- a/apps/mobile/app.json
++++ b/apps/mobile/app.json
+@@ -55,6 +55,7 @@
+       "expo-dev-client",
+       "./plugins/withQuietDevMenu",
+       "./plugins/withMobileWalletAdapter",
++      "./plugins/withWalletReturn",
+       "./plugins/withSeedVault",
+       "expo-router",
+       [
+diff --git a/apps/mobile/app/_layout.tsx b/apps/mobile/app/_layout.tsx
+index 10a21fa..b1c5c76 100644
+--- a/apps/mobile/app/_layout.tsx
++++ b/apps/mobile/app/_layout.tsx
+@@ -15,8 +15,8 @@ import {
+ } from 'expo-router';
+ import * as SplashScreen from 'expo-splash-screen';
+ import * as SystemUI from 'expo-system-ui';
+-import { useEffect, useState, useRef } from 'react';
+-import { View, StyleSheet, AppState } from 'react-native';
++import { useEffect, useState } from 'react';
++import { View, StyleSheet } from 'react-native';
+ import 'react-native-reanimated';
+ import { GestureHandlerRootView } from 'react-native-gesture-handler';
+ import { KeyboardProvider } from 'react-native-keyboard-controller';
+@@ -31,11 +31,7 @@ import { PendingActivityBanner } from '../src/components/PendingActivityBanner';
+ import { useSemantic } from '../src/theme/useThemedStyles';
+ import { useSecretClipboardResume } from '../hooks/useSecretClipboard';
+ import { useAppSwitcherProtection } from '../hooks/useSecretScreen';
+-import {
+-  isSeedVaultScreenOpen,
+-  onSeedVaultScreensClosed,
+-  SEED_VAULT_CLOSE_SETTLE_MS,
+-} from '../src/seed-vault/bridge';
++import { useBackgroundLock } from '../src/security/useBackgroundLock';
+ import {
+   useAccountsContext,
+   useInactivityTimeout,
+@@ -147,9 +143,6 @@ function RootLayoutNav() {
+   const segments = useSegments();
+   const { type: routeType } = useGlobalSearchParams<{ type?: string }>();
+   const navigationState = useRootNavigationState();
+-  const appStateRef = useRef(AppState.currentState);
+-  const lockInFlightRef = useRef(false);
+-
+   // Inactivity timeout disabled on mobile — lock is handled by AppState (background).
+   // The timeout only makes sense on web/extension where tabs stay open indefinitely.
+   useInactivityTimeout({
+@@ -246,76 +239,16 @@ function RootLayoutNav() {
+     initFailed,
+   ]);
+
+-  // Determine if lock screen should be shown
+-  // Don't show lock screen during onboarding (auth flow) — the user just created
+-  // their account and is still in the setup process (biometric enrollment, success, etc.)
+-  useEffect(() => {
+-    if (!state.ready) {
+-      return;
+-    }
+-
+-    const tryLock = (): void => {
+-      // Never while a wallet with no password waits for one: the lock could
+-      // only be answered with a password it does not have.
+-      if (
+-        !state.requiredLock ||
+-        state.unprotectedAddresses ||
+-        state.locked ||
+-        state.accounts.length === 0 ||
+-        lockInFlightRef.current
+-      ) {
+-        return;
+-      }
+-
+-      lockInFlightRef.current = true;
+-      void actions.lockAccounts().finally(() => {
+-        lockInFlightRef.current = false;
+-      });
+-    };
+-
+-    const changeSubscription = AppState.addEventListener('change', (nextState) => {
+-      const previousState = appStateRef.current;
+-      appStateRef.current = nextState;
+-
+-      // Only lock when going to background, NOT inactive.
+-      // iOS sets state to 'inactive' for system overlays like Face ID prompts,
+-      // Control Center, notifications — locking on inactive causes a loop
+-      // when biometric auth is active.
+-      const goingToBackground =
+-        nextState === 'background' && (previousState === 'active' || previousState === 'inactive');
+-
+-      // A Seed Vault confirmation is another app's screen over this one; the
+-      // wallet is still in use (spec 037).
+-      if (!goingToBackground || isSeedVaultScreenOpen()) {
+-        return;
+-      }
+-
+-      tryLock();
+-      // The next return to the screen is an app open (spec 042).
+-    });
+-
+-    // The user can leave Salmon while a Seed Vault screen is on top; no new
+-    // `background` event comes then, so the lock is checked once it closes.
+-    const unsubscribeSeedVault = onSeedVaultScreensClosed(() => {
+-      setTimeout(() => {
+-        if (AppState.currentState !== 'active') {
+-          tryLock();
+-        }
+-      }, SEED_VAULT_CLOSE_SETTLE_MS);
+-    });
+-
+-    return () => {
+-      changeSubscription.remove();
+-      unsubscribeSeedVault();
+-    };
+-  }, [
+-    actions,
+-    state.accounts.length,
+-    state.locked,
+-    state.ready,
+-    state.requiredLock,
+-    state.unprotectedAddresses,
+-  ]);
++  // No grace is stored. Only a ready, password-protected, unlocked session
++  // can remain open during a short switch to another Android app.
++  const covered = useBackgroundLock(
++    state.ready &&
++      state.requiredLock &&
++      !state.unprotectedAddresses &&
++      !state.locked &&
++      state.accounts.length > 0,
++    actions.lockAccounts
++  );
+
+   if (initFailed) {
+     return (
+@@ -362,6 +295,7 @@ function RootLayoutNav() {
+                   />
+                 </Stack>
+                 <PendingActivity />
++                {covered && <View style={styles.shield} accessibilityViewIsModal />}
+                 {/* Wait preview. Off by default; see src/debug/force-wait.ts. */}
+                 {DEBUG_FORCE_WAIT && <WaitPreview />}
+               </View>
+@@ -387,8 +321,7 @@ function WaitPreview() {
+
+ /**
+  * Global in-flight surface, mounted as a sibling of the navigator so it
+- * outlives every screen transition — including the lock that fires the moment
+- * the app is backgrounded.
++ * outlives screen transitions and app locking.
+  */
+ function PendingActivity() {
+   const { items, dismiss } = usePendingActivity();
+@@ -396,6 +329,7 @@ function PendingActivity() {
+ }
+
+ const styles = StyleSheet.create({
++  shield: { ...StyleSheet.absoluteFill, backgroundColor: '#081b24', zIndex: 9999 },
+   container: {
+     flex: 1,
+   },
+diff --git a/apps/mobile/plugins/withWalletReturn.js b/apps/mobile/plugins/withWalletReturn.js
+new file mode 100644
+index 0000000..1595aa2
+--- /dev/null
++++ b/apps/mobile/plugins/withWalletReturn.js
+@@ -0,0 +1,85 @@
++/* global require, module */
++// MainActivity only. Keep MwaActivity's independent session and lock policy.
++const { withMainActivity } = require('expo/config-plugins');
++
++const guard = `
++  private val returnTimer = android.os.Handler(android.os.Looper.getMainLooper())
++  private var returnDeadline = 0L
++  private val expireReturn = Runnable {
++    if (returnDeadline != 0L) signalWalletLock("timeout")
++  }
++  private val screenOff = object : android.content.BroadcastReceiver() {
++    override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
++      if (intent.action == android.content.Intent.ACTION_SCREEN_OFF) signalWalletLock("screen")
++    }
++  }
++
++  private fun signalWalletLock(reason: String) {
++    val host = (application as com.facebook.react.ReactApplication).reactHost
++    val context = host?.currentReactContext ?: return
++    if (context.hasActiveReactInstance()) context.emitDeviceEvent("salmonAndroidLock", reason)
++  }
++
++  private fun deviceLocked(): Boolean {
++    val power = getSystemService(android.os.PowerManager::class.java)
++    val guard = getSystemService(android.app.KeyguardManager::class.java)
++    return power?.isInteractive != true || guard?.isDeviceLocked != false
++  }
++
++  private fun watchScreen() {
++    val filter = android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)
++    if (android.os.Build.VERSION.SDK_INT >= 33) {
++      setRecentsScreenshotEnabled(false)
++      registerReceiver(screenOff, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
++    } else {
++      registerReceiver(screenOff, filter)
++    }
++  }
++
++  override fun onPause() {
++    if (returnDeadline == 0L) {
++      returnDeadline = android.os.SystemClock.elapsedRealtime() + 15_000L
++      returnTimer.postDelayed(expireReturn, 15_000L)
++    }
++    if (deviceLocked()) signalWalletLock("screen")
++    super.onPause()
++  }
++
++  override fun onResume() {
++    returnTimer.removeCallbacks(expireReturn)
++    // Check before React Native announces 'active'. Deep sleep can delay both timers.
++    if (deviceLocked()) {
++      signalWalletLock("screen")
++    } else if (returnDeadline != 0L && android.os.SystemClock.elapsedRealtime() >= returnDeadline) {
++      signalWalletLock("timeout")
++    }
++    returnDeadline = 0L
++    super.onResume()
++  }
++
++  override fun onDestroy() {
++    returnTimer.removeCallbacks(expireReturn)
++    unregisterReceiver(screenOff)
++    signalWalletLock("destroy")
++    super.onDestroy()
++  }
++`;
++
++module.exports = (config) =>
++  withMainActivity(config, (mod) => {
++    const source = mod.modResults.contents;
++    const start = 'class MainActivity : ReactActivity() {';
++    const created = 'super.onCreate(null)';
++    if (
++      mod.modResults.language !== 'kt' ||
++      source.split(start).length !== 2 ||
++      source.split(created).length !== 2 ||
++      /override fun on(Pause|Resume|Destroy)\(/.test(source)
++    ) {
++      throw new Error('Review MainActivity lifecycle before applying wallet return protection');
++    }
++    mod.modResults.contents = source
++      .replace(start, start + guard)
++      .replace(created, created + '\n    watchScreen()');
++    return mod;
++  });
+diff --git a/apps/mobile/src/mwa/session-open.ts b/apps/mobile/src/mwa/session-open.ts
+index 98f22d3..74f6e26 100644
+--- a/apps/mobile/src/mwa/session-open.ts
++++ b/apps/mobile/src/mwa/session-open.ts
+@@ -11,7 +11,15 @@ import { useSyncExternalStore } from 'react';
+ let openCount = 0;
+ const listeners = new Set<() => void>();
+
++const starts = new Set<() => void>();
++
++export function onMwaSessionStart(listener: () => void) {
++  starts.add(listener);
++  return () => starts.delete(listener);
++}
++
+ export function setMwaSessionOpen(next: boolean) {
++  if (next) starts.forEach((listener) => listener());
+   openCount = Math.max(0, openCount + (next ? 1 : -1));
+   listeners.forEach((listener) => listener());
+ }
+diff --git a/apps/mobile/src/security/useBackgroundLock.ts b/apps/mobile/src/security/useBackgroundLock.ts
+new file mode 100644
+index 0000000..c961db0
+--- /dev/null
++++ b/apps/mobile/src/security/useBackgroundLock.ts
+@@ -0,0 +1,119 @@
++import { useEffect, useLayoutEffect, useRef, useState } from 'react';
++import { AppState, DeviceEventEmitter, Platform } from 'react-native';
++
++import { onMwaSessionStart } from '../mwa/session-open';
++import {
++  isSeedVaultScreenOpen,
++  onSeedVaultScreensClosed,
++  SEED_VAULT_CLOSE_SETTLE_MS,
++} from '../seed-vault/bridge';
++
++export const RETURN_GRACE_MS = 15_000;
++
++// This controller belongs to the main wallet only. It cannot unlock an account.
++// The native guard covers screen-off and elapsed time while JS timers are paused.
++export function watchBackground(
++  android: boolean,
++  lock: () => void,
++  cover: (hidden: boolean) => void
++) {
++  let previous = AppState.currentState;
++  let away: { start: number; wall: number } | null = null;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  let settle: ReturnType<typeof setTimeout> | undefined;
++
++  function clear() {
++    clearTimeout(timer);
++    clearTimeout(settle);
++    away = null;
++  }
++  function expire() {
++    clear();
++    lock();
++  }
++  function remaining() {
++    if (!away) return 0;
++    const elapsed = performance.now() - away.start;
++    const wall = Date.now() - away.wall;
++    if (!(elapsed >= 0 && wall >= 0)) return 0;
++    return RETURN_GRACE_MS - Math.max(elapsed, wall);
++  }
++  function checkTime() {
++    if (!away) return;
++    const ms = remaining();
++    if (!(ms > 0)) expire();
++    else timer = setTimeout(checkTime, Math.ceil(ms));
++  }
++
++  const change = AppState.addEventListener('change', (next) => {
++    const was = previous;
++    previous = next;
++    if (next === 'active') {
++      // A suspended JS timer need never have run. Check before exposing the stack.
++      if (away && !(remaining() > 0)) expire();
++      clear();
++      cover(false);
++    } else if (
++      next === 'background' &&
++      (was === 'active' || was === 'inactive') &&
++      !isSeedVaultScreenOpen()
++    ) {
++      if (!android) return expire();
++      if (away) return;
++      away = { start: performance.now(), wall: Date.now() };
++      cover(true);
++      checkTime();
++    }
++  });
++  const native = android
++    ? DeviceEventEmitter.addListener('salmonAndroidLock', (reason: string) => {
++        // A native deadline applies only to the matching absence. Device lock
++        // and destruction also invalidate an interrupted or covered session.
++        if (reason !== 'timeout' || away) expire();
++      })
++    : undefined;
++  const stopMwa = onMwaSessionStart(expire);
++  const stopVault = onSeedVaultScreensClosed(() => {
++    clearTimeout(settle);
++    settle = setTimeout(() => {
++      if (AppState.currentState !== 'active' && !isSeedVaultScreenOpen()) expire();
++    }, SEED_VAULT_CLOSE_SETTLE_MS);
++  });
++  return () => {
++    clear();
++    change.remove();
++    native?.remove();
++    stopMwa();
++    stopVault();
++  };
++}
++
++export function useBackgroundLock(enabled: boolean, lockAccounts: () => Promise<void>) {
++  const [covered, setCovered] = useState(false);
++  const lock = useRef(lockAccounts);
++  useLayoutEffect(() => {
++    lock.current = lockAccounts;
++  }, [lockAccounts]);
++
++  useEffect(() => {
++    if (!enabled) {
++      setCovered(false);
++      return;
++    }
++    let requested = false;
++    function expire() {
++      if (requested) return;
++      requested = true;
++      // lockAccounts sets locked synchronously before removing the in-memory key.
++      void lock.current().catch(() => {
++        requested = false;
++        setCovered(true);
++      });
++    }
++    const dispose = watchBackground(Platform.OS === 'android', expire, setCovered);
++    // Account setup or an unlock can finish after an activity has left the screen.
++    if (AppState.currentState === 'background' && !isSeedVaultScreenOpen()) expire();
++    return dispose;
++  }, [enabled]);
++  return enabled && covered;
++}

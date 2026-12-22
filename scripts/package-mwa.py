@@ -74,6 +74,8 @@ def package(env):
             "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_STATIC_API_URL", "EXPO_PUBLIC_ANALYTICS_URL"}}
     if expected["versionCode"] >= 9:
         patches += ("patches/mwa/08-android-access.patch",)
+    if expected["versionCode"] >= 10:
+        patches += ("patches/mwa/09-return-grace.patch",)
     info = dict(expected, schema=1, channel="mwa-test", packageId=PACKAGE,
                 certificateSha256=policy["certificateSha256"], sha256=apk["sha256"], signed=False,
                 abi=apk["abi"], permissions=apk["permissions"], warnings=apk["warnings"],

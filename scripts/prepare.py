@@ -73,6 +73,9 @@ def prepare(sha, version, code):
                 if code >= 9:
                     subprocess.run(["git", "apply", "--whitespace=error",
                                     ROOT / "patches/mwa/08-android-access.patch"], check=True)
+                if code >= 10:
+                    subprocess.run(["git", "apply", "--whitespace=error",
+                                    ROOT / "patches/mwa/09-return-grace.patch"], check=True)
                 # Expo bundles shared barrel exports even if the app never calls the hook.
                 # Reject a reintroduced store client before prebuild. The APK scan below
                 # independently rejects its endpoint in the compiled application.
@@ -105,6 +108,13 @@ def prepare(sha, version, code):
     subprocess.run(["git", "apply", "--directory=apps/mobile/android", "--whitespace=error",
                     ROOT / "patches/02-unsigned.patch"], check=True)
     if os.environ.get("CHANNEL") == "mwa-test":
+        if os.environ.get("MWA_AUTOMATIC") == "true" and code >= 10:
+            activity = mobile / "android/app/src/main/java" / package.replace(".", "/") / "MainActivity.kt"
+            source = activity.read_text()
+            require(all(fragment in source for fragment in (
+                "watchScreen()", "ACTION_SCREEN_OFF", "salmonAndroidLock",
+                "elapsedRealtime() + 15_000L", "elapsedRealtime() >= returnDeadline"
+            )), "Expected the Android lock guard in the generated launcher")
         subprocess.run(["git", "apply", "--directory=apps/mobile/android", "--whitespace=error",
                         ROOT / "patches/mwa/03-r8.patch"], check=True)
     subprocess.run([ROOT / "scripts/assemble.sh", version, str(code)], env=env, check=True)
