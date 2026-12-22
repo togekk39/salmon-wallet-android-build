@@ -23,7 +23,6 @@ import {
   formatLargeNumber,
   getLabelValue,
   hiddenValue,
-  isMainnetNetworkId,
   letterSpacing,
   motionMs,
   ms,
@@ -270,12 +269,10 @@ export const BalanceHeader: React.FC<BalanceHeaderProps> = ({
   const { usdTotal, nativeAmount, changePercent, changeAmount, loading = false } = current ?? {};
   const currentNetworkId = current?.network.id ?? 'solana-mainnet';
 
-  // A test network is priced by its native coin at the mainnet price, like a
-  // real wallet. Where that coin has no price, the total falls back to the
-  // native quantity, formatted exactly as the token rows format theirs,
-  // rather than sit on an em-dash forever. Unknown is still unknown — a
-  // balance that has not been read yet is not a zero.
-  const isUnpricedTestNetwork = !isMainnetNetworkId(currentNetworkId) && usdTotal === undefined;
+  // A disabled or unavailable price feed must still leave the user a balance,
+  // including on Bitcoin mainnet where the market card needs a price feed.
+  // Show the native asset only. The rest of the portfolio has no known total.
+  const showNativeAmount = usdTotal === undefined;
   const nativeSymbol = NETWORK_DISPLAY[currentNetworkId]?.symbol ?? '';
   const nativeTotal =
     nativeAmount === undefined ? EM_DASH : `${formatLargeNumber(nativeAmount)} ${nativeSymbol}`;
@@ -338,7 +335,7 @@ export const BalanceHeader: React.FC<BalanceHeaderProps> = ({
                 >
                   {hiddenBalance
                     ? hiddenValue
-                    : isUnpricedTestNetwork
+                    : showNativeAmount
                       ? nativeTotal
                       : formatValue(usdTotal)}
                 </Text>

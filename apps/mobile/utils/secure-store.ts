@@ -44,14 +44,6 @@ export async function deleteItemAsync(
   }
 }
 
-function canUseBiometricAuthentication(): boolean {
+export function canUseBiometricAuthentication(): boolean {
   return false;
 }
-
-const SecureStore = {
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  getItemAsync,
-  setItemAsync,
-  deleteItemAsync,
-  canUseBiometricAuthentication,
-};

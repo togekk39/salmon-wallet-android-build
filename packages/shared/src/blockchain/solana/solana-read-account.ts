@@ -1,11 +1,7 @@
-import { address, createSolanaRpc, createSolanaRpcSubscriptions, isAddress } from '@solana/kit';
+import { directSolana, releaseSolana } from '../../direct/rpc';
+import { address, isAddress } from '@solana/kit';
 import type { Address, Commitment } from '@solana/kit';
-import {
-  SOLANA_NETWORKS,
-  resolveSolanaWsUrl,
-  type SolanaRpc,
-  type SolanaRpcSubscriptions,
-} from './networks';
+import { SOLANA_NETWORKS, type SolanaRpc, type SolanaRpcSubscriptions } from './networks';
 import {
   requiresMemo as checkRequiresMemo,
   calculateTransferFee as calcTransferFee,
@@ -19,13 +15,12 @@ import {
   validateDestinationAccount as validateDestination,
   type ValidationResult,
 } from './validation';
-import { SOL_CONSTANTS } from '../../utils/balance';
 import { summarizeBalance } from '../portfolio-totals';
-import type { SolanaNetwork } from '../../types';
-import type { SolanaWalletBalance } from '../../types';
-import type { SolanaBalanceItem } from '../../types';
-import type { FetchSolanaBalanceFn, FetchSolanaTransactionsFn } from '../../types';
-import type { FetchNftsFromBackendFn, Nft } from '../../types';
+import type { SolanaNetwork } from '../../types/blockchain';
+import type { SolanaWalletBalance } from '../../types/balance';
+import type { SolanaBalanceItem } from '../../types/transfer';
+import type { FetchSolanaBalanceFn, FetchSolanaTransactionsFn } from '../../types/transfer';
+import type { FetchNftsFromBackendFn, Nft } from '../../types/nft';
 import { getAll as getAllNftsFromService } from './nft';
 import {
   getRecentTransactions as getRecentTransactionsService,
@@ -83,14 +78,6 @@ export class SolanaReadAccount {
    */
   readonly canSign: boolean = false;
 
-  /** Cached kit RPC client (lazy initialized) */
-  private rpc: SolanaRpc | null = null;
-  /** The nodeUrl used to create the current kit RPC client */
-  private rpcNodeUrl: string | null = null;
-  /** Cached kit RPC subscriptions client (lazy initialized) */
-  private rpcSubscriptions: SolanaRpcSubscriptions | null = null;
-  /** The wsUrl used to create the current kit subscriptions client */
-  private rpcWsUrl: string | null = null;
   /** Injected function to fetch token balances */
   private fetchBalanceFn: FetchSolanaBalanceFn;
   /** Injected function to fetch transactions list */
@@ -130,36 +117,11 @@ export class SolanaReadAccount {
     };
   }
 
-  /**
-   * Gets or creates the kit RPC client for this network.
-   *
-   * Sync: `createSolanaRpc` performs no I/O. The cache is keyed on nodeUrl
-   * because the backend catalog can change it after the account was
-   * constructed.
-   */
   getRpc(): SolanaRpc {
-    const { nodeUrl } = this.getLatestConfig();
-    if (!this.rpc || this.rpcNodeUrl !== nodeUrl) {
-      this.rpc = createSolanaRpc(nodeUrl);
-      this.rpcNodeUrl = nodeUrl;
-    }
-    return this.rpc;
+    return directSolana(this.network.id).rpc;
   }
-
-  /**
-   * Gets or creates the kit RPC subscriptions client for this network.
-   *
-   * Uses the configured `wsUrl` when the backend supplies a same-host one,
-   * otherwise the endpoint derived from the RPC URL.
-   */
   getRpcSubscriptions(): SolanaRpcSubscriptions {
-    const { nodeUrl, wsUrl } = this.getLatestConfig();
-    const endpoint = resolveSolanaWsUrl(nodeUrl, wsUrl);
-    if (!this.rpcSubscriptions || this.rpcWsUrl !== endpoint) {
-      this.rpcSubscriptions = createSolanaRpcSubscriptions(endpoint);
-      this.rpcWsUrl = endpoint;
-    }
-    return this.rpcSubscriptions;
+    return directSolana(this.network.id).subscriptions;
   }
 
   /**
@@ -201,8 +163,8 @@ export class SolanaReadAccount {
 
     // Sort: SOL first, then by usdBalance descending
     items.sort((a, b) => {
-      const aIsSol = !a.mint || a.mint === SOL_CONSTANTS.ADDRESS;
-      const bIsSol = !b.mint || b.mint === SOL_CONSTANTS.ADDRESS;
+      const aIsSol = !a.mint;
+      const bIsSol = !b.mint;
       if (aIsSol) return -1;
       if (bIsSol) return 1;
       return (b.usdBalance || 0) - (a.usdBalance || 0);
@@ -244,10 +206,7 @@ export class SolanaReadAccount {
    * Call this when the account is no longer needed.
    */
   async disconnect(): Promise<void> {
-    this.rpc = null;
-    this.rpcNodeUrl = null;
-    this.rpcSubscriptions = null;
-    this.rpcWsUrl = null;
+    releaseSolana(this.network.id);
   }
 
   // ==========================================================================

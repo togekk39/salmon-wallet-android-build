@@ -1,62 +1,49 @@
-/**
- * Network Service
- * Migrated from api/client.ts (originally from salmon-wallet-v2/src/adapter/services/network-service.js)
- *
- * Provides network configuration from the static API.
- * Networks define blockchain connection details (RPC URLs, explorer URLs, etc.)
- *
- * API Endpoints:
- * - GET /v1/networks - Get all available networks (static API)
- */
+import { endpoints } from '../../direct/endpoints';
+import { SOLANA_NETWORKS } from '../../blockchain/solana/networks';
+import { BITCOIN_NETWORKS } from '../../blockchain/bitcoin/networks';
+import type { NetworkCatalogEntry } from '../../types/blockchain';
 
-import { apiClient } from '../client';
-import type { NetworkCatalogEntry } from '../../types';
-
-// ============================================================================
-// Cache
-// ============================================================================
-
-/**
- * Promise-based cache for networks data
- * Cached for the lifetime of the application (until error or manual clear)
- */
-let networksPromise: Promise<NetworkCatalogEntry[]> | null = null;
-
-// ============================================================================
-// Network Service Functions
-// ============================================================================
-
-/**
- * Get all available networks from the static API
- * Results are cached for the lifetime of the application
- *
- * Endpoint: GET /v1/networks (static API)
- *
- * @returns Promise resolving to array of networks
- * @throws ApiError if the request fails
- */
+/** Device-owned catalogue. RPC credentials never become account metadata. */
 export async function getNetworks(): Promise<NetworkCatalogEntry[]> {
-  if (networksPromise) {
-    return networksPromise;
-  }
-
-  networksPromise = apiClient.get<NetworkCatalogEntry[]>('/v1/networks').then(({ data }) => data);
-
-  try {
-    return await networksPromise;
-  } catch (error) {
-    // Clear cache on error so it can be retried
-    networksPromise = null;
-    throw error;
-  }
+  const overview = { active: true, features: { send: true, receive: true, list_tokens: true } };
+  const sections = {
+    overview,
+    token_detail: overview,
+    collectibles: { active: false },
+    exchange: { active: false },
+    transactions: { active: true },
+  };
+  return [
+    ...Object.values(SOLANA_NETWORKS)
+      .filter((n) => n.id !== 'solana-localnet' || endpoints.list(n.id).length)
+      .map((n): NetworkCatalogEntry => ({
+        id: n.id,
+        blockchain: 'solana',
+        name: n.name,
+        config: { ...n.config },
+        environment:
+          n.id === 'solana-mainnet'
+            ? 'mainnet'
+            : n.id === 'solana-testnet' || n.id === 'solana-localnet'
+              ? 'testnet'
+              : 'devnet',
+        enabled: true,
+        sections: { ...sections, collectibles: { active: true } },
+      })),
+    ...Object.values(BITCOIN_NETWORKS)
+      .filter((n) => n.id !== 'bitcoin-regtest' || endpoints.list(n.id).length)
+      .map((n): NetworkCatalogEntry => ({
+        id: n.id,
+        blockchain: 'bitcoin',
+        name: n.name,
+        config: {},
+        environment: n.environment!,
+        enabled: true,
+        sections,
+      })),
+  ];
 }
 
-/**
- * Get a specific network by ID
- *
- * @param id - The network identifier to look up
- * @returns The network configuration or undefined if not found
- */
 export async function getNetwork(id: string): Promise<NetworkCatalogEntry | undefined> {
   const networks = await getNetworks();
   return networks.find((network) => network.id === id);

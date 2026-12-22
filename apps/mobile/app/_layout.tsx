@@ -15,8 +15,8 @@ import {
 } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, AppState, Linking, Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, StyleSheet } from 'react-native';
 import 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -25,21 +25,13 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { I18nProvider } from '../src/i18n';
 
 import { AppProviders, useAppFonts } from '../src/providers/AppProviders';
-import { useMandatoryUpdate } from '../src/updates/useMandatoryUpdate';
-import { STORE_URLS, useStoreUpdateGate } from '../src/updates/useStoreUpdateGate';
 import { WalletInitErrorScreen } from '../src/components/WalletInitErrorScreen';
-import { UpdateRequiredScreen } from '../src/components/UpdateRequiredScreen';
 import { DEBUG_FORCE_WAIT, DEBUG_FORCE_WAIT_PROPS } from '../src/debug/force-wait';
 import { PendingActivityBanner } from '../src/components/PendingActivityBanner';
 import { useSemantic } from '../src/theme/useThemedStyles';
-import { noteAppLeft, trackColdOpen } from '../src/analytics/app-analytics';
 import { useSecretClipboardResume } from '../hooks/useSecretClipboard';
 import { useAppSwitcherProtection } from '../hooks/useSecretScreen';
-import {
-  isSeedVaultScreenOpen,
-  onSeedVaultScreensClosed,
-  SEED_VAULT_CLOSE_SETTLE_MS,
-} from '../src/seed-vault/bridge';
+import { useBackgroundLock } from '../src/security/useBackgroundLock';
 import {
   useAccountsContext,
   useInactivityTimeout,
@@ -74,14 +66,7 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  // A pending update is applied before the app is shown, not on some later
-  // launch the user may never make. Fails open and is time-bounded — see
-  // `useMandatoryUpdate`.
-  const checkingForUpdate = useMandatoryUpdate();
-  // In parallel: is this build older than the minimum the team publishes for
-  // the store? If so the navigator never mounts — see `useStoreUpdateGate`.
-  const storeGate = useStoreUpdateGate();
-  const ready = loaded && !checkingForUpdate && !storeGate.checking;
+  const ready = loaded;
 
   useEffect(() => {
     if (ready) {
@@ -95,7 +80,7 @@ export default function RootLayout() {
 
   return (
     <AppProviders>
-      <RootLayoutNav updateRequired={storeGate.required} />
+      <RootLayoutNav />
     </AppProviders>
   );
 }
@@ -141,15 +126,7 @@ function navigationTheme(mode: ThemeMode) {
   };
 }
 
-/** The store listing for this build's platform; the update gate's one exit. */
-function openStore(): void {
-  const url = STORE_URLS[Platform.OS === 'android' ? 'android' : 'ios'];
-  Linking.openURL(url).catch((error) => {
-    console.warn('[updates] could not open the store:', error);
-  });
-}
-
-function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
+function RootLayoutNav() {
   const { mode } = useTheme();
   const navTheme = navigationTheme(mode);
   // The bar's glyphs are the inverse of the ground under them: light glyphs on
@@ -166,12 +143,6 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
   const segments = useSegments();
   const { type: routeType } = useGlobalSearchParams<{ type?: string }>();
   const navigationState = useRootNavigationState();
-  const appStateRef = useRef(AppState.currentState);
-  const lockInFlightRef = useRef(false);
-
-  // Mounts after the update gate, so an update applied at launch is one open.
-  useEffect(() => trackColdOpen(), []);
-
   // Inactivity timeout disabled on mobile — lock is handled by AppState (background).
   // The timeout only makes sense on web/extension where tabs stay open indefinitely.
   useInactivityTimeout({
@@ -197,7 +168,7 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
 
     // While a gate is up (update required, init failed), don't redirect into
     // the auth flow: the navigator is not mounted.
-    if (updateRequired || initFailed) {
+    if (initFailed) {
       return;
     }
 
@@ -266,96 +237,18 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
     navigationState?.key,
     hasNavigated,
     initFailed,
-    updateRequired,
   ]);
 
-  // Determine if lock screen should be shown
-  // Don't show lock screen during onboarding (auth flow) — the user just created
-  // their account and is still in the setup process (biometric enrollment, success, etc.)
-  useEffect(() => {
-    if (!state.ready) {
-      return;
-    }
-
-    const tryLock = (): void => {
-      // Never while a wallet with no password waits for one: the lock could
-      // only be answered with a password it does not have.
-      if (
-        !state.requiredLock ||
-        state.unprotectedAddresses ||
-        state.locked ||
-        state.accounts.length === 0 ||
-        lockInFlightRef.current
-      ) {
-        return;
-      }
-
-      lockInFlightRef.current = true;
-      void actions.lockAccounts().finally(() => {
-        lockInFlightRef.current = false;
-      });
-    };
-
-    const changeSubscription = AppState.addEventListener('change', (nextState) => {
-      const previousState = appStateRef.current;
-      appStateRef.current = nextState;
-
-      // Only lock when going to background, NOT inactive.
-      // iOS sets state to 'inactive' for system overlays like Face ID prompts,
-      // Control Center, notifications — locking on inactive causes a loop
-      // when biometric auth is active.
-      const goingToBackground =
-        nextState === 'background' && (previousState === 'active' || previousState === 'inactive');
-
-      // A Seed Vault confirmation is another app's screen over this one; the
-      // wallet is still in use (spec 037).
-      if (!goingToBackground || isSeedVaultScreenOpen()) {
-        return;
-      }
-
-      tryLock();
-      // The next return to the screen is an app open (spec 042).
-      noteAppLeft();
-    });
-
-    // The user can leave Salmon while a Seed Vault screen is on top; no new
-    // `background` event comes then, so the lock is checked once it closes.
-    const unsubscribeSeedVault = onSeedVaultScreensClosed(() => {
-      setTimeout(() => {
-        if (AppState.currentState !== 'active') {
-          tryLock();
-          noteAppLeft();
-        }
-      }, SEED_VAULT_CLOSE_SETTLE_MS);
-    });
-
-    return () => {
-      changeSubscription.remove();
-      unsubscribeSeedVault();
-    };
-  }, [
-    actions,
-    state.accounts.length,
-    state.locked,
-    state.ready,
-    state.requiredLock,
-    state.unprotectedAddresses,
-  ]);
-
-  // An unsupported build is not opened at all: this gate precedes the lock
-  // screen and the init-failed gate, and the store is the only way out.
-  if (updateRequired) {
-    return (
-      <I18nProvider>
-        <NavigationThemeProvider value={navTheme}>
-          <StatusBar style={barStyle} />
-          <View style={styles.container}>
-            <UpdateRequiredScreen onOpenStore={openStore} />
-          </View>
-        </NavigationThemeProvider>
-      </I18nProvider>
-    );
-  }
+  // No grace is stored. Only a ready, password-protected, unlocked session
+  // can remain open during a short switch to another Android app.
+  const covered = useBackgroundLock(
+    state.ready &&
+      state.requiredLock &&
+      !state.unprotectedAddresses &&
+      !state.locked &&
+      state.accounts.length > 0,
+    actions.lockAccounts
+  );
 
   if (initFailed) {
     return (
@@ -402,6 +295,7 @@ function RootLayoutNav({ updateRequired }: { updateRequired: boolean }) {
                   />
                 </Stack>
                 <PendingActivity />
+                {covered && <View style={styles.shield} accessibilityViewIsModal />}
                 {/* Wait preview. Off by default; see src/debug/force-wait.ts. */}
                 {DEBUG_FORCE_WAIT && <WaitPreview />}
               </View>
@@ -427,8 +321,7 @@ function WaitPreview() {
 
 /**
  * Global in-flight surface, mounted as a sibling of the navigator so it
- * outlives every screen transition — including the lock that fires the moment
- * the app is backgrounded.
+ * outlives screen transitions and app locking.
  */
 function PendingActivity() {
   const { items, dismiss } = usePendingActivity();
@@ -436,6 +329,7 @@ function PendingActivity() {
 }
 
 const styles = StyleSheet.create({
+  shield: { ...StyleSheet.absoluteFill, backgroundColor: '#081b24', zIndex: 9999 },
   container: {
     flex: 1,
   },

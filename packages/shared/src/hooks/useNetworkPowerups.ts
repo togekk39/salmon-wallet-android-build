@@ -1,21 +1,5 @@
-/**
- * useNetworkPowerups — the Powerups the backend offers THIS caller on one
- * network, read from the availability route (spec 018: decided per request
- * from the caller's country and platform, never cached at the edge).
- *
- * Fail closed: until the route has answered once, the allowlist is empty and
- * Home offers no Powerup. The last answer per network is kept for the
- * session, so a Home that mounts again reads it synchronously and its tabs
- * never flash, and a question that fails leaves it in place: the backend
- * refuses a blocked build anyway. Every mount still asks again, and
- * so does every return to the foreground, because the answer is the caller's
- * and changes with where they are: a wallet that travelled in the background
- * must show a blocked Powerup's reason the moment its tab opens.
- *
- * This is core, not a Powerup: it carries no Powerup's copy, so both Homes
- * may import it by value in a build with Powerups off — it simply has
- * nothing to allow there.
- */
+// Device policy determines the available flows. No remote kill switch.
+import { endpoints } from '../direct/endpoints';
 import { useCallback, useEffect, useState } from 'react';
 import { focusManager } from '@tanstack/react-query';
 import { getPowerupAvailability } from '../api';
@@ -102,11 +86,15 @@ export function useNetworkPowerups(networkId: string | null): NetworkPowerups {
     };
     setAllowlist(lastByNetwork.get(networkId) ?? EMPTY_POWERUP_ALLOWLIST);
     void ask(false);
+    const unsubscribePolicy = endpoints.subscribe(() => {
+      void ask(true);
+    });
     const unsubscribe = focusManager.subscribe((focused) => {
       if (focused) void ask(true);
     });
     return () => {
       cancelled = true;
+      unsubscribePolicy();
       unsubscribe();
     };
   }, [networkId, attempt]);

@@ -6,6 +6,7 @@
  * `Card` group of `ListRow`s, each row a leading `IconBubble` and a trailing
  * value or chevron. Every entry pushes its own sub-screen.
  */
+import { RpcSettings } from '../../../src/settings/RpcSettings';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -363,6 +364,7 @@ export default function SettingsScreenIndex() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: vs(spacing.screenGutter) }]}
         showsVerticalScrollIndicator={false}
       >
+        <RpcSettings />
         {SETTINGS_GROUPS.map((group) => (
           <View key={group.titleKey} style={styles.section}>
             <SectionLabel variant="caps" style={group.isDanger ? styles.dangerLabel : undefined}>
@@ -371,7 +373,7 @@ export default function SettingsScreenIndex() {
             {/* A plain group, not a card: every row already draws its own,
                 and a card of cards paints the membrane twice. */}
             <View testID={`settings-section-${group.titleKey}`} style={styles.sectionCard}>
-              {group.rows.map(renderRow)}
+              {group.rows.filter((row) => row.id !== 'analytics').map(renderRow)}
             </View>
           </View>
         ))}

@@ -17,6 +17,7 @@ import type {
 } from '@salmon/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { biometricStore, migrateLegacyRecords } from '../security/biometric-store';
 
@@ -68,6 +69,15 @@ export function BiometricProvider({ children }: { children: ReactNode }) {
       await refresh();
     };
     void start();
+  }, [refresh]);
+
+  // An owner can enroll a face in Android Settings and return without restarting.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => listener.remove();
   }, [refresh]);
 
   const arm = useCallback(

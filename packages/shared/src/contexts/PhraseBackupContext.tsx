@@ -63,7 +63,14 @@ function walletOf(account: Account | undefined): string | undefined {
   return account ? (account.derivedFrom ?? account.id) : undefined;
 }
 
-export function PhraseBackupProvider({ children }: { children: ReactNode }) {
+export function PhraseBackupProvider({
+  children,
+  reminderOnly = false,
+}: {
+  children: ReactNode;
+  /** Keep the warning and manual check, without interrupting an approved transaction. */
+  reminderOnly?: boolean;
+}) {
   const accounts = useContext(AccountsContext)?.[0];
   const activeAccount = accounts?.activeAccount;
   const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
@@ -120,14 +127,14 @@ export function PhraseBackupProvider({ children }: { children: ReactNode }) {
     const stored = await getStorageItem<string[]>(STORAGE_KEYS.UNCONFIRMED_PHRASES);
     const ids = Array.isArray(stored) ? stored : [];
     if (generation.current === started) setUnconfirmed(ids);
-    if (!ids.includes(wallet)) return true;
+    if (!ids.includes(wallet) || reminderOnly) return true;
     // One sheet at a time: a second request answers the first as not confirmed.
     waiting.current?.(false);
     return new Promise<boolean>((resolve) => {
       waiting.current = resolve;
       setSheet({ reason: 'send' });
     });
-  }, [wallet, activeAccount]);
+  }, [wallet, activeAccount, reminderOnly]);
 
   const openBackup = useCallback(() => setSheet({ reason: 'manual' }), []);
 

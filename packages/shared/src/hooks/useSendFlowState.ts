@@ -12,12 +12,13 @@
  * It owns no platform: the account, the chain and the token list come in as
  * params; haptics, routing and keyboards stay with the caller.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { endpoints } from '../direct/endpoints';
 import type { TransferRequest } from '../blockchain';
 import type { BlockchainType } from '../config';
 import type { BlockchainAccount } from '../types';
-import type { SendRecipient, SendRequest, SendToken } from '../types';
-import { SOL_CONSTANTS } from '../utils/balance';
+import type { FeeEstimateResult, SendRecipient, SendRequest, SendToken } from '../types';
+import { SOL_CONSTANTS, splRoute } from '../utils/balance';
 import { withinDecimals } from '../utils/decimals';
 import type { AmountShortcutKey } from './useAmountShortcuts';
 import { useRecipientWarning } from './useRecipientWarning';
@@ -98,41 +99,58 @@ export function useSendFlowState({
     [tokens]
   );
 
-  // The fee, held against the pair it was measured on: Solana charges per
-  // signature, so the estimate does not move with the amount being typed. The
-  // pair changing drops the estimate rather than showing yesterday's number.
-  const [fee, setFee] = useState<{ key: string; value: string } | null>(null);
+  // An approved quote is scoped to the full payment intent.
+  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
+  const [fee, setFee] = useState<{
+    key: string;
+    value: string;
+    tokenCosts?: FeeEstimateResult['tokenCosts'];
+  } | null>(null);
   const feeRequestedFor = useRef<string | null>(null);
-  const feeKey = token && recipient ? `${token.address}:${recipient.address}` : null;
+  const feeKey =
+    token && recipient && account
+      ? JSON.stringify([
+          revision,
+          account.getNetworkId(),
+          account.getReceiveAddress(),
+          token.address,
+          token.decimals,
+          recipient.address,
+          recipient.resolvedAddress,
+          amount,
+          maxFor,
+          request,
+        ])
+      : null;
   const estimatedFee = fee && fee.key === feeKey ? fee.value : null;
-
-  // The estimate is not keyed on the amount, but the call still carries one,
-  // so the latest is kept beside the request rather than in its closure.
-  const amountRef = useRef(amount);
-  useEffect(() => {
-    amountRef.current = amount;
-  }, [amount]);
+  const retryFee = useCallback(() => {
+    feeRequestedFor.current = null;
+    setFee(null);
+    sendHook.reset();
+  }, [sendHook]);
 
   const estimateFee = useCallback(() => {
     if (!token || !recipient || !feeKey) return;
     // No estimate without an amount: the adapters build the transfer to price
     // it, and `parseFloat('')` is NaN.
-    if (!(parseFloat(amountRef.current) > 0)) return;
+    if (!(parseFloat(amount) > 0)) return;
     if (feeRequestedFor.current === feeKey) return;
     feeRequestedFor.current = feeKey;
+    setFee(null);
     void (async () => {
       const result = await sendHook.estimateFee({
         token: { address: token.address, decimals: token.decimals ?? 9, symbol: token.symbol },
         recipientAddress: recipient.address,
         resolvedRecipientAddress: recipient.resolvedAddress,
-        amount: parseFloat(amountRef.current),
+        amount: parseFloat(amount),
+        amountText: amount,
+        ...(maxFor === token.address ? { max: true } : {}),
+        ...(request ? { memo: request.request.memo, references: request.request.references } : {}),
       });
-      // A failed estimate releases the key so the next screen can try again;
-      // the hook's own `feeEstimateFailed` is what surfaces the failure.
-      if (result) setFee({ key: feeKey, value: result.fee });
-      else if (feeRequestedFor.current === feeKey) feeRequestedFor.current = null;
+      if (result && feeRequestedFor.current === feeKey)
+        setFee({ key: feeKey, value: result.fee, tokenCosts: result.tokenCosts });
     })();
-  }, [feeKey, token, recipient, sendHook]);
+  }, [feeKey, token, recipient, sendHook, amount, maxFor, request]);
 
   // Judged on whatever recipient the flow holds, so a scanned or pasted
   // request reaches the review with the same verdict as a typed address.
@@ -164,7 +182,7 @@ export function useSendFlowState({
    */
   const startFromRequest = useCallback(
     (transferRequest: TransferRequest, holdings: readonly SendToken[]): StartFromRequestResult => {
-      const mint = transferRequest.splToken ?? SOL_CONSTANTS.ADDRESS;
+      const mint = transferRequest.splToken ? splRoute(transferRequest.splToken) : SOL_CONSTANTS.ADDRESS;
       const held = holdings.find((tok) => tok.address === mint);
       if (!held) return { ok: false, reason: 'tokenNotHeld' };
 
@@ -199,7 +217,7 @@ export function useSendFlowState({
 
   /** Commit the transfer. The hook's `failed` status is the report. */
   const submit = useCallback(async () => {
-    if (!token || !recipient) return;
+    if (!token || !recipient || !estimatedFee) return;
     // A new wallet's first transaction waits on the phrase check (DEV-208).
     if (!(await requireBackup())) return;
     try {
@@ -216,7 +234,7 @@ export function useSendFlowState({
     } catch {
       // The hook's `failed` status is the report; the failure surface renders it.
     }
-  }, [sendHook, token, recipient, amount, maxFor, request, requireBackup]);
+  }, [sendHook, token, recipient, amount, maxFor, request, requireBackup, estimatedFee]);
 
   return {
     token,
@@ -229,7 +247,10 @@ export function useSendFlowState({
     setAmount,
     sendHook,
     estimatedFee,
+    tokenCosts: fee?.key === feeKey ? fee.tokenCosts : undefined,
+    reviewNetwork: account?.getNetworkId(),
     estimateFee,
+    retryFee,
     txId,
     submit,
     reset,

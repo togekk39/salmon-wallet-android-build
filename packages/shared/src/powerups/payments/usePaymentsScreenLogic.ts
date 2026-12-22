@@ -220,9 +220,10 @@ export function statusViewFor(request: PaymentRequest, now: number): PaymentRequ
     state,
     rows,
     signature: settlement?.signature,
-    explorer: settlement
-      ? { txHash: settlement.signature, blockchain: 'SOLANA', environment: request.networkId }
-      : undefined,
+    explorer:
+      settlement && request.networkId !== 'solana-localnet'
+        ? { txHash: settlement.signature, blockchain: 'SOLANA', environment: request.networkId }
+        : undefined,
     checkFailed: !!request.lastCheckError,
   };
 }

@@ -1,5 +1,7 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import isEqual from 'lodash-es/isEqual';
+import { snapshots } from '../direct/snapshots';
+import { endpoints, initialPolicy } from '../direct/endpoints';
 
 import { encryptMnemonics } from '../crypto/encrypt-mnemonics';
 import {
@@ -167,6 +169,14 @@ export function useAccountsMutations({
     // (A reset from the lock screen has no wallets in memory; Seed Vault's
     // own settings still list Salmon then, and the user can revoke there.)
     seedVaultTokens.forEach(releaseSeedVaultAccess);
+    await snapshots.clear();
+    if (endpoints.storage) {
+      // Drop endpoints (including possible URL credentials) and opt-ins. Do
+      // not cause an automatic request to a public node after a private reset.
+      const prior = endpoints.current;
+      const customOnly = !prior || prior.customOnly || Object.keys(prior.nodes).length > 0;
+      await endpoints.save({ ...initialPolicy(), customOnly });
+    }
   }, [accounts, forgetAccounts]);
 
   const removeAllAccounts = useCallback(
@@ -424,6 +434,7 @@ export function useAccountsMutations({
             Object.values(newVault).map((secret) => ({ secret: toAccountSecret(secret) }))
           );
         if (release) releaseSeedVaultAccess(release);
+        await snapshots.clear();
       }),
     [
       accountId,

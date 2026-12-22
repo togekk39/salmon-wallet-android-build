@@ -1,10 +1,6 @@
-/**
- * The one backend call Swap makes: GET /v1/{networkId}/ft/swap/build
- * (`solana-swap-build` contract). The backend's availability gate runs
- * first — `403 region_restricted` / `403 wallet_restricted` arrive as the
- * client's `ApiError` unchanged, so the screen renders from the code.
- */
-import { apiClient } from '../../api';
+import { localWhirlpool } from '../../direct/whirlpool';
+import { endpoints } from '../../direct/endpoints';
+import { isAddress } from '@solana/kit';
 import type { PowerupBuildEnvelope, PowerupFeeLine } from '../backend/types';
 
 export interface SwapBuildLeg {
@@ -53,22 +49,59 @@ export interface SwapBuildParams {
   inputMint: string;
   outputMint: string;
   publicKey: string;
-  /** Human-readable input amount; the backend resolves the decimals. */
+  /** Human-readable input amount, checked against the on-chain SPL mint decimals. */
   uiAmount: string;
   slippageBps?: number;
 }
 
+// Untrusted quotes carry no authority to return a signable transaction.
+export interface SwapProvider {
+  quoteExactIn(
+    input: string,
+    output: string,
+    units: bigint,
+    bps: number
+  ): Promise<{ out: bigint; minimum: bigint }>;
+}
+export const jupiterQuotes: SwapProvider = {
+  async quoteExactIn(input, output, units, bps) {
+    if (
+      endpoints.optional?.prices !== 'jupiter' ||
+      !isAddress(input) ||
+      !isAddress(output) ||
+      input === output ||
+      units <= 0n ||
+      units > 18446744073709551615n ||
+      !Number.isInteger(bps) ||
+      bps < 0 ||
+      bps > 500
+    )
+      throw new Error('Swap quote not permitted');
+    const url = `https://api.jup.ag/swap/v2/order?inputMint=${input}&outputMint=${output}&amount=${units}&slippageBps=${bps}`;
+    const q = JSON.parse(await endpoints.request(url, {}, [endpoints.signal], 5000));
+    if (
+      q.inputMint !== input ||
+      q.outputMint !== output ||
+      q.inAmount !== String(units) ||
+      q.slippageBps !== bps ||
+      !/^\d{1,20}$/.test(q.outAmount) ||
+      !/^\d{1,20}$/.test(q.otherAmountThreshold)
+    )
+      throw new Error('Unexpected swap quote');
+    const out = BigInt(q.outAmount),
+      minimum = BigInt(q.otherAmountThreshold);
+    if (minimum <= 0n || minimum > out || minimum < (out * BigInt(10000 - bps)) / 10000n)
+      throw new Error('Unsafe minimum');
+    return { out, minimum };
+  },
+};
 export async function buildSwap(
   networkId: string,
   params: SwapBuildParams
 ): Promise<SwapBuildEnvelope> {
-  const { data } = await apiClient.get<SwapBuildEnvelope>(
-    `/v1/${encodeURIComponent(networkId)}/ft/swap/build`,
-    {
-      params,
-    }
-  );
-  return data;
+  if (networkId !== 'solana-mainnet' || endpoints.optional?.swaps !== true)
+    throw Error('Swap not enabled');
+  return localWhirlpool(params);
 }
 
 export type BuildSwapFn = typeof buildSwap;

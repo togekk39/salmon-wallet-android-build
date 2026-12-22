@@ -36,6 +36,12 @@ export function getNetworkLabel(blockchain: string): string | null {
   switch (blockchain) {
     case 'solana-devnet':
       return 'Devnet';
+    case 'solana-localnet':
+      return 'Localnet';
+    case 'bitcoin-regtest':
+      return 'Regtest';
+    case 'solana-testnet':
+      return 'Testnet';
     case 'bitcoin-testnet':
       return 'Testnet';
     case 'ethereum-sepolia':
@@ -127,7 +133,9 @@ export function isMainnetNetworkId(networkId: string): boolean {
  * unknown id). The inverse of {@link MIRROR_NETWORK_IDS}.
  */
 export function getMainnetSibling(networkId: string): string | undefined {
-  return MAINNET_BY_MIRROR[networkId];
+  if (networkId === 'bitcoin-regtest') return 'bitcoin-mainnet';
+  if (networkId === 'solana-localnet') return 'solana-mainnet';
+  return networkId === 'solana-testnet' ? 'solana-mainnet' : MAINNET_BY_MIRROR[networkId];
 }
 
 /**

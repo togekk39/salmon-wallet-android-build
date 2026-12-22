@@ -182,6 +182,7 @@ export function NftsTab({
         }
         ListHeaderComponent={
           <>
+            <Text style={styles.loadingText}>{t('direct.collectibles')}</Text>
             <NftsTabHeader
               loadError={loadError}
               partialLoad={partial}

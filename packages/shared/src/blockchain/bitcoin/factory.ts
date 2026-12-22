@@ -58,6 +58,8 @@ export interface DeriveBitcoinAccountsOptions {
  */
 export function mapNetworkIdToLibNetwork(networkId: BitcoinNetworkId): bitcoin.Network {
   switch (networkId) {
+    case 'bitcoin-regtest':
+      return bitcoin.networks.regtest;
     case 'bitcoin-testnet':
       return bitcoin.networks.testnet;
     case 'bitcoin-mainnet':

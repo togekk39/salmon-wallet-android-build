@@ -1,8 +1,7 @@
 {
   "expo": {
-    "name": "Salmon Wallet",
+    "name": "Salmon Wallet (Unofficial MWA Test)",
     "slug": "salmon-wallet",
-    "owner": "salmon-wallet",
     "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/images/ios-icon.png",
@@ -26,7 +25,8 @@
       }
     },
     "android": {
-      "package": "io.salmonwallet.app",
+      "package": "io.github.togekk39.salmonwallet.mwatest",
+      "versionCode": 10,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
@@ -55,6 +55,7 @@
       "expo-dev-client",
       "./plugins/withQuietDevMenu",
       "./plugins/withMobileWalletAdapter",
+      "./plugins/withWalletReturn",
       "./plugins/withSeedVault",
       "expo-router",
       [
@@ -95,16 +96,13 @@
       "typedRoutes": true
     },
     "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "4f3b188a-9144-4b0c-ae3d-9df7badd881d"
-      }
+      "router": {}
     },
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/4f3b188a-9144-4b0c-ae3d-9df7badd881d"
+      "enabled": false
     }
   }
 }

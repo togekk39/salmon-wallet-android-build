@@ -30,8 +30,8 @@
  * @module blockchain/solana/signature-status
  */
 
-import { createSolanaRpc, signature as toSignature } from '@solana/kit';
-import { SOLANA_NETWORKS } from './networks';
+import { signature as toSignature } from '@solana/kit';
+import { SOLANA_NETWORKS, solanaRpcFor } from './networks';
 
 /**
  * Terminal-or-not verdict for one submitted signature.
@@ -96,7 +96,7 @@ export const getSolanaSignatureOutcomes: SignatureOutcomeLookup = async (
     return outcomes;
   }
 
-  const rpc = createSolanaRpc(nodeUrl);
+  const rpc = solanaRpcFor(SOLANA_NETWORKS[networkId].id);
 
   // Chunked rather than truncated: a signature the poller silently dropped is
   // one the user is never told the outcome of, which is the failure this whole

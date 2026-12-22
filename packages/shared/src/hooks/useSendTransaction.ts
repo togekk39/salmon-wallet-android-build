@@ -27,8 +27,12 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 
 import type { BlockchainType } from '../config';
 import type { BlockchainAccount } from '../types';
-import type { SendTransactionParams, FeeEstimateResult, SendTransactionStatus } from '../types';
-import { isSignableAccount } from '../utils/account';
+import type {
+  SendTransactionParams,
+  FeeEstimateResult,
+  SendTransactionStatus,
+} from '../types';
+import { isSignableSolanaAccount, isSignableAccount } from '../utils/account';
 import { useSettleUntilChanged } from '../query';
 import { usePendingTransactionsOptional } from '../contexts/PendingTransactionsContext';
 import { trackEvent, trackFirstTime } from '../analytics';
@@ -157,17 +161,31 @@ export function useSendTransaction({
       setStatus('estimating-fee');
       setError(null);
       setErrorDetail(null);
-      setErrorDetail(null);
 
       try {
         const effectiveRecipientAddress =
           params.resolvedRecipientAddress ?? params.recipientAddress;
 
-        const result = await account.estimateTransferFee(
-          effectiveRecipientAddress,
-          params.token.address,
-          params.amount
-        );
+        const result = isSignableSolanaAccount(account)
+          ? await account.estimateTransferFee(
+              effectiveRecipientAddress,
+              params.token.address,
+              params.amount,
+              {
+                review: true,
+                decimals: params.token.decimals,
+                amountText: params.amountText,
+                memo: params.memo,
+                references: params.references,
+                max: params.max,
+              }
+            )
+          : await account.estimateTransferFee(
+              effectiveRecipientAddress,
+              params.token.address,
+              params.amount
+            );
+        if (!result) throw new Error('direct.simulation');
 
         // A newer estimate, or a send, started while this one was in flight.
         // The caller still gets its answer; the shared state belongs to
@@ -178,12 +196,16 @@ export function useSendTransaction({
         setFeeEstimateFailed(false);
         return result;
       } catch (err) {
-        console.error('[useSendTransaction] Fee estimation failed:', err);
         if (!isCurrent(attempt)) return null;
-
         setStatus('idle');
-        // Don't treat fee estimation failure as a blocking error, but surface
-        // it so the UI can warn that the shown fee is unknown.
+        setErrorDetail(
+          err instanceof Error &&
+            /^direct\.(unsupported|paused|nonTransferable|hook|frozen|privateCredit|memoRequired|sourceLimit|sourceBalance)$/.test(
+              err.message
+            )
+            ? err.message
+            : 'direct.simulation'
+        );
         setFeeEstimateFailed(true);
         return null;
       }
@@ -233,7 +255,6 @@ export function useSendTransaction({
       setStatus('creating');
       setError(null);
       setErrorDetail(null);
-      setErrorDetail(null);
 
       try {
         setStatus('sending');
@@ -245,6 +266,7 @@ export function useSendTransaction({
           // Token metadata for Ethereum ERC20/NFT transfers; memo and references
           // for a Solana Pay request (other chains ignore them).
           {
+            ...(isSignableSolanaAccount(account) ? { review: true } : {}),
             decimals: params.token.decimals,
             symbol: params.token.symbol,
             memo: params.memo,
@@ -288,14 +310,14 @@ export function useSendTransaction({
           kinds: ['balance', 'transactions'],
         })
           .catch((err) => {
-            console.warn('[useSendTransaction] settleUntilChanged failed:', err);
+            console.warn('[useSendTransaction] settleUntilChanged failed');
           })
           .finally(() => {
             setSettling(false);
           });
         return result;
       } catch (err) {
-        console.error('[useSendTransaction] Transaction failed:', err);
+        console.error('[useSendTransaction] Transaction failed');
         // Anonymous funnel event: the transfer failed. This is what turns
         // `success` into a real completion-vs-failure rate instead of a
         // constant. Coarse chain family only — never the address, amount or

@@ -57,6 +57,8 @@ import {
   useTotalNote,
   useTokenListFold,
   usePhraseBackup,
+  getStorageItem,
+  setStorageItem,
   type HomeSubTabKey,
   isWatchOnlyAccount,
   getNetworkLabel,
@@ -259,6 +261,25 @@ export default function HomeScreen() {
   const { ready, activeAccount, activeBlockchainAccount, networkId, pathIndex, switchingNetwork } =
     accountState;
 
+  // Dismissing the banner is a local display preference, never a backup confirmation.
+  const walletId = activeAccount?.derivedFrom ?? activeAccount?.id;
+  const reminderKey = walletId ? `salmon.backup.later.${walletId}` : null;
+  const [remindFor, setRemindFor] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setRemindFor(null);
+    if (reminderKey && phraseBackup.needsBackup) {
+      void getStorageItem<boolean>(reminderKey)
+        .catch(() => false)
+        .then((hidden) => {
+          if (active && hidden !== true) setRemindFor(reminderKey);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [reminderKey, phraseBackup.needsBackup]);
+
   useEffect(() => {
     if (!accountState.locked) return;
 
@@ -332,6 +353,7 @@ export default function HomeScreen() {
     loading,
     hasData,
     state: balanceState,
+    lastUpdated,
     refresh,
     error: balanceError,
     hiddenBalance,
@@ -816,6 +838,14 @@ export default function HomeScreen() {
         networkId={currentNetworkId}
         avatarUrl={activeAccount?.avatar}
       />
+      {!!lastUpdated && !hiddenBalance && !isTaskEngaged && (
+        <Text
+          testID="balance-as-of"
+          style={{ textAlign: 'center', fontSize: 12, color: semantic.text.secondary }}
+        >
+          {t('direct.snapshot', { time: new Date(lastUpdated).toLocaleString() })}
+        </Text>
+      )}
       {/* The balance, the sub-tabs, the content and the FAB are CONTENT, not
           chrome: when a task engages the shell they leave with the verb at
           full depth (the chrome's half depth is the header row's business, not
@@ -914,21 +944,32 @@ export default function HomeScreen() {
                   retry is pull-to-refresh on the token list. Only 'ready'
                   carries data, so a total failure is left to the list's own
                   error state rather than told "shown data may be incomplete". */}
-                  {/* A wallet created without the phrase check (DEV-208): it
-                  stays until the phrase is confirmed. */}
-                  {phraseBackup.needsBackup && (
+                  {phraseBackup.needsBackup && reminderKey && remindFor === reminderKey && (
                     <View style={styles.balanceErrorBanner} testID="phrase-reminder">
                       <WarningNotice
                         tone="warning"
                         title={t('phrase_check.reminder_title')}
-                        actionPlacement="trailing"
+                        actionPlacement="below"
                         action={
-                          <TextButton
-                            onPress={phraseBackup.openBackup}
-                            testID="phrase-reminder-open"
-                          >
-                            {t('phrase_check.reminder_action')}
-                          </TextButton>
+                          <>
+                            <TextButton
+                              onPress={phraseBackup.openBackup}
+                              testID="phrase-reminder-open"
+                            >
+                              {t('phrase_check.reminder_action')}
+                            </TextButton>
+                            <TextButton
+                              testID="phrase-reminder-later"
+                              onPress={() => {
+                                setRemindFor(null);
+                                void setStorageItem(reminderKey, true).catch(() =>
+                                  setRemindFor(reminderKey)
+                                );
+                              }}
+                            >
+                              {t('wallet.create.backUpLater')}
+                            </TextButton>
+                          </>
                         }
                       >
                         {t('phrase_check.reminder_body')}

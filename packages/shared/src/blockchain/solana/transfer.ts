@@ -51,23 +51,27 @@ import type {
   V1TransactionConfig,
 } from '@solana/kit';
 import { getTransferSolInstruction } from '@solana-program/system';
+import { endpoints } from '../../direct/endpoints';
 import { sendExpectingOutcome } from './confirm';
 import { getAddMemoInstruction } from '@solana-program/memo';
 import { getSetComputeUnitPriceInstruction } from '@solana-program/compute-budget';
 import {
   TOKEN_2022_PROGRAM_ADDRESS,
   fetchMaybeToken,
+  fetchAllMaybeToken,
   fetchMint,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
   getTransferCheckedWithFeeInstruction,
+  getTransferCheckedInstruction,
   getTransferInstruction,
+  getTokenSize,
 } from '@solana-program/token-2022';
 import type { Extension, TransferFee } from '@solana-program/token-2022';
 
 import { parseDecimal, shiftDecimal, toBaseUnits, withinDecimals } from '../../utils/decimals';
 import { isNativeSol } from '../../utils/tokens';
-import { SOL_CONSTANTS } from '../../utils/balance';
+import { SOL_CONSTANTS, splMint } from '../../utils/balance';
 import type { SolanaRpc } from './networks';
 import { resolvePriorityFeeMicroLamports, toPriorityFeeLamports } from './priority-fee';
 
@@ -100,6 +104,13 @@ const MEMO_PROGRAM_ADDRESS = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcH
 export type TransferTransactionVersion = 0 | 1;
 
 export interface TransferOptions {
+  review?: boolean;
+  onCosts?: (costs: {
+    rentLamports: string;
+    withheldUnits: string;
+    rawUnits: string;
+    permanentDelegate?: string;
+  }) => void;
   /** Simulate transaction instead of sending */
   simulate?: boolean;
   /** Message version to build; defaults to 0 (see `SOLANA_TRANSACTION_VERSION`) */
@@ -155,16 +166,36 @@ export interface TransferResult {
 /**
  * Options for estimating transaction fees
  */
-export interface EstimateFeeOptions {
-  /** Token decimals (used as fallback) */
-  decimals?: number;
-  /** Message version to estimate on; the same one the send will build */
-  version?: TransferTransactionVersion;
+export type EstimateFeeOptions = Omit<TransferOptions, 'simulate'>;
+interface Prepared {
+  key: string;
+  rpc: SolanaRpc;
+  transaction: TransferTransactionMessage;
+  policy: number;
+}
+const reviews = new WeakMap<TransactionSigner, Prepared>();
+function reviewKey(to: Address, token: string, amount: number, opts: TransferOptions) {
+  return JSON.stringify([
+    to,
+    token,
+    amount,
+    opts.amountText,
+    opts.version,
+    opts.memo,
+    opts.references,
+    opts.decimals,
+    !!opts.max,
+  ]);
+}
+async function simulateUnsigned(rpc: SolanaRpc, transaction: TransferTransactionMessage) {
+  const bytes = getBase64EncodedWireTransaction(compileTransaction(transaction));
+  const { value } = await rpc
+    .simulateTransaction(bytes, { encoding: 'base64', commitment: 'confirmed', sigVerify: false })
+    .send();
+  if (value.err !== null) throw new Error('direct.simulation');
+  return value;
 }
 
-/**
- * Transfer fee information for Token-2022 tokens
- */
 export interface TransferFeeInfo {
   /** Fee amount in token's smallest unit */
   fee: bigint;
@@ -346,7 +377,8 @@ function typedBaseUnits(amount: number | string, decimals: number): bigint {
 
 /** A transfer that would move nothing is refused rather than sent. */
 function assertMovesSomething(rawAmount: bigint): void {
-  if (rawAmount === 0n) throw new Error('The amount is too small to send');
+  if (rawAmount <= 0n || rawAmount > 18446744073709551615n)
+    throw new Error('The amount is too small to send');
 }
 
 /**
@@ -363,7 +395,11 @@ async function rawTransferAmount(
   extensions: Extension[],
   amount: number,
   decimals: number,
-  { amountText, maxSource }: { amountText?: string; maxSource?: Address } = {}
+  {
+    amountText,
+    maxSource,
+    maxUnits,
+  }: { amountText?: string; maxSource?: Address; maxUnits?: bigint } = {}
 ): Promise<bigint> {
   const display = await readDisplayMultiplier(rpc, extensions);
   const target = typedBaseUnits(amountText ?? amount, decimals);
@@ -371,13 +407,16 @@ async function rawTransferAmount(
 
   const multiplier = parseDecimal(display.multiplier);
   const shown = displayToRawAmount(target, multiplier);
-  if (!maxSource) return shown;
-
-  const source = await fetchMaybeToken(rpc, maxSource);
-  if (!source.exists) return shown;
-  const gap = shownBaseUnits(source.data.amount, multiplier) - target;
+  if (!maxSource && maxUnits === undefined) return shown;
+  let available = maxUnits;
+  if (available === undefined && maxSource) {
+    const source = await fetchMaybeToken(rpc, maxSource);
+    if (source.exists) available = source.data.amount;
+  }
+  if (available === undefined) return shown;
+  const gap = shownBaseUnits(available, multiplier) - target;
   const tolerance = display.kind === 'interest' ? 1n : 0n;
-  return gap >= -tolerance && gap <= tolerance ? source.data.amount : shown;
+  return gap >= -tolerance && gap <= tolerance ? available : shown;
 }
 
 /**
@@ -521,11 +560,30 @@ export async function createTransfer(
   opts: TransferOptions = {}
 ): Promise<TransferResult> {
   const { simulate = false } = opts;
-
-  const transaction = isNativeSol(token)
-    ? await createSolTransaction(rpc, signer, to, amount, opts)
-    : await createSplTransaction(rpc, signer, to, token, amount, opts);
-
+  const epoch = endpoints.version();
+  let transaction: TransferTransactionMessage;
+  if (opts.review && !simulate) {
+    const held = reviews.get(signer);
+    reviews.delete(signer);
+    if (
+      !held ||
+      held.policy !== epoch ||
+      held.rpc !== rpc ||
+      held.key !== reviewKey(to, token, amount, opts)
+    )
+      throw new Error('direct.simulation');
+    transaction = held.transaction;
+    const { value } = await rpc
+      .isBlockhashValid(transaction.lifetimeConstraint.blockhash, { commitment: 'confirmed' })
+      .send();
+    if (value !== true || epoch !== endpoints.version()) throw new Error('direct.simulation');
+  } else {
+    transaction = isNativeSol(token)
+      ? await createSolTransaction(rpc, signer, to, amount, opts)
+      : await createSplTransaction(rpc, signer, to, token, amount, opts);
+    if (!simulate) await simulateUnsigned(rpc, transaction);
+  }
+  if (epoch !== endpoints.version()) throw new Error('direct.simulation');
   const { result, wireTransaction } = await executeTransaction(rpc, transaction, simulate);
   return {
     txId: result,
@@ -602,7 +660,7 @@ export async function createSplTransaction(
 ): Promise<TransferTransactionMessage> {
   const { memo, references } = opts;
 
-  const mintAddress = address(tokenAddress);
+  const mintAddress = address(splMint(tokenAddress));
 
   // The mint's owner is its token program (classic Token or Token-2022).
   const tokenProgram = await getAccountOwner(rpc, mintAddress);
@@ -610,6 +668,11 @@ export async function createSplTransaction(
     throw new Error(`Token mint ${tokenAddress} not found`);
   }
 
+  if (
+    tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS &&
+    tokenProgram !== 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+  )
+    throw new Error('direct.unsupported');
   const [fromTokenAddress] = await findAssociatedTokenPda({
     owner: signer.address,
     mint: mintAddress,
@@ -627,11 +690,134 @@ export async function createSplTransaction(
     tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
       ? getExtensions(unwrapOption(mint.data.extensions))
       : [];
+  const safeMint = new Set([
+    'PausableConfig',
+    'DefaultAccountState',
+    'PermanentDelegate',
+    'ConfidentialTransferMint',
+    'TransferHook',
+    'TransferFeeConfig',
+    'ScaledUiAmountConfig',
+    'InterestBearingConfig',
+    'MetadataPointer',
+    'TokenMetadata',
+    'MintCloseAuthority',
+    'GroupPointer',
+    'GroupMemberPointer',
+    'TokenGroup',
+    'TokenGroupMember',
+  ]);
+  for (const extension of extensions) {
+    if (extension.__kind === 'NonTransferable') throw new Error('direct.nonTransferable');
+    if (!safeMint.has(extension.__kind)) throw new Error('direct.unsupported');
+    if (extension.__kind === 'PausableConfig' && extension.paused) throw new Error('direct.paused');
+    // Token-2022 encodes a disabled optional public key as 32 zero bytes.
+    if (
+      extension.__kind === 'TransferHook' &&
+      extension.programId !== '11111111111111111111111111111111'
+    )
+      throw new Error('direct.hook');
+  }
+  const delegate = extensions.find((e) => e.__kind === 'PermanentDelegate');
+  let newAccount = false;
+  const sources: { account: Address; units: bigint }[] = [];
+  if (opts.review) {
+    if (
+      mint.programAddress !== tokenProgram ||
+      !mint.data.isInitialized ||
+      (opts.decimals !== undefined && decimals !== opts.decimals)
+    )
+      throw new Error('direct.unsupported');
+    const [owned, destination] = await Promise.all([
+      rpc
+        .getTokenAccountsByOwner(
+          signer.address,
+          { mint: mintAddress },
+          { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 0 } }
+        )
+        .send(),
+      fetchMaybeToken(rpc, toTokenAddress),
+    ]);
+    const keys = owned.value.map((row) => row.pubkey);
+    if (new Set(keys).size !== keys.length) throw new Error('direct.unsupported');
+    newAccount = !destination.exists;
+    if (newAccount && extensions.some((e) => e.__kind === 'DefaultAccountState' && e.state !== 1))
+      throw new Error('direct.frozen');
+    function validate(
+      account: Awaited<ReturnType<typeof fetchMaybeToken>>,
+      owner: Address,
+      incoming: boolean
+    ) {
+      if (account.exists && account.data.state === 2) throw new Error('direct.frozen');
+      if (
+        !account.exists ||
+        account.programAddress !== tokenProgram ||
+        account.data.owner !== owner ||
+        account.data.mint !== mintAddress ||
+        account.data.state !== 1
+      )
+        throw new Error('direct.unsupported');
+      for (const x of getExtensions(unwrapOption(account.data.extensions))) {
+        // Only transparent balances and transparent credits are supported.
+        if (x.__kind === 'ConfidentialTransferAccount') {
+          if (incoming && !x.allowNonConfidentialCredits) throw new Error('direct.privateCredit');
+          continue;
+        }
+        if (x.__kind === 'TransferHookAccount' && !x.transferring) continue;
+        if (
+          ![
+            'ImmutableOwner',
+            'MemoTransfer',
+            'TransferFeeAmount',
+            'CpiGuard',
+            'PausableAccount',
+          ].includes(x.__kind)
+        )
+          throw new Error('direct.unsupported');
+        if (incoming && x.__kind === 'MemoTransfer' && x.requireIncomingTransferMemos && !memo)
+          throw new Error('direct.memoRequired');
+      }
+    }
+    if (destination.exists) validate(destination, to, true);
+    for (let i = 0; i < keys.length; i += 80) {
+      const batch = keys.slice(i, i + 80);
+      const rows = await fetchAllMaybeToken(rpc, batch);
+      if (rows.length !== batch.length) throw new Error('direct.unsupported');
+      for (const [j, account] of rows.entries()) {
+        if (!account.exists || !account.data.amount) continue;
+        validate(account, signer.address, false);
+        if (account.address !== batch[j] || account.address === toTokenAddress)
+          throw new Error('direct.unsupported');
+        sources.push({ account: account.address, units: account.data.amount });
+      }
+    }
+    // Use a single source when possible. With fees, splitting a transfer
+    // can change rounding and caps, so quote and bind each leg separately.
+    sources.sort((a, b) =>
+      a.units === b.units ? a.account.localeCompare(b.account) : a.units > b.units ? -1 : 1
+    );
+  }
   const transferAmount = await rawTransferAmount(rpc, extensions, amount, decimals, {
     amountText: opts.amountText,
-    maxSource: opts.max ? fromTokenAddress : undefined,
+    maxSource: opts.max && !opts.review ? fromTokenAddress : undefined,
+    maxUnits: opts.max && opts.review ? sources.reduce((sum, s) => sum + s.units, 0n) : undefined,
   });
   assertMovesSomething(transferAmount);
+  if (!opts.review) sources.push({ account: fromTokenAddress, units: transferAmount });
+  const legs: { account: Address; units: bigint; fee: bigint }[] = [];
+  const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
+  let remaining = transferAmount;
+  for (const source of sources) {
+    if (!remaining) break;
+    if (legs.length >= 6) throw new Error('direct.sourceLimit');
+    const units = remaining < source.units ? remaining : source.units;
+    const fee = transferFeeConfig ? await transferFeeFor(rpc, transferFeeConfig, units) : 0n;
+    if (opts.review && fee >= units) throw new Error('direct.unsupported');
+    legs.push({ account: source.account, units, fee });
+    remaining -= units;
+  }
+  if (remaining !== 0n) throw new Error('direct.sourceBalance');
+  const fee = legs.reduce((sum, leg) => sum + leg.fee, 0n);
 
   const instructions: Instruction[] = [
     // Idempotent ATA creation: adds the instruction to the same transaction.
@@ -648,53 +834,49 @@ export async function createSplTransaction(
     }),
   ];
 
-  if (memo) {
-    // `signers` is required: without it the instruction carries no accounts at
-    // all, and the memo is not attributable to the payer.
-    instructions.push(
-      getAddMemoInstruction({ memo, signers: [signer] }, { programAddress: MEMO_PROGRAM_ADDRESS })
-    );
+  if (opts.review && opts.onCosts) {
+    let rent = 0n;
+    if (newAccount) {
+      const accountExtensions: Extension[] = [{ __kind: 'ImmutableOwner' }];
+      if (transferFeeConfig)
+        accountExtensions.push({ __kind: 'TransferFeeAmount', withheldAmount: 0n });
+      if (extensions.some((e) => e.__kind === 'PausableConfig'))
+        accountExtensions.push({ __kind: 'PausableAccount' });
+      if (extensions.some((e) => e.__kind === 'TransferHook'))
+        accountExtensions.push({ __kind: 'TransferHookAccount', transferring: false });
+      const bytes =
+        tokenProgram === TOKEN_2022_PROGRAM_ADDRESS
+          ? getTokenSize(accountExtensions)
+          : getTokenSize();
+      rent = await rpc.getMinimumBalanceForRentExemption(BigInt(bytes)).send();
+    }
+    opts.onCosts({
+      rentLamports: rent.toString(),
+      withheldUnits: fee.toString(),
+      rawUnits: transferAmount.toString(),
+      ...(delegate ? { permanentDelegate: delegate.delegate } : {}),
+    });
   }
-
-  const transferFeeConfig = extensions.find((ext) => ext.__kind === 'TransferFeeConfig');
-
-  if (transferFeeConfig) {
-    const fee = await transferFeeFor(rpc, transferFeeConfig, transferAmount);
-
-    instructions.push(
-      withReferences(
-        getTransferCheckedWithFeeInstruction({
-          source: fromTokenAddress,
-          mint: mintAddress,
-          destination: toTokenAddress,
-          // Must be the signer, not its address: a bare Address yields a
-          // READONLY account meta and the authority silently loses isSigner.
-          authority: signer,
-          amount: transferAmount,
-          decimals,
-          fee,
-        }),
-        references
-      )
-    );
-  } else {
-    instructions.push(
-      withReferences(
-        getTransferInstruction(
-          {
-            source: fromTokenAddress,
-            destination: toTokenAddress,
-            // Same signer-vs-address constraint as above.
-            authority: signer,
-            amount: transferAmount,
-          },
-          { programAddress: tokenProgram }
-        ),
-        references
-      )
-    );
+  for (const leg of legs) {
+    if (memo)
+      instructions.push(
+        getAddMemoInstruction({ memo, signers: [signer] }, { programAddress: MEMO_PROGRAM_ADDRESS })
+      );
+    const input = {
+      source: leg.account,
+      mint: mintAddress,
+      destination: toTokenAddress,
+      authority: signer,
+      amount: leg.units,
+      decimals,
+    };
+    const ix = transferFeeConfig
+      ? getTransferCheckedWithFeeInstruction({ ...input, fee: leg.fee })
+      : opts.review
+        ? getTransferCheckedInstruction(input, { programAddress: tokenProgram })
+        : getTransferInstruction(input, { programAddress: tokenProgram });
+    instructions.push(withReferences(ix, references));
   }
-
   return buildTransactionMessage(rpc, signer, instructions, opts.version);
 }
 
@@ -714,27 +896,11 @@ async function executeTransaction(
   result: Signature | SimulatedTransferResponse;
   wireTransaction?: Base64EncodedWireTransaction;
 }> {
+  if (simulate) return { result: await simulateUnsigned(rpc, transaction) };
+  const epoch = endpoints.version();
   const signed = await signTransactionMessageWithSigners(transaction);
+  if (epoch !== endpoints.version()) throw new Error('direct.simulation');
   const wireTransaction = getBase64EncodedWireTransaction(signed);
-
-  if (simulate) {
-    const { value } = await rpc.simulateTransaction(wireTransaction, { encoding: 'base64' }).send();
-    return { result: value };
-  }
-
-  // skipPreflight: false (default) ensures transactions are simulated before sending.
-  // This prevents loss of fees on transactions that would fail.
-  //
-  // maxRetries: 0 hands re-broadcasting to us. The node's own retry loop runs
-  // on a cadence we cannot see or stop, and the confirmation wait already
-  // re-sends these same bytes every couple of seconds
-  // (`confirmSolanaSignature`), so leaving the default would put two
-  // uncoordinated loops on one transaction. Solana's retry guide asks for
-  // exactly this pairing: "set maxRetries to 0 and manually rebroadcast via a
-  // custom algorithm".
-  // @see https://solana.com/developers/guides/advanced/retry
-  // A lost answer can follow a broadcast the node accepted: the caller's
-  // confirmation wait settles it by this signature (see `sendExpectingOutcome`).
   const result = await sendExpectingOutcome(
     () =>
       rpc
@@ -793,6 +959,8 @@ export async function estimateFee(
   amount: number,
   opts: EstimateFeeOptions = {}
 ): Promise<number | null> {
+  const policy = endpoints.version();
+  if (opts.review) reviews.delete(signer);
   const transaction = isNativeSol(token)
     ? await createSolTransaction(rpc, signer, to, amount, opts)
     : await createSplTransaction(rpc, signer, to, token, amount, opts);
@@ -800,6 +968,13 @@ export async function estimateFee(
   const compiled = compileTransaction(transaction);
   const message = getBase64Decoder().decode(compiled.messageBytes) as TransactionMessageBytesBase64;
   const { value } = await rpc.getFeeForMessage(message).send();
+  if (opts.review) {
+    if (value === null || !Number.isSafeInteger(Number(value)))
+      throw new Error('direct.simulation');
+    await simulateUnsigned(rpc, transaction);
+    if (policy !== endpoints.version()) throw new Error('direct.simulation');
+    reviews.set(signer, { transaction, rpc, policy, key: reviewKey(to, token, amount, opts) });
+  }
   return value === null ? null : Number(value);
 }
 
@@ -820,7 +995,7 @@ export async function calculateTransferFee(
     return null;
   }
 
-  const mintAddress = address(mint);
+  const mintAddress = address(splMint(mint));
   const owner = await getAccountOwner(rpc, mintAddress);
 
   if (owner !== TOKEN_2022_PROGRAM_ADDRESS) {
@@ -863,7 +1038,7 @@ export async function requiresMemo(
     return false;
   }
 
-  const mintAddress = address(tokenAddress!);
+  const mintAddress = address(splMint(tokenAddress!));
   const tokenProgram = await getAccountOwner(rpc, mintAddress);
 
   if (tokenProgram !== TOKEN_2022_PROGRAM_ADDRESS) {

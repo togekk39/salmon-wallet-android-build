@@ -8,7 +8,7 @@
  */
 import React, { useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { borderRadius, gradients, type NftMediaPropsBase } from '@salmon/shared';
 

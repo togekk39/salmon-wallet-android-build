@@ -1,4 +1,4 @@
-import { createSolanaRpc } from '@solana/kit';
+import { directSolana } from '../../direct/rpc';
 import type { Rpc, RpcSubscriptions, SolanaRpcApi, SolanaRpcSubscriptionsApi } from '@solana/kit';
 import type { SolanaNetwork, SolanaNetworkId } from '../../types';
 
@@ -10,8 +10,7 @@ export type SolanaRpcSubscriptions = RpcSubscriptions<SolanaRpcSubscriptionsApi>
 
 /**
  * Pre-defined network configurations for common Solana networks.
- * RPC URLs here are public fallbacks — useAvailableNetworks merges
- * the real URLs from the backend API at runtime.
+ * Display metadata only. Direct clients always consult the current RPC policy.
  */
 export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
   'solana-mainnet': {
@@ -32,26 +31,22 @@ export const SOLANA_NETWORKS: Record<string, SolanaNetwork> = {
       commitment: 'confirmed',
     },
   },
+  'solana-localnet': {
+    id: 'solana-localnet',
+    networkId: 'solana-localnet',
+    name: 'Localnet',
+    config: { nodeUrl: '', commitment: 'confirmed' },
+  },
+  'solana-testnet': {
+    id: 'solana-testnet',
+    networkId: 'solana-testnet',
+    name: 'Testnet',
+    config: { nodeUrl: 'https://api.testnet.solana.com', commitment: 'confirmed' },
+  },
 };
 
-const rpcByNodeUrl = new Map<string, SolanaRpc>();
-
-/**
- * A read client for a network, without an account in hand.
- *
- * Reads the same `SOLANA_NETWORKS` entry `SolanaReadAccount.getLatestConfig`
- * reads, which `fetchAndMergeNetworkConfigs` overwrites at runtime — so this
- * client talks to the backend-supplied node (a keyed provider), not to the
- * public fallback above. `createSolanaRpc` performs no I/O; the cache only
- * keeps one client per URL.
- */
 export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
-  const { nodeUrl } = SOLANA_NETWORKS[networkId].config;
-  const cached = rpcByNodeUrl.get(nodeUrl);
-  if (cached) return cached;
-  const rpc = createSolanaRpc(nodeUrl);
-  rpcByNodeUrl.set(nodeUrl, rpc);
-  return rpc;
+  return directSolana(networkId).rpc;
 }
 
 /**
@@ -68,6 +63,8 @@ export function solanaRpcFor(networkId: SolanaNetworkId): SolanaRpc {
 export const SOLANA_TRANSACTION_VERSION: Readonly<Record<SolanaNetworkId, 0 | 1>> = {
   'solana-mainnet': 1,
   'solana-devnet': 1,
+  'solana-testnet': 0,
+  'solana-localnet': 0,
 };
 
 /** The version Send builds for a network. */

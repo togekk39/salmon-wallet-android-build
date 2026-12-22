@@ -1,6 +1,6 @@
 /**
- * The envelope every transaction-building Powerup receives from the Salmon
- * backend (spec 029 §5.1), flat, with the Powerup's own typed display fields
+ * The interface used by the local Powerup builders (spec 029 §5.1), with
+ * the Powerup's own typed display fields
  * spread beside it.
  */
 

@@ -170,20 +170,10 @@ initStorage({ platform: 'mobile', adapter });
 // Initialize stash for session data (in-memory for mobile)
 initStash('mobile');
 
-// Anonymous, opt-in usage analytics (no events until the user opts in).
-// app.json is what Expo reads for the version the user sees in Settings, so
-// reading it here keeps the reported and displayed versions the same value.
-const { version: appVersion } = require('./app.json').expo;
-const appAnalytics = require('./src/analytics/app-analytics');
-appAnalytics.startAnalytics(appVersion);
-
 // Android: dApps reach Salmon through Mobile Wallet Adapter in their own
 // activity (plugins/withMobileWalletAdapter), rendered by this root.
 if (require('react-native').Platform.OS === 'android') {
   require('react-native').AppRegistry.registerComponent('MobileWalletAdapterEntrypoint', () => {
-    // Runs as the activity is created, before it reaches the screen: its
-    // `active` is the dApp's sheet, not an app open (spec 042).
-    appAnalytics.setMwaOnScreen(true);
     return require('./src/mwa/MwaRoot').MwaRoot;
   });
 }

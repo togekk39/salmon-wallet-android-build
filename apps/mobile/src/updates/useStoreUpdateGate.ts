@@ -25,11 +25,15 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { useEffect, useState } from 'react';
-import { isUpdateRequired, readPublishedStoreRelease, type StorePlatform } from '@salmon/shared';
+import { isUpdateRequired, type StorePlatform } from '@salmon/shared';
 
 import { UPDATE_GATE_TIMEOUT_MS, withTimeout } from './useMandatoryUpdate';
 
-export { STORE_RELEASE_URL } from '@salmon/shared';
+// The upstream store gate is unmounted in the independent Android app.
+// Keep its client private to this legacy module, outside the shared entrypoint.
+import { readPublishedStoreRelease, STORE_RELEASE_URL } from './store-release';
+
+export { STORE_RELEASE_URL };
 
 /** Where the update button sends the user; fixed in the binary on purpose. */
 export const STORE_URLS: Record<StorePlatform, string> = {

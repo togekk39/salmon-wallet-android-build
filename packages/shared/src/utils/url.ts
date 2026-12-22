@@ -217,7 +217,13 @@ export function formatOrigin(origin: string): string {
  * @returns Solana Explorer URL
  */
 export function getExplorerUrl(signature: string, networkId: string): string {
-  const cluster = networkId === 'solana-devnet' ? '?cluster=devnet' : '';
+  if (networkId === 'solana-localnet' || networkId === 'bitcoin-regtest') return '';
+  const cluster =
+    networkId === 'solana-devnet'
+      ? '?cluster=devnet'
+      : networkId === 'solana-testnet'
+        ? '?cluster=testnet'
+        : '';
   return `https://explorer.solana.com/tx/${signature}${cluster}`;
 }
 
@@ -229,6 +235,12 @@ export function getExplorerUrl(signature: string, networkId: string): string {
  * @returns Solscan URL
  */
 export function getSolscanUrl(signature: string, networkId: string): string {
-  const cluster = networkId === 'solana-devnet' ? '?cluster=devnet' : '';
+  if (networkId === 'solana-localnet' || networkId === 'bitcoin-regtest') return '';
+  const cluster =
+    networkId === 'solana-devnet'
+      ? '?cluster=devnet'
+      : networkId === 'solana-testnet'
+        ? '?cluster=testnet'
+        : '';
   return `https://solscan.io/tx/${signature}${cluster}`;
 }

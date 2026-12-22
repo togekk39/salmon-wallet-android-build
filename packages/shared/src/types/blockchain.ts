@@ -55,14 +55,15 @@ export interface NetworksByBlockchain {
  * Previously defined in api/services/solana.ts and duplicated as local
  * `NetworkId` in api/services/tokens.ts, nft-burn.ts, and price.ts.
  */
-export type SolanaNetworkId = 'solana-mainnet' | 'solana-devnet';
+export type SolanaNetworkId =
+  'solana-mainnet' | 'solana-devnet' | 'solana-testnet' | 'solana-localnet';
 
 /**
  * Bitcoin network identifier.
  *
  * Previously defined in api/services/bitcoin.ts.
  */
-export type BitcoinNetworkId = 'bitcoin-mainnet' | 'bitcoin-testnet';
+export type BitcoinNetworkId = 'bitcoin-mainnet' | 'bitcoin-testnet' | 'bitcoin-regtest';
 
 /**
  * Ethereum network identifier.
@@ -240,7 +241,7 @@ export interface NetworkCatalogBase {
 export interface SolanaNetworkCatalogEntry extends NetworkCatalogBase {
   id: SolanaNetworkId;
   blockchain: 'solana';
-  environment: 'mainnet' | 'devnet';
+  environment: 'mainnet' | 'devnet' | 'testnet';
   config: SolanaNetworkConfig;
 }
 

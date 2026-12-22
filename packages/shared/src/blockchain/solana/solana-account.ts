@@ -168,7 +168,20 @@ export class SolanaAccount extends SolanaReadAccount {
         // it, which from here is indistinguishable from waiting. Re-sending
         // the same signed bytes covers that: same blockhash, same signature,
         // so it cannot pay twice.
-        wireTransaction ? { resend: () => resendTransaction(rpc, wireTransaction) } : undefined
+        wireTransaction
+          ? {
+              resend: async () => {
+                const current = (
+                  await rpc
+                    .getSignatureStatuses([result.txId as Signature], {
+                      searchTransactionHistory: true,
+                    })
+                    .send()
+                ).value[0];
+                if (current === null) await resendTransaction(rpc, wireTransaction);
+              },
+            }
+          : undefined
       );
     }
     return { txId: result.txId as string };
@@ -189,13 +202,18 @@ export class SolanaAccount extends SolanaReadAccount {
     amount: number,
     opts?: EstimateFeeOptions
   ): Promise<FeeEstimateResult | null> {
+    let costs: FeeEstimateResult['tokenCosts'];
     const fee = await estimateSolanaFee(this.getRpc(), this.signer, address(to), token, amount, {
       ...opts,
+      onCosts: (value) => {
+        costs = value;
+      },
       version: transactionVersionFor(this.network.networkId),
     });
     if (fee === null) return null;
     const feeInSol = removeDecimals(fee, 9);
     return {
+      tokenCosts: costs,
       fee: feeInSol.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''),
     };
   }

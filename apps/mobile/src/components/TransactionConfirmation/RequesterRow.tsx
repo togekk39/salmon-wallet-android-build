@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 import { createRequesterRow } from '@salmon/shared';
 
 import { GlobeIcon } from '../../icons';

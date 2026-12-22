@@ -38,13 +38,8 @@ export default function SuccessScreen() {
   const { accent } = useSemantic();
   const derivables = useCheckDerivables();
 
-  /**
-   * Leave through the analytics-consent step, which is what enters the app.
-   * Consent comes after success so the first-run ask never interrupts the
-   * congratulations moment.
-   */
   const handleGoToWallet = useCallback(() => {
-    router.replace('/(auth)/analytics-consent');
+    router.replace('/(app)/(tabs)');
   }, []);
 
   return (

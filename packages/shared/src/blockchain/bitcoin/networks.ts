@@ -14,6 +14,13 @@ export const BITCOIN_NETWORKS: Record<string, BitcoinNetwork> = {
       network: bitcoin.networks.bitcoin,
     },
   },
+  'bitcoin-regtest': {
+    id: 'bitcoin-regtest',
+    networkId: 'bitcoin-regtest',
+    name: 'Bitcoin Regtest',
+    environment: 'testnet',
+    config: { network: bitcoin.networks.regtest },
+  },
   'bitcoin-testnet': {
     id: 'bitcoin-testnet',
     name: 'Bitcoin Testnet',

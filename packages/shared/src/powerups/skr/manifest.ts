@@ -3,7 +3,7 @@ import type { PowerupManifest } from '../manifest';
 /**
  * SKR (spec 039): what the wallet holds in Solana Mobile's SKR staking —
  * liquid and staked, earned, guardian, history. Read-only: it builds no
- * transaction, and its data comes from the Salmon backend (`/skr/stake`).
+ * transaction. The device verifies the public staking accounts through RPC.
  */
 export const skrManifest = {
   id: 'skr',

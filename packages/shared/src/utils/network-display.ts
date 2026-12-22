@@ -16,6 +16,9 @@ export interface NetworkDisplayInfo {
 
 export const NETWORK_DISPLAY: Record<string, NetworkDisplayInfo> = {
   'solana-mainnet': { symbol: 'SOL', name: 'Solana', blockchain: 'solana' },
+  'solana-localnet': { symbol: 'SOL', name: 'Solana Localnet', blockchain: 'solana' },
+  'bitcoin-regtest': { symbol: 'BTC', name: 'Bitcoin Regtest', blockchain: 'bitcoin' },
+  'solana-testnet': { symbol: 'SOL', name: 'Solana Testnet', blockchain: 'solana' },
   'solana-devnet': { symbol: 'SOL', name: 'Solana Devnet', blockchain: 'solana' },
   'bitcoin-mainnet': { symbol: 'BTC', name: 'Bitcoin', blockchain: 'bitcoin' },
   'bitcoin-testnet': { symbol: 'BTC', name: 'Bitcoin Testnet', blockchain: 'bitcoin' },

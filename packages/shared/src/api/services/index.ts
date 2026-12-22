@@ -152,12 +152,6 @@ export { getPowerupAvailability } from './powerups';
 export type { PowerupAvailabilityEntry } from './powerups';
 
 // ============================================================================
-// Store release (the mobile store update gate)
-// ============================================================================
-
-export { STORE_RELEASE_URL, readPublishedStoreRelease } from './store-release';
-
-// ============================================================================
 // Staking Service (read-only)
 // ============================================================================
 

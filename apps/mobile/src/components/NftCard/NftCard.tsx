@@ -27,7 +27,7 @@ import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 
 import { useSemantic, useThemedStyles } from '../../theme/useThemedStyles';
 import { usePressMotion } from '../../../hooks/usePressMotion';

@@ -11,6 +11,8 @@
 
 import { useMemo, useState, useEffect } from 'react';
 import { useUserConfig, type UseUserConfigParams } from './useUserConfig';
+import { endpoints } from '../direct/endpoints';
+import { useSyncExternalStore } from 'react';
 import { SOLANA_NETWORKS } from '../blockchain/solana/networks';
 import { BITCOIN_NETWORKS } from '../blockchain/bitcoin/networks';
 import { ETHEREUM_NETWORKS } from '../blockchain/ethereum/networks';
@@ -51,8 +53,8 @@ export interface UseAvailableNetworksResult {
  * Mainnet networks are shown first, followed by dev/test networks.
  */
 const NETWORK_ORDER = {
-  solana: ['solana-mainnet', 'solana-devnet'],
-  bitcoin: ['bitcoin-mainnet', 'bitcoin-testnet'],
+  solana: ['solana-mainnet', 'solana-devnet', 'solana-testnet', 'solana-localnet'],
+  bitcoin: ['bitcoin-mainnet', 'bitcoin-testnet', 'bitcoin-regtest'],
   ethereum: ['ethereum-mainnet', 'ethereum-sepolia'],
 };
 
@@ -176,6 +178,7 @@ export function useAvailableNetworks(
   } = useUserConfig(params);
   const developerNetworks = params.developerNetworks ?? configDeveloperNetworks;
   const { heldNetworkIds, activeNetworkId } = params;
+  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
   const [apiMerged, setApiMerged] = useState(false);
   const [apiNetworks, setApiNetworks] = useState<NetworkCatalogEntry[]>([]);
 
@@ -195,7 +198,7 @@ export function useAvailableNetworks(
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [revision]);
 
   const networks = useMemo<NetworksByBlockchain>(() => {
     const enabledApiNetworks = apiNetworks.filter((network) => network.enabled);

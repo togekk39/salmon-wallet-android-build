@@ -8,7 +8,7 @@
  */
 import React, { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 import { fontFamilyNative, fontSize, getInitials, type Semantic } from '@salmon/shared';
 
 import { IconBubble } from '../IconBubble';

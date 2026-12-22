@@ -9,7 +9,7 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -23,7 +23,14 @@ import {
   useChangePassword,
 } from '@salmon/shared';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { FingerprintIcon, KeyIcon, ShieldCheckIcon, SquaresFourIcon, iconSize } from '../../icons';
+import {
+  FingerprintIcon,
+  KeyIcon,
+  ScanIcon,
+  ShieldCheckIcon,
+  SquaresFourIcon,
+  iconSize,
+} from '../../icons';
 import { SettingsScreenLayout } from '../SettingsScreenLayout';
 import { PasswordInput, PasswordStrengthBar } from '../PasswordInput';
 import { PrimaryButton } from '../PrimaryButton';
@@ -88,13 +95,20 @@ export function SecurityPanel({
     return { total, enabled, isStrong: enabled === total };
   }, [isBiometricAvailable, isBiometricEnabled]);
 
-  const biometricKind = t(
-    biometricType === 'facial'
-      ? 'settings.security.biometric_face_id'
-      : biometricType === 'fingerprint'
-        ? 'settings.security.biometric_touch_id'
-        : 'settings.security.biometric_generic'
-  );
+  const android = Platform.OS === 'android';
+  const biometricKind = android
+    ? t(
+        biometricType === 'facial'
+          ? 'settings.security.androidFace'
+          : 'settings.security.androidMethods'
+      )
+    : t(
+        biometricType === 'facial'
+          ? 'settings.security.biometric_face_id'
+          : biometricType === 'fingerprint'
+            ? 'settings.security.biometric_touch_id'
+            : 'settings.security.biometric_generic'
+      );
 
   // Locking is the context's own action; the global LockOverlay is mounted on
   // `state.locked`, so there is nothing to navigate to afterwards.
@@ -129,7 +143,7 @@ export function SecurityPanel({
         })}
       />
 
-      {isBiometricAvailable && (
+      {(isBiometricAvailable || isBiometricEnabled) && (
         <ListRow
           testID="security-biometric-row"
           leading={
@@ -137,12 +151,20 @@ export function SecurityPanel({
               size={ROW_BUBBLE_SIZE}
               shape="rounded"
               tone="surface"
-              icon={FingerprintIcon}
+              icon={biometricType === 'facial' ? ScanIcon : FingerprintIcon}
               iconSize={iconSize.md}
             />
           }
           title={t('settings.security.biometric_unlock')}
-          subtitle={biometricKind}
+          subtitle={
+            android ? (
+              <Text style={styles.detail}>
+                {isBiometricAvailable ? biometricKind : t('settings.security.strongRequired')}
+              </Text>
+            ) : (
+              biometricKind
+            )
+          }
           trailing={
             <View style={styles.trailing}>
               <Chip
@@ -165,6 +187,23 @@ export function SecurityPanel({
               />
             </View>
           }
+        />
+      )}
+
+      {android && !isBiometricAvailable && !isBiometricEnabled && (
+        <ListRow
+          testID="security-biometrics-unavailable"
+          leading={
+            <IconBubble
+              size={ROW_BUBBLE_SIZE}
+              shape="rounded"
+              tone="surface"
+              icon={ScanIcon}
+              iconSize={iconSize.md}
+            />
+          }
+          title={t('settings.security.biometric_unlock')}
+          subtitle={<Text style={styles.detail}>{t('settings.security.strongRequired')}</Text>}
         />
       )}
 
@@ -276,6 +315,12 @@ const stylesFor = (t: Semantic) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: s(spacing.sm),
+    },
+    detail: {
+      color: t.text.secondary,
+      fontFamily: fontFamilyNative.regular,
+      fontSize: s(fontSize.caption),
+      lineHeight: s(fontSize.caption) * lineHeight.snug,
     },
     strength: {
       marginTop: s(spacing.sm),

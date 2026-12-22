@@ -331,7 +331,7 @@ export default function PasswordScreen() {
       console.log(`[perf] recovery: createAccount ${Date.now() - t0}ms`);
 
       // Add account with password encryption. Created here without the phrase
-      // check: the save marks it, and the first send asks for it.
+      // check. Keep the unconfirmed status until the owner passes the quiz.
       const t1 = Date.now();
       await actions.addAccount(account, password, {
         unconfirmed: flowType === 'create' && !seedVault,

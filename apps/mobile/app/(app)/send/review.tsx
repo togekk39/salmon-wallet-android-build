@@ -24,8 +24,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   fontFamilyNative,
   fontSize,
-  formatTokenAmount,
-  getShortAddress,
   isSendRequestUnderfunded,
   s,
   sendRequestReviewRows,
@@ -68,7 +66,10 @@ export default function SendReviewScreen() {
     submit,
     reset,
     estimatedFee,
+    tokenCosts,
+    reviewNetwork,
     estimateFee,
+    retryFee,
     request,
     liveBalance,
     recipientWarning,
@@ -101,7 +102,7 @@ export default function SendReviewScreen() {
   };
 
   const isSending = sendHook.status === 'creating' || sendHook.status === 'sending';
-  const confirmDisabled = isSending || insufficient;
+  const confirmDisabled = isSending || insufficient || !estimatedFee || sendHook.feeEstimateFailed;
 
   // What the transfer will actually pay. When a `.sol` domain was typed, the
   // resolved address is the destination — showing the domain here would ask
@@ -124,7 +125,7 @@ export default function SendReviewScreen() {
     router.replace('/');
   }, [reset, router]);
 
-  const amountDisplay = token ? `${formatTokenAmount(parseFloat(amount))} ${token.symbol}` : '';
+  const amountDisplay = token ? `${amount} ${token.symbol}` : '';
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -178,18 +179,55 @@ export default function SendReviewScreen() {
             }
           />
           <KeyValueRow
-            testID="send-review-to"
-            label={t('transactions.to')}
-            value={recipient?.name ?? getShortAddress(destinationAddress) ?? destinationAddress}
+            testID="send-review-network"
+            label={t('direct.networkName')}
+            value={reviewNetwork ?? '—'}
           />
-          {/* The address gets its own row only when "To" shows a contact's name;
-              otherwise "To" already is the address. */}
           {!!recipient?.name && (
             <KeyValueRow
-              testID="send-confirm-address"
-              label={t('send.screens.address')}
-              value={getShortAddress(destinationAddress) ?? destinationAddress}
+              testID="send-review-to"
+              label={t('transactions.to')}
+              value={recipient.name}
             />
+          )}
+          <KeyValueRow
+            testID="send-confirm-address"
+            layout="stacked"
+            valueFont="mono"
+            label={t('send.screens.address')}
+            value={destinationAddress}
+          />
+          {!!tokenCosts && token && (
+            <>
+              <KeyValueRow
+                layout="stacked"
+                valueFont="mono"
+                label={t('direct.mint')}
+                value={token.address.replace(/^spl:/, '')}
+              />
+              <KeyValueRow layout="stacked" label={t('direct.units')} value={tokenCosts.rawUnits} />
+              {tokenCosts.permanentDelegate && (
+                <WarningNotice
+                  tone="error"
+                  title={t('direct.delegate', { address: tokenCosts.permanentDelegate })}
+                  style={styles.notice}
+                />
+              )}
+              {tokenCosts.withheldUnits !== '0' && (
+                <KeyValueRow
+                  layout="stacked"
+                  label={t('direct.withheld')}
+                  value={tokenCosts.withheldUnits}
+                />
+              )}
+              {tokenCosts.rentLamports !== '0' && (
+                <KeyValueRow
+                  layout="stacked"
+                  label={t('direct.rent')}
+                  value={tokenCosts.rentLamports}
+                />
+              )}
+            </>
           )}
           {resolvedFromDomain !== null && (
             <KeyValueRow
@@ -202,19 +240,28 @@ export default function SendReviewScreen() {
           <KeyValueRow
             testID="send-review-fee"
             label={t('token.send.networkFee')}
-            value={estimatedFee ? `~${estimatedFee}` : '—'}
+            value={
+              estimatedFee
+                ? `~${estimatedFee} ${reviewNetwork?.startsWith('bitcoin') ? 'BTC' : 'SOL'}`
+                : '—'
+            }
             valueTone={estimatedFee ? 'primary' : 'secondary'}
           />
         </Card>
 
-        {/* Estimation failure keeps the row visible as a notice instead of
-            hiding it; confirming stays enabled, exactly as before. */}
         {sendHook.feeEstimateFailed && !estimatedFee && (
-          <WarningNotice
-            tone="warning"
-            title={t('send.fee_estimate_failed')}
-            style={styles.notice}
-          />
+          <>
+            <WarningNotice
+              tone="error"
+              title={t(
+                sendHook.errorDetail?.startsWith('direct.')
+                  ? sendHook.errorDetail
+                  : 'direct.simulation'
+              )}
+              style={styles.notice}
+            />
+            <PrimaryButton onPress={retryFee}>{t('direct.retry')}</PrimaryButton>
+          </>
         )}
 
         {insufficient && (

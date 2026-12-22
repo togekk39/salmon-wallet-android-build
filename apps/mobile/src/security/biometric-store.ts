@@ -82,6 +82,9 @@ const ACCESSIBLE = SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY;
 // ============================================================================
 
 function toKind(types: LocalAuthentication.AuthenticationType[]): BiometricKind | null {
+  // Android reports hardware, not the methods enrolled at Class 3. Mixed
+  // hardware cannot tell us which one the system will actually offer.
+  if (Platform.OS === 'android' && new Set(types).size > 1) return null;
   if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) return 'facial';
   if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) return 'fingerprint';
   if (types.includes(LocalAuthentication.AuthenticationType.IRIS)) return 'iris';
@@ -165,16 +168,15 @@ async function deleteLegacyRecords(): Promise<void> {
 
 export async function probe(): Promise<BiometricCapabilities> {
   try {
-    const [hasHardware, isEnrolled, types, seal] = await Promise.all([
-      LocalAuthentication.hasHardwareAsync(),
-      LocalAuthentication.isEnrolledAsync(),
-      LocalAuthentication.supportedAuthenticationTypesAsync(),
+    const [available, types, seal] = await Promise.all([
+      canAuthenticate(),
+      LocalAuthentication.supportedAuthenticationTypesAsync().catch(() => []),
       readSeal(),
     ]);
 
     return {
       ready: true,
-      available: hasHardware && isEnrolled,
+      available,
       kind: toKind(types),
       armed: seal !== null,
     };
@@ -182,6 +184,13 @@ export async function probe(): Promise<BiometricCapabilities> {
     console.warn('[biometric] capability probe failed:', error);
     return { ready: true, available: false, kind: null, armed: false };
   }
+}
+
+async function canAuthenticate() {
+  // Use the same AndroidX BIOMETRIC_STRONG check as the Keystore operation.
+  // No fingerprint feature is required. A screen-unlock-only face is not enough.
+  if (Platform.OS === 'android') return SecureStore.canUseBiometricAuthentication();
+  return (await LocalAuthentication.hasHardwareAsync()) && LocalAuthentication.isEnrolledAsync();
 }
 
 /**
@@ -198,6 +207,7 @@ export async function probe(): Promise<BiometricCapabilities> {
  */
 export async function arm(password: string): Promise<BiometricArmResult> {
   try {
+    if (Platform.OS === 'android' && !(await canAuthenticate())) return 'failed';
     if (Platform.OS === 'ios') {
       const confirmed = await LocalAuthentication.authenticateAsync({
         promptMessage: i18n.t('lock.biometric_enroll_prompt'),
@@ -219,7 +229,7 @@ export async function arm(password: string): Promise<BiometricArmResult> {
     // armed with nothing to open.
     await SecureStore.setItemAsync(WRAP_KEY_ITEM, wrapKey, {
       requireAuthentication: true,
-      authenticationPrompt: i18n.t('lock.biometric_prompt'),
+      authenticationPrompt: i18n.t('lock.biometric_enroll_prompt'),
       keychainService: WRAP_KEY_SERVICE,
       keychainAccessible: ACCESSIBLE,
     });
@@ -278,12 +288,7 @@ export async function unlock(): Promise<BiometricUnlockResult> {
   }
 
   if (!wrapKey) {
-    const [hasHardware, isEnrolled] = await Promise.all([
-      LocalAuthentication.hasHardwareAsync(),
-      LocalAuthentication.isEnrolledAsync(),
-    ]);
-
-    if (!hasHardware || !isEnrolled) {
+    if (!(await canAuthenticate().catch(() => false))) {
       return { status: 'unavailable' };
     }
 

@@ -14,7 +14,8 @@
  * @module hooks/useAccountActivity
  */
 
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { endpoints } from '../direct/endpoints';
 import { address } from '@solana/kit';
 
 import { useSettleAfterTx } from '../query';
@@ -33,6 +34,7 @@ export function useAccountActivity(
   avatarAccountId?: string
 ): void {
   const settleAfterTx = useSettleAfterTx();
+  const policyRevision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
 
   useEffect(() => {
     if (!account || !isSolanaAccount(account)) return undefined;
@@ -59,15 +61,18 @@ export function useAccountActivity(
         try {
           const notifications = await account
             .getRpcSubscriptions()
-            .logsNotifications({ mentions: [address(receiveAddress)] }, { commitment: 'confirmed' })
+            .accountNotifications(address(receiveAddress), {
+              commitment: 'confirmed',
+              encoding: 'base64',
+            })
             .subscribe({ abortSignal: abort.signal });
           for await (const notification of notifications) {
             void notification;
             refresh();
           }
-        } catch (err) {
+        } catch {
           if (abort.signal.aborted) return;
-          console.warn('[useAccountActivity] subscription dropped, reopening:', err);
+          refresh();
         }
         await new Promise((resolve) => setTimeout(resolve, RESUBSCRIBE_DELAY_MS));
       }
@@ -78,5 +83,5 @@ export function useAccountActivity(
       abort.abort();
       clearTimeout(debounce);
     };
-  }, [account, avatarAccountId, settleAfterTx]);
+  }, [account, avatarAccountId, settleAfterTx, policyRevision]);
 }

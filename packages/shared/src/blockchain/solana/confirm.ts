@@ -205,7 +205,8 @@ export async function sendExpectingOutcome(
   signature: Signature
 ): Promise<Signature> {
   try {
-    return await send();
+    await send();
+    return signature;
   } catch (error) {
     if (isSolanaError(error)) {
       const code = error.context.__code as number;

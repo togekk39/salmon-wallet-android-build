@@ -2,8 +2,8 @@
   "catalog": {
     "name": "SKR",
     "description": "Tu SKR, en staking y generando",
-    "about": "Muestra el SKR que tiene tu wallet y lo que tenés en staking con un guardián en el staking de Solana Mobile: cuánto ganaste, la tasa actual y las recompensas de cada período. Solo lee; hacer staking o retirarlo sigue en las apps de Solana Mobile.",
-    "usage": "Tu posición de SKR. Las recompensas se suman cada dos días.",
+    "about": "Recompensas brutas de SKR antes de comisiones. El dispositivo compara el precio en cadena al abrir la posición. La tasa se estima a partir de siete días de datos.",
+    "usage": "Solo se incluyen cambios observados.",
     "actions": {
       "position": "Ver tu SKR en staking, su guardián y lo que ganaste",
       "rewards": "Seguir las recompensas de cada período"
@@ -11,8 +11,8 @@
   },
   "history": {
     "unavailable": "No pudimos cargar tus recompensas.",
-    "empty": "Salmon registra tus recompensas desde el {{date}}. La primera aparece acá después del próximo pago.",
-    "emptyToday": "Salmon registra tus recompensas desde hoy. La primera aparece acá después del próximo pago."
+    "empty": "Datos locales desde el {{date}}. Aún no hay aumentos registrados.",
+    "emptyToday": "Los registros locales comienzan hoy. Aún no hay aumentos."
   },
   "empty": {
     "title": "Esta wallet no tiene SKR",
@@ -28,10 +28,10 @@
     "stale": "Puede estar desactualizado",
     "subtitle": "Seeker · Posición en staking"
   },
-  "apy": "{{value}} APY",
+  "apy": "{{value}} APY estimado",
   "stake": {
-    "title": "Mi stake",
-    "earned": "Ganado",
+    "title": "Stake bruto estimado",
+    "earned": "Ganancia bruta estimada",
     "available": "Disponible",
     "unstaking": "Retirándose",
     "withdrawable": "Retirable desde"
@@ -51,11 +51,11 @@
     "compounding": "Se suma cada"
   },
   "rewards": {
-    "title": "Recompensas",
-    "compounded": "Capitalizado",
-    "lastPayouts": "Últimos {{count}} pagos",
+    "title": "Recompensas observadas",
+    "compounded": "Cambio bruto desde el registro anterior",
+    "lastPayouts": "Últimos {{count}} cambios",
     "average": "{{value}} prom.",
-    "chartLabel": "Lo que ganó tu stake en cada uno de los últimos pagos",
+    "chartLabel": "Recompensas brutas estimadas entre registros",
     "seeAll": "Ver todas las recompensas"
   },
   "about": {

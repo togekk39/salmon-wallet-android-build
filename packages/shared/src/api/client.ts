@@ -11,7 +11,7 @@ import axios, {
   AxiosResponse,
   InternalAxiosRequestConfig,
 } from 'axios';
-import { getApiUrl, getStaticApiUrl, Environment } from './config';
+import { getStaticApiUrl, Environment } from './config';
 
 // ============================================================================
 // Request/Response Types
@@ -250,133 +250,11 @@ export function resolveRetryDelay({
  * Create a configured axios instance with interceptors
  */
 export function createApiClient(config: ApiClientConfig = {}): AxiosInstance {
-  const {
-    baseUrl,
-    environment,
-    timeout = 10000,
-    retries = 2,
-    headers = {},
-    debug = false,
-    onError,
-    onRequest,
-    onResponse,
-    skipContentTypeHeaders = false,
-  } = config;
-
-  // Resolve base URL
-  const resolvedBaseUrl = baseUrl ?? getApiUrl(environment);
-
-  // Build headers - skip Content-Type and Accept for static/CDN requests
-  const defaultHeaders = skipContentTypeHeaders
-    ? { ...headers }
-    : {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...headers,
-      };
-
-  // Create axios instance
-  const client = axios.create({
-    baseURL: resolvedBaseUrl,
-    timeout,
-    headers: defaultHeaders,
+  // Deny even absolute URLs and per-request adapters before dispatch.
+  const client = axios.create({ timeout: config.timeout ?? 10000 });
+  client.interceptors.request.use(() => {
+    throw new ApiError('Service unavailable in direct RPC mode', 403, 'OFFICIAL_SERVICE_DISABLED');
   });
-
-  // Request interceptor
-  client.interceptors.request.use(
-    (incoming: InternalAxiosRequestConfig) => {
-      const requestConfig = withPlatformHeader(incoming);
-      if (debug) {
-        console.log(`[API Request] ${requestConfig.method?.toUpperCase()} ${requestConfig.url}`, {
-          params: requestConfig.params,
-          data: requestConfig.data,
-        });
-      }
-
-      // Apply custom request interceptor if provided
-      if (onRequest) {
-        return onRequest(requestConfig);
-      }
-
-      return requestConfig;
-    },
-    (error: AxiosError) => {
-      if (debug) {
-        console.error('[API Request Error]', error.message);
-      }
-      return Promise.reject(error);
-    }
-  );
-
-  // Bounded retry for idempotent requests that failed without a response
-  // (status 0: DNS, TLS, dropped connection, timeout), with a 5xx, or with a
-  // 429. Backoff with jitter so a backend hiccup does not turn every client
-  // into a synchronized retry storm.
-  //
-  // 429 is the backend's per-IP rate limiter, which now enforces rather than
-  // only counting. It answers with `Retry-After` in seconds, so that value is
-  // honoured instead of the generic backoff: retrying earlier than the server
-  // asked only burns another slot in the same window. The wait is still
-  // capped, because a long Retry-After is better surfaced to the user than
-  // slept through behind a spinner.
-  client.interceptors.response.use(undefined, async (error: AxiosError<ApiErrorResponse>) => {
-    const config = error.config as
-      (InternalAxiosRequestConfig & { _retryCount?: number }) | undefined;
-    if (!config) return Promise.reject(error);
-
-    const attempt = config._retryCount ?? 0;
-    const delay = resolveRetryDelay({
-      method: config.method,
-      status: error.response?.status ?? 0,
-      attempt,
-      retries,
-      headers: error.response?.headers,
-    });
-
-    if (delay === null) return Promise.reject(error);
-
-    config._retryCount = attempt + 1;
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    return client.request(config);
-  });
-
-  // Response interceptor
-  client.interceptors.response.use(
-    (response: AxiosResponse) => {
-      if (debug) {
-        console.log(`[API Response] ${response.status} ${response.config.url}`, {
-          data: response.data,
-        });
-      }
-
-      // Apply custom response interceptor if provided
-      if (onResponse) {
-        return onResponse(response);
-      }
-
-      return response;
-    },
-    (error: AxiosError<ApiErrorResponse>) => {
-      const apiError = transformError(error);
-
-      if (debug) {
-        console.error('[API Response Error]', {
-          status: apiError.status,
-          message: apiError.message,
-          code: apiError.code,
-          details: apiError.details,
-        });
-      }
-
-      // Call custom error handler if provided
-      if (onError) {
-        onError(apiError);
-      }
-
-      return Promise.reject(apiError);
-    }
-  );
-
   return client;
 }
 

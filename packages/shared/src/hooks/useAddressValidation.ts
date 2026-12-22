@@ -76,6 +76,7 @@ export function useAddressValidation(
 
   // State
   const [isValidating, setIsValidating] = useState(false);
+  const [debouncing, setDebouncing] = useState(false);
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
   const [isDomain, setIsDomain] = useState(false);
@@ -161,13 +162,12 @@ export function useAddressValidation(
         }
 
         handleResult(result);
-      } catch (error) {
+      } catch {
         // Check if request was aborted
         if (controller.signal.aborted) {
           return;
         }
 
-        console.error('Address validation error:', error);
         setIsValidating(false);
 
         const errorResult: ValidationResult = {
@@ -194,6 +194,7 @@ export function useAddressValidation(
   useEffect(() => {
     // Cleanup previous validation
     cleanup();
+    setDebouncing(false);
 
     // Reset state if address is empty — or a `solana:` payment link, which is
     // not an address and not a domain. The recipient screen reads the link
@@ -215,8 +216,18 @@ export function useAddressValidation(
       return;
     }
 
-    // Set up debounced validation
+    // Mark the entire debounce as pending. A fully local verdict (Bitcoin)
+    // can resolve in the same React batch as the call to the validator.
+    // Start here so even that cycle has an observable pending state and
+    // never exposes the previous address while the new one is being checked.
+    setDebouncing(true);
+    setIsValidating(false);
+    setValidationResult(null);
+    setResolvedAddress(null);
+    setIsDomain(false);
+
     debounceTimerRef.current = setTimeout(() => {
+      setDebouncing(false);
       validateAddress(address);
     }, debounceMs);
 
@@ -252,8 +263,10 @@ export function useAddressValidation(
   return {
     validationState,
     validationResult,
-    isValidating,
-    isValid,
+    // Keep the visual feedback idle while typing. Submission already waits
+    // during the debounce, even for a synchronous local check.
+    isValidating: debouncing || isValidating,
+    isValid: !debouncing && !isValidating && isValid,
     resolvedAddress,
     isDomain,
     message,

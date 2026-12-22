@@ -104,3 +104,14 @@ export function compareBalances(a: bigint, b: bigint): number {
   if (a > b) return 1;
   return 0;
 }
+
+// The original app routes native SOL with the wrapped mint. Use a distinct
+// UI identifier for an explicitly held SPL native-mint balance. Never pass
+// this discriminator to an RPC, a payment URI or a token instruction.
+export const WRAPPED_SOL_ROUTE = 'spl:' + SOL_CONSTANTS.ADDRESS;
+export function splRoute(mint: string): string {
+  return mint === SOL_CONSTANTS.ADDRESS ? WRAPPED_SOL_ROUTE : mint;
+}
+export function splMint(route: string): string {
+  return route === WRAPPED_SOL_ROUTE ? SOL_CONSTANTS.ADDRESS : route;
+}

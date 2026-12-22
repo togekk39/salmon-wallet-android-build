@@ -27,6 +27,7 @@
     "@solana/errors": "^8.4.0",
     "@solana/kit": "^8.4.0",
     "@solana/offchain-messages": "^8.4.0",
+    "@solana/rpc-spec-types": "8.4.0",
     "@solana/transaction-confirmation": "^8.4.0",
     "@tanstack/react-query": "5.104.0",
     "@zxcvbn-ts/core": "^4.2.0",

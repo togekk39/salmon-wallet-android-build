@@ -1,20 +1,23 @@
+import * as SecureStore from 'expo-secure-store';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import {
   AccountsProvider,
   createQueryClient,
+  balanceSnapshots,
   CurrencyProvider,
   focusManager,
   PendingTransactionsProvider,
   PhraseBackupProvider,
   QueryClientProvider,
   registerSeedVault,
-  setApiPlatform,
+  endpoints,
+  isOfficial,
   setMerchantFetch,
   ThemeProvider,
 } from '@salmon/shared';
 import { fetch as expoFetch } from 'expo/fetch';
 import { useFonts } from 'expo-font';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, Platform, useColorScheme } from 'react-native';
 
 import { BiometricProvider } from '../contexts/BiometricContext';
@@ -23,14 +26,43 @@ import { deauthorizeSeed, SEED_VAULT_MAX_PER_REQUEST, seedVaultBridge } from '..
 // Process-wide setup, here because both React roots (the app's navigator and
 // the dApp approval activity) load this module before rendering anything.
 
-// The backend's availability gate reads the platform on every request
-// (spec 018); named once, before any screen asks for anything.
-setApiPlatform(Platform.OS === 'ios' ? 'ios' : 'android');
-
-// Solana Pay merchants (spec 043) are asked through expo/fetch, which honours
-// `redirect: 'error'`; React Native's own fetch follows every redirect, to
-// plain http or a device on the local network included.
-setMerchantFetch(expoFetch as unknown as typeof fetch);
+// Load encrypted policy before the first transport is allowed, in either React root.
+const fetchDirect = expoFetch as unknown as typeof fetch;
+void endpoints.init(
+  {
+    read: (key) => SecureStore.getItemAsync(key),
+    remove: (key) => SecureStore.deleteItemAsync(key),
+    write: (key, value) =>
+      SecureStore.setItemAsync(key, value, {
+        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      }),
+  },
+  fetchDirect
+);
+setMerchantFetch(async (input, init) => {
+  const url = new URL(
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  );
+  if (!endpoints.optional?.merchants || url.protocol !== 'https:' || isOfficial(url.hostname))
+    throw new Error('Merchant networking is off');
+  const local = new AbortController();
+  const signal = endpoints.signal;
+  const close = () => local.abort();
+  if (init?.signal?.aborted) close();
+  init?.signal?.addEventListener('abort', close);
+  signal.addEventListener('abort', close);
+  try {
+    return await fetchDirect(input, {
+      ...init,
+      signal: local.signal,
+      redirect: 'error',
+      credentials: 'omit',
+    });
+  } finally {
+    init?.signal?.removeEventListener('abort', close);
+    signal.removeEventListener('abort', close);
+  }
+});
 
 // Seed Vault wallets (spec 037) sign through the device's Seed Vault, which
 // only Android has; everywhere else they refuse to sign as unavailable.
@@ -76,6 +108,7 @@ export function useAppFonts() {
  */
 export function AppProviders({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => createQueryClient());
+  useEffect(() => balanceSnapshots.subscribe(() => queryClient.clear()), [queryClient]);
   // The OS reader lives here: `packages/shared` stays runtime-agnostic, so the
   // platform's colour scheme is passed in rather than looked up inside the
   // provider. Under the 'system' preference this is what picks the mode.
@@ -95,7 +128,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
                   copies of that state is how the toggle and the lock screen
                   came to disagree. */}
               <BiometricProvider>
-                <PhraseBackupProvider>{children}</PhraseBackupProvider>
+                <PhraseBackupProvider reminderOnly={Platform.OS === 'android'}>
+                  {children}
+                </PhraseBackupProvider>
               </BiometricProvider>
             </ThemeProvider>
           </CurrencyProvider>

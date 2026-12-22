@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { endpoints } from '../direct/endpoints';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useAccountsContext } from '../contexts/AccountsContext';
 import { ensureMirrorNetworks } from '../utils/derived-accounts';
@@ -19,10 +20,11 @@ import { MIRROR_NETWORK_IDS } from '../utils/network';
  * returns nothing for them and nothing is written.
  */
 export function useEnsureMirrorNetworks(enabled: boolean): void {
-  const [accountState, accountActions] = useAccountsContext();
+  const [accountState, { editAccount }] = useAccountsContext();
   const { ready, locked, activeAccount } = accountState;
   // One attempt per wallet per session: a failure that repeats every render
   // would re-derive on every keystroke elsewhere in the app.
+  const revision = useSyncExternalStore(endpoints.subscribe, endpoints.version);
   const attemptedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -30,27 +32,47 @@ export function useEnsureMirrorNetworks(enabled: boolean): void {
 
     const networksAccounts = activeAccount.networksAccounts ?? {};
     const missing = Object.keys(networksAccounts)
-      .map((held) => MIRROR_NETWORK_IDS[held])
+      .flatMap((held) =>
+        held === 'solana-mainnet'
+          ? [
+              MIRROR_NETWORK_IDS[held],
+              'solana-testnet',
+              ...(endpoints.list('solana-localnet').length ? ['solana-localnet'] : []),
+            ]
+          : [
+              MIRROR_NETWORK_IDS[held],
+              ...(held === 'bitcoin-mainnet' && endpoints.list('bitcoin-regtest').length
+                ? ['bitcoin-regtest']
+                : []),
+            ]
+      )
       .filter((mirror) => !!mirror && !networksAccounts[mirror]?.some(Boolean));
     if (missing.length === 0) return;
-    if (attemptedRef.current === activeAccount.id) return;
-    attemptedRef.current = activeAccount.id;
+    const attempt = activeAccount.id + '-' + revision;
+    if (attemptedRef.current === attempt) return;
+    attemptedRef.current = attempt;
 
     // Locking mid-derivation drops the result on the floor rather than writing
     // it after the vault closed.
     let cancelled = false;
+    let finishedDeriving = false;
     void (async () => {
       try {
         const derived = await ensureMirrorNetworks(activeAccount, missing);
+        finishedDeriving = true;
         if (cancelled || derived.length === 0) return;
-        await accountActions.editAccount(activeAccount.id, { newDerivedAccounts: derived });
-      } catch (error) {
-        console.warn('[mirror-networks] derivation failed:', error);
+        await editAccount(activeAccount.id, { newDerivedAccounts: derived });
+      } catch {
+        finishedDeriving = true;
+        console.warn('[mirror-networks] derivation failed');
       }
     })();
 
     return () => {
       cancelled = true;
+      // The containing actions object changes on unrelated renders. Depend on
+      // its stable method, and let a cancelled, unfinished attempt run again.
+      if (!finishedDeriving && attemptedRef.current === attempt) attemptedRef.current = null;
     };
-  }, [enabled, ready, locked, activeAccount, accountActions]);
+  }, [enabled, ready, locked, activeAccount, editAccount, revision]);
 }

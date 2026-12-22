@@ -1,3 +1,4 @@
+import { PrivateNativeImage as Image } from '../PrivateImage';
 /**
  * TrustedAppsSelector - Connected dApps management component for mobile
  *
@@ -7,7 +8,7 @@
  */
 
 import React, { useCallback } from 'react';
-import { Image, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { GlobeIcon, TrashIcon, iconSize } from '../../icons';
 import { useTranslation } from 'react-i18next';
 

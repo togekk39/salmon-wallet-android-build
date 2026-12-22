@@ -17,7 +17,7 @@ import {
   StyleSheet,
   useWindowDimensions,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 import { useTranslation } from 'react-i18next';
 import {
   spacing,

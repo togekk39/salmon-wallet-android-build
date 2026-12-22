@@ -1,3 +1,4 @@
+import { PrivateNativeImage as Image } from '../PrivateImage';
 /**
  * The transfer half of the transaction detail: the tokens that moved, and an
  * NFT's metadata when one of them is a collectible.
@@ -6,7 +7,7 @@
  * signs, so they are one file.
  */
 import React from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { CheckCircleIcon, iconSize } from '../../icons';
 import {

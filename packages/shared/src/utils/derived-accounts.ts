@@ -206,7 +206,11 @@ export async function getMirrorNetworks(): Promise<Record<string, string>> {
  */
 export async function getScanNetworksWithMirrors(): Promise<string[]> {
   const [scanNetworks, mirrors] = await Promise.all([getScanNetworks(), getMirrorNetworks()]);
-  return [...scanNetworks, ...scanNetworks.map((id) => mirrors[id]).filter(Boolean)];
+  return [
+    ...scanNetworks,
+    ...scanNetworks.map((id) => mirrors[id]).filter(Boolean),
+    ...(scanNetworks.includes('solana-mainnet') ? ['solana-testnet'] : []),
+  ];
 }
 
 /**

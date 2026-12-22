@@ -28,6 +28,7 @@ export type NetworkEnvironment =
   | 'sepolia'
   | 'solana-mainnet'
   | 'solana-devnet'
+  | 'solana-testnet'
   | 'bitcoin-mainnet'
   | 'bitcoin-testnet'
   | 'ethereum-mainnet'
@@ -172,6 +173,12 @@ export const EXPLORERS: ExplorersConfig = {
     'solana-mainnet': SOLANA_EXPLORERS,
     devnet: SOLANA_DEVNET_EXPLORERS,
     'solana-devnet': SOLANA_DEVNET_EXPLORERS,
+    'solana-testnet': {
+      SOLANA: {
+        name: 'Solana Explorer',
+        url: 'https://explorer.solana.com/tx/{txId}?cluster=testnet',
+      },
+    },
   },
   BITCOIN: {
     mainnet: BITCOIN_MAINNET_EXPLORERS,

@@ -44,7 +44,6 @@ import { buildSwap, type BuildSwapFn, type SwapBuildEnvelope } from './api';
 import { MAX_SALMON_FEE_BPS, MAX_SLIPPAGE_BPS, SWAP_INSTRUCTIONS } from './expectation';
 import { swapManifest } from './manifest';
 import { useUnverifiedTokens } from '../../contexts/DeveloperModeContext';
-import { getShortAddress } from '../../utils/address';
 
 export const SWAP_NETWORK: SolanaNetworkId = 'solana-mainnet';
 /** Above this the review carries a warning: the route moves the price. */
@@ -357,8 +356,8 @@ export function buildSwapProposal(
     },
     { label: t('swap.review.route'), value: routeLabels || envelope.providerDisplayName },
     // The mints, so a lookalike symbol is never the whole story.
-    { label: t('swap.review.payMint'), value: getShortAddress(envelope.input.mint, 6) ?? '' },
-    { label: t('swap.review.receiveMint'), value: getShortAddress(envelope.output.mint, 6) ?? '' },
+    { label: t('swap.review.payMint'), value: envelope.input.mint },
+    { label: t('swap.review.receiveMint'), value: envelope.output.mint },
   ];
 
   const summary = `${withSymbol(amountIn, inSymbol)} → ${withSymbol(amountOut, outSymbol)}`;

@@ -11,7 +11,15 @@ import { useSyncExternalStore } from 'react';
 let openCount = 0;
 const listeners = new Set<() => void>();
 
+const starts = new Set<() => void>();
+
+export function onMwaSessionStart(listener: () => void) {
+  starts.add(listener);
+  return () => starts.delete(listener);
+}
+
 export function setMwaSessionOpen(next: boolean) {
+  if (next) starts.forEach((listener) => listener());
   openCount = Math.max(0, openCount + (next ? 1 : -1));
   listeners.forEach((listener) => listener());
 }

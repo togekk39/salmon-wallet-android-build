@@ -1,4 +1,4 @@
-import { Image } from 'expo-image';
+import { Image } from '../PrivateImage';
 import React, { useCallback, useState } from 'react';
 import { type ImageStyle, type ViewStyle } from 'react-native';
 

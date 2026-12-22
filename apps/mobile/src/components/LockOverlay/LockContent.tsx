@@ -31,6 +31,7 @@ import {
   AppState,
   findNodeHandle,
   Keyboard,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -164,7 +165,11 @@ export function LockContent({
 
   // One neutral label: the sensor kind Android reports does not match what the
   // user calls it (a fingerprint phone was offered "Face ID").
-  const biometricActionLabel = t('lock.use_biometric');
+  const biometricActionLabel = t(
+    Platform.OS === 'android' && biometric?.kind === 'facial'
+      ? 'lock.useAndroidFace'
+      : 'lock.use_biometric'
+  );
 
   // Reset state on *entering* locked, never on leaving it. After a successful
   // unlock `locked` flips false while the gate is still held and this
@@ -408,6 +413,9 @@ export function LockContent({
       // credential could not be carried over (see `migrateLegacyRecords`).
       // Told once, with where to turn it back on, rather than left to notice.
       if (biometric?.needsReArm) setNotice(t('lock.biometric_needs_rearm'));
+      else if (Platform.OS === 'android' && biometric?.available && !biometric.armed) {
+        setNotice(t('lock.enableAndroid'));
+      }
       return;
     }
 

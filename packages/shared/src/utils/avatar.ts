@@ -1,64 +1,14 @@
-/**
- * Avatar Utilities
- * Migrated from salmon-wallet-v2/src/adapter/services/avatar-service.js
- *
- * Provides avatar URL generation for wallet profiles.
- * Avatars are hosted on static.salmonwallet.io with 25 options (00-24).
- */
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/**
- * Base URL for avatar images
- */
-export const AVATAR_BASE_URL = 'https://static.salmonwallet.io/avatar';
-
-/**
- * Total number of available preset avatar options (indices 0-24)
- */
+import { Buffer } from 'buffer';
+export const AVATAR_BASE_URL = 'data:image/svg+xml;base64,';
 export const PRESET_AVATAR_COUNT = 25;
-
-/**
- * Pre-built array of all preset avatar URLs (indices 0-24)
- */
-export const PRESET_AVATAR_URLS: string[] = Array.from(
-  { length: PRESET_AVATAR_COUNT },
-  (_, i) =>
-    `${AVATAR_BASE_URL}/${i.toLocaleString('en-US', { minimumIntegerDigits: 2, useGrouping: false })}.png`
-);
-
-// ============================================================================
-// Functions
-// ============================================================================
-
-/**
- * Gets the avatar URL for a specific index.
- *
- * @param index - The avatar index (will be zero-padded to 2 digits)
- * @returns The full URL to the avatar image
- *
- * @example
- * getAvatar(1)  // 'https://static.salmonwallet.io/avatar/01.png'
- * getAvatar(12) // 'https://static.salmonwallet.io/avatar/12.png'
- */
 export function getAvatar(index: number): string {
-  const paddedIndex = index.toLocaleString('en-US', {
-    minimumIntegerDigits: 2,
-    useGrouping: false,
-  });
-  return `${AVATAR_BASE_URL}/${paddedIndex}.png`;
+  const n = Math.abs(Math.floor(index)) % PRESET_AVATAR_COUNT;
+  const art = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl(${(n * 137) % 360},54%,38%)"/><circle cx="32" cy="23" r="12" fill="#fff"/><circle cx="32" cy="62" r="23" fill="#fff"/></svg>`;
+  return 'data:image/svg+xml;base64,' + Buffer.from(art).toString('base64');
 }
-
-/**
- * Gets a random avatar URL from the available options (0-24).
- *
- * @returns The full URL to a randomly selected avatar image
- *
- * @example
- * getRandomAvatar() // 'https://static.salmonwallet.io/avatar/07.png' (random)
- */
+export const PRESET_AVATAR_URLS = Array.from({ length: PRESET_AVATAR_COUNT }, (_, i) =>
+  getAvatar(i)
+);
 export function getRandomAvatar(): string {
   const randomIndex = Math.floor(Math.random() * PRESET_AVATAR_COUNT);
   return getAvatar(randomIndex);

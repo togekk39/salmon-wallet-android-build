@@ -6,7 +6,7 @@
 import type { SolanaNetworkId } from '../../types';
 
 /** Circle's USDC mint per cluster. */
-export const USDC_MINT_BY_NETWORK: Readonly<Record<SolanaNetworkId, string>> = {
+export const USDC_MINT_BY_NETWORK: Readonly<Partial<Record<SolanaNetworkId, string>>> = {
   'solana-mainnet': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
   'solana-devnet': '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
 };

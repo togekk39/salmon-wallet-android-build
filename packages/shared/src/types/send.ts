@@ -42,6 +42,12 @@ export interface SendTransactionParams {
  * Fee estimation result.
  */
 export interface FeeEstimateResult {
+  tokenCosts?: {
+    rentLamports: string;
+    withheldUnits: string;
+    rawUnits: string;
+    permanentDelegate?: string;
+  };
   /** Fee amount in native token units (e.g., "0.000005") */
   fee: string;
   /** Fee amount in USD */

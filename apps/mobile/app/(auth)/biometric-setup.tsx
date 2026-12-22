@@ -36,7 +36,7 @@ import { useSemantic, useThemedStyles } from '../../src/theme/useThemedStyles';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text } from 'react-native';
+import { Platform, StyleSheet, Text } from 'react-native';
 
 // ============================================================================
 // Constants
@@ -84,7 +84,11 @@ export default function BiometricSetupScreen() {
     }
   }, [ready, available]);
 
-  const buttonLabel = t('wallet.create.biometric_setup_enable');
+  const buttonLabel = t(
+    Platform.OS === 'android' && kind === 'facial'
+      ? 'lock.useAndroidFace'
+      : 'wallet.create.biometric_setup_enable'
+  );
 
   const handleEnable = async () => {
     setIsStoring(true);
@@ -139,7 +143,13 @@ export default function BiometricSetupScreen() {
       mark={<BiometricIcon size={ICON_SIZE} color={semantic.text.primary} />}
       title={<OnboardingTitle>{t('wallet.create.biometric_setup_title')}</OnboardingTitle>}
       description={
-        <OnboardingDescription>{t('wallet.create.biometric_setup_subtitle')}</OnboardingDescription>
+        <OnboardingDescription>
+          {t(
+            Platform.OS === 'android'
+              ? 'settings.security.androidMethods'
+              : 'wallet.create.biometric_setup_subtitle'
+          )}
+        </OnboardingDescription>
       }
       assist={
         error ? (

@@ -1,6 +1,15 @@
 export * from './analytics';
 export * from './version';
 export * from './api';
+export {
+  endpoints,
+  publicNodes,
+  initialPolicy,
+  isOfficial,
+  type Policy,
+  type Chain as RpcChain,
+  type Endpoint as RpcNode,
+} from './direct/endpoints';
 export * from './blockchain';
 export * from './config';
 export * from './contexts';
@@ -17,3 +26,6 @@ export * from './theme';
 export * from './types';
 export * from './utils';
 export * from './kit';
+
+export { snapshots as balanceSnapshots } from './direct/snapshots';
+export { remoteImage } from './direct/images';

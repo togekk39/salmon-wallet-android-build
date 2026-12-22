@@ -2,8 +2,8 @@
   "catalog": {
     "name": "SKR",
     "description": "Your SKR, staked and earning",
-    "about": "Shows the SKR your wallet holds and what it has staked with a guardian in Solana Mobile's staking: how much it has earned, the current rate, and the rewards of each period. It only reads; staking and unstaking stay in Solana Mobile's own apps.",
-    "usage": "Your SKR position. Rewards compound every two days.",
+    "about": "Gross SKR rewards before guardian commissions. This device compares on-chain share prices when you open the position. Estimates start after seven days of observations.",
+    "usage": "Only observed changes are included.",
     "actions": {
       "position": "See your staked SKR, its guardian and what it has earned",
       "rewards": "Follow the rewards of each period"
@@ -11,8 +11,8 @@
   },
   "history": {
     "unavailable": "We couldn't load your rewards.",
-    "empty": "Salmon records your rewards from {{date}}. The first one shows here after the next payout.",
-    "emptyToday": "Salmon records your rewards from today. The first one shows here after the next payout."
+    "empty": "Observed on this device since {{date}}. No increase recorded yet.",
+    "emptyToday": "Local observations start today. No increase recorded yet."
   },
   "empty": {
     "title": "No SKR in this wallet",
@@ -28,10 +28,10 @@
     "stale": "May be out of date",
     "subtitle": "Seeker · Staking position"
   },
-  "apy": "{{value}} APY",
+  "apy": "Est. {{value}} APY",
   "stake": {
-    "title": "My stake",
-    "earned": "Earned",
+    "title": "Estimated gross stake",
+    "earned": "Estimated gross rewards",
     "available": "Available",
     "unstaking": "Unstaking",
     "withdrawable": "Withdrawable from"
@@ -51,11 +51,11 @@
     "compounding": "Compounds every"
   },
   "rewards": {
-    "title": "Rewards",
-    "compounded": "Compounded",
-    "lastPayouts": "Last {{count}} payouts",
+    "title": "Observed rewards",
+    "compounded": "Gross change since previous observation",
+    "lastPayouts": "Last {{count}} changes",
     "average": "{{value}} avg",
-    "chartLabel": "What your stake earned in each of the last payouts",
+    "chartLabel": "Estimated gross rewards between observations",
     "seeAll": "See all rewards"
   },
   "about": {

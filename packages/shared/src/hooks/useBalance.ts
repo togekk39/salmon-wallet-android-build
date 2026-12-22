@@ -1,3 +1,4 @@
+import { splRoute } from '../utils/balance';
 /**
  * useBalance Hook
  *
@@ -21,7 +22,11 @@
  * ```
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { sha256 } from '@noble/hashes/sha256';
+import { Buffer } from 'buffer';
+import { endpoints } from '../direct/endpoints';
+import { snapshots } from '../direct/snapshots';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SolanaReadAccount } from '../blockchain';
 import type { BitcoinAccount } from '../blockchain';
@@ -129,7 +134,7 @@ async function fetchSolanaBalance(
       // Native SOL has no mint; routers identify it by the wrapped-SOL
       // pubkey. The previous literal 'solana' propagated to build requests as
       // outputMint=solana and the router rejected it → 404 No route found.
-      address: item.mint || SOL_CONSTANTS.ADDRESS,
+      address: item.mint ? splRoute(item.mint) : SOL_CONSTANTS.ADDRESS,
       // Native SOL is the coin page `solana`, never the wrapped mint's
       // `wrapped-solana` a token-list entry may carry.
       coingeckoId: !item.mint ? 'solana' : item.coingeckoId || undefined,
@@ -160,7 +165,7 @@ async function fetchSolanaBalance(
   } catch (error) {
     // Rethrow so react-query records the failure and `error`/`hasErrors`
     // surface in the UI instead of rendering an empty wallet.
-    console.warn('[useBalance] Failed to fetch Solana balance:', error);
+    console.warn('[useBalance] Failed to fetch Solana balance');
     throw error;
   }
 }
@@ -204,7 +209,7 @@ async function fetchBitcoinBalance(bitcoinAccount: BitcoinAccount): Promise<Wall
       last24HoursChangePercent,
     };
   } catch (error) {
-    console.warn('[useBalance] Failed to fetch Bitcoin balance:', error);
+    console.warn('[useBalance] Failed to fetch Bitcoin balance');
     throw error;
   }
 }
@@ -249,7 +254,7 @@ async function fetchEthereumBalance(ethereumAccount: EthereumAccount): Promise<W
       last24HoursChangePercent,
     };
   } catch (error) {
-    console.warn('[useBalance] Failed to fetch Ethereum balance:', error);
+    console.warn('[useBalance] Failed to fetch Ethereum balance');
     throw error;
   }
 }
@@ -282,6 +287,15 @@ function pricedByNativeCoin(balance: WalletBalance, networkId: NetworkId): Walle
   return { items, usdTotal, last24HoursChange, last24HoursChangePercent: percent };
 }
 
+// The legacy totals helper represents an unpriced portfolio as zero USD.
+// With optional prices disabled, the native quantity is the only real figure.
+// Normalize both live reads and snapshots written by the preceding version.
+function withoutSyntheticZero(balance: WalletBalance): WalletBalance {
+  if (balance.usdTotal !== 0 || balance.items.some((item) => item.usdBalance !== undefined))
+    return balance;
+  return { items: balance.items, usdTotal: undefined };
+}
+
 export async function fetchBalanceForAccount(
   account: BlockchainAccount,
   networkId: NetworkId,
@@ -301,7 +315,9 @@ export async function fetchBalanceForAccount(
     return fetchSolanaBalance(account as SolanaReadAccount, includeSpam);
   })();
 
-  return isMainnetNetworkId(networkId) ? balance : pricedByNativeCoin(balance, networkId);
+  return isMainnetNetworkId(networkId)
+    ? withoutSyntheticZero(balance)
+    : pricedByNativeCoin(balance, networkId);
 }
 
 // ============================================================================
@@ -317,9 +333,32 @@ export function useBalance({
   const accountId = account?.getReceiveAddress() ?? '';
   const enabled = !skip && !!account && !!networkId && !!accountId;
 
+  // Keep offline views outside the live query and transaction builder.
+  const localPin = useSyncExternalStore(endpoints.subscribe, () =>
+    networkId === 'solana-localnet'
+      ? (endpoints.list(networkId)[0]?.genesisHash ?? 'unconfigured')
+      : undefined
+  );
+  const cluster = localPin ? [localPin] : [];
+  const key =
+    'balance_' +
+    Buffer.from(
+      sha256(Buffer.from(JSON.stringify([accountId, networkId, includeSpam, ...cluster])))
+    ).toString('hex');
+  type Snapshot = { key: string; at: number; balance: WalletBalance };
+  const generation = useSyncExternalStore(snapshots.subscribe, snapshots.generation);
   const query = useQuery<WalletBalance, Error>({
-    queryKey: queryKeys.balance({ accountId, networkId, includeSpam }),
-    queryFn: () => fetchBalanceForAccount(account!, networkId, includeSpam),
+    queryKey: [...queryKeys.balance({ accountId, networkId, includeSpam }), ...cluster],
+    queryFn: async ({ signal }) => {
+      const balance = await fetchBalanceForAccount(account!, networkId, includeSpam);
+      if (!signal.aborted) {
+        const entry: Snapshot = { key, at: Date.now(), balance };
+        void snapshots
+          .write(key, JSON.stringify(entry), generation)
+          .catch(() => console.warn('Snapshot unavailable'));
+      }
+      return balance;
+    },
     enabled,
     staleTime: 15_000,
     refetchOnMount: 'always',
@@ -367,7 +406,32 @@ export function useBalance({
     await refetch();
   }, [enabled, refetch]);
 
-  const data = query.data;
+  const [cached, setCached] = useState<(Snapshot & { generation: number }) | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    if (query.data) return;
+    let active = true;
+    void snapshots
+      .read(key, generation)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const saved: Snapshot = JSON.parse(raw);
+        if (
+          saved.key === key &&
+          Number.isSafeInteger(saved.at) &&
+          saved.at > 0 &&
+          saved.at <= Date.now() &&
+          Array.isArray(saved.balance?.items)
+        )
+          setCached({ ...saved, balance: withoutSyntheticZero(saved.balance), generation });
+      })
+      .catch(() => console.warn('Snapshot unreadable'));
+    return () => {
+      active = false;
+    };
+  }, [enabled, key, query.data, query.dataUpdatedAt, generation]);
+  const stored = enabled && cached?.key === key && cached.generation === generation ? cached : null;
+  const data = query.data ?? stored?.balance;
   const tokens = data?.items ?? [];
   // The native item carries the chain's own name as its mint (see the three
   // fetchers above), so the family the network belongs to identifies it.
@@ -383,7 +447,7 @@ export function useBalance({
   // skeleton and a settled failure is the error state.
   const state: BalanceLoadState =
     data !== undefined ? 'ready' : query.isError && !query.isFetching ? 'error' : 'loading';
-  const lastUpdated = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : null;
+  const lastUpdated = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : (stored?.at ?? null);
 
   return {
     balance: data ?? null,
@@ -395,7 +459,7 @@ export function useBalance({
       data === undefined ? undefined : Number.isFinite(nativeUiAmount) ? nativeUiAmount : 0,
     changePercent: data?.last24HoursChangePercent,
     changeAmount: data?.last24HoursChange,
-    loading: query.isPending && enabled,
+    loading: !data && query.isPending && enabled,
     refreshing: query.isFetching && !query.isPending,
     hasData: data !== undefined,
     state,

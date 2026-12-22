@@ -115,7 +115,7 @@ export function useMemoScreenLogic({
     setIsConfirming(true);
     setError(null);
     try {
-      const envelope = await buildMemo<MemoBuildEnvelope>('memo', networkId, { publicKey, note });
+      const envelope = await buildMemo('memo', networkId, { publicKey, note });
       // Resolves once the user has read core's receipt and closed it.
       await requestSignature(buildMemoProposal(envelope, networkId as SolanaNetworkId));
       setNoteState('');
