@@ -27,9 +27,9 @@ def verify(folder):
     for name, expected in CONFIG['dependencies'].items():
         if hashlib.sha256((folder / name).read_bytes()).hexdigest() != expected:
             raise ValueError('Review new fork dependency inputs')
-    # Original upstream tests use only the reviewed fork manifest/lock pair.
-    subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', '.', ':(exclude)package.json',
-                    ':(exclude)pnpm-lock.yaml'], cwd=folder, check=True)
+    # Upstream source tests use the reviewed workspace manifests and their matching lock.
+    subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', '.',
+                    *(':(exclude)' + name for name in CONFIG['dependencies'])], cwd=folder, check=True)
 
 
 def checkout():
@@ -48,7 +48,7 @@ def checkout():
     original = os.getenv('FORK_ORIGINAL') == 'true'
     git('checkout', '--detach', snapshot if original else source)
     if original:
-        git('restore', '--source=' + source, '--worktree', '--', 'package.json', 'pnpm-lock.yaml')
+        git('restore', '--source=' + source, '--worktree', '--', *CONFIG['dependencies'])
     verify(FOLDER)
     print('Pinned upstream, snapshot, fork:', pin, snapshot, source)
 

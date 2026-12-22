@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "package.json": "73e83ee9bb7ffcc386734eeedb8dcccea950036de5d4070cf757f754d2c5f87e",
-    "pnpm-lock.yaml": "73e4ec111bd96c35f929998f1cd6a4a6d9789bd34cd9b1bc8f84bf539988272d"
+    "pnpm-lock.yaml": "73e4ec111bd96c35f929998f1cd6a4a6d9789bd34cd9b1bc8f84bf539988272d",
+    "packages/shared/package.json": "e15dfddbb2d41675eeb0d123a96d056f5d281d023534c86ec3a96b7cb61b1a1c"
   }
 }

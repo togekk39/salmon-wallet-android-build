@@ -1,6 +1,6 @@
 # MWA 自動更新與本機簽署
 
-自動化只提供**未簽署的非官方測試版**。取自 Salmon Wallet V3 的 `staging`，請只用全新無資產的測試錢包。勿在此版本輸入現有助記詞或操作主網資產。
+自動化只提供**未簽署的非官方測試版**。c11 起，使用[獨立維護的錢包原始碼](MWA-FORK.md)整合 Salmon Wallet V3 的 `staging`，請只用全新無資產的測試錢包。勿在此版本輸入現有助記詞或操作主網資產。
 
 **簽署前請閱讀[安全檢查和未解決事項](MWA-SAFETY.md)。** c7 起基本收付款改由[裝置直連](direct-rpc.md)處理，仍有主網功能。請勿複製機密到剪貼簿，拒絕無法驗證來源的 dApp。
 
@@ -74,8 +74,8 @@ python3 -I scripts/sign-mwa-update.py \
 
 手動執行「Salmon MWA unsigned updates」時，選擇 `mwa-recorded` 就會使用 `mwa-history/state.json` 中的上游 SHA 和 versionName，不查詢 staging 的最新提交。只適用於已登記的來源，仍須通過全部建置與升級驗證才會推進版號。原本的 `mwa` 排程不變。
 
-從 c9 起套用 `patches/mwa/08-android-access.patch`。編譯前的獨立驗收會重播補丁，檢查 Android 強生物辨識的能力判斷、取消後回到密碼、12／24 詞稍後備份與自願確認。Android 36 模擬器會分別驗證顯示助記詞與不顯示助記詞的建立方式。模擬器不能證明特定手機的臉部感測器符合 Class 3。需在手機上登錄臉部，在錢包的 Settings → Security 中啟用，用「Lock wallet now」試一次成功解鎖和一次取消後輸入密碼。請勿把助記詞或密碼傳出裝置。
+c9、c10 使用 `patches/mwa/08-android-access.patch`。c11 起將這項功能保留在完整原始碼內，驗收時直接檢查 Android 強生物辨識的能力判斷、取消後回到密碼、12／24 詞稍後備份與自願確認。Android 36 模擬器會分別驗證顯示助記詞與不顯示助記詞的建立方式。模擬器不能證明特定手機的臉部感測器符合 Class 3。需在手機上登錄臉部，在錢包的 Settings → Security 中啟用，用「Lock wallet now」試一次成功解鎖和一次取消後輸入密碼。請勿把助記詞或密碼傳出裝置。
 
-從 c10 起套用 `patches/mwa/09-return-grace.patch`。主畫面在已解鎖且有密碼保護時，允許使用者切到別的 App 後，在 15 秒內直接返回。計時資料只留在記憶體。Android 主程式用 `SystemClock.elapsedRealtime()` 比對到期時間，監聽熄屏，在回到前景前再檢查一次。JavaScript 另檢查時鐘和經過時間，避免系統暫停背景計時或使用者回調時鐘而延長寬限。這段時間內他人拿到已解鎖的手機也可能直接進入錢包。使用者可手動鎖定，熄屏即終止寬限。MWA 授權視窗保留獨立的鎖定規則。
+c10 透過 `patches/mwa/09-return-grace.patch` 加入返回寬限，c11 起由原始碼維護。主畫面在已解鎖且有密碼保護時，允許使用者切到別的 App 後，在 15 秒內直接返回。計時資料只留在記憶體。Android 主程式用 `SystemClock.elapsedRealtime()` 比對到期時間，監聽熄屏，在回到前景前再檢查一次。JavaScript 另檢查時鐘和經過時間，避免系統暫停背景計時或使用者回調時鐘而延長寬限。這段時間內他人拿到已解鎖的手機也可能直接進入錢包。使用者可手動鎖定，熄屏即終止寬限。MWA 授權視窗保留獨立的鎖定規則。
 
 Android 36 驗收會檢查同一程序內短暫切換、離開超過 15 秒、熄屏後快速返回和升級後冷啟動。任何一項失敗都會阻止驗證 ZIP 與更新紀錄發布。

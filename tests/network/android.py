@@ -1,4 +1,4 @@
-"""Black-box tests of the exact c7 Release with an ephemeral CI certificate."""
+"""Black-box tests of the exact candidate Release with an ephemeral CI certificate."""
 import importlib.util
 import json
 import os
@@ -159,8 +159,9 @@ def import_public_vector(password):
     m.require_test_avd()
     # A loopback proxy is reachable even in airplane mode. Count verified
     # connections from the start of recovery, including the initial catalog load.
-    before = int(Path(os.environ["CATALOG_COUNT"]).read_text()) if migration else None
-    print("Starting legacy public recovery" if migration else "Starting recovery from public BIP39 fixture offline", flush=True)
+    legacy = migration and m.smoke.installed()[0] == 6
+    before = int(Path(os.environ["CATALOG_COUNT"]).read_text()) if legacy else None
+    print("Starting legacy public recovery" if legacy else "Starting recovery from public BIP39 fixture offline", flush=True)
     check(adb("shell", "am get-current-user") == "0", "disposable primary user")
     check(adb("shell", "pm clear --user 0 " + m.WALLET) == "Success", "test reset")
     m.smoke.start()
@@ -181,14 +182,14 @@ def import_public_vector(password):
         tap(skip)
     if m.smoke.HOME not in controls:
         tap(done)
-    if migration:
+    if legacy:
         decline = "analytics-consent-decline"
         if decline in wait(decline, "wallet-header-copy-address", timeout=100):
             tap(decline)
             print("PASS declined analytics in the archived c6", flush=True)
     wait("wallet-header-copy-address", timeout=100)
     m.offline()
-    print("PASS c6 BIP39 public vector restored with legacy catalog" if migration else
+    print("PASS c6 BIP39 public vector restored with legacy catalog" if legacy else
           "PASS offline BIP39 public vector import and home address control", flush=True)
     qr()
 

@@ -1,5 +1,4 @@
 """Git object operations only. Never check out, import or execute upstream code in this job."""
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -155,7 +154,11 @@ def publish(env, row, old, token, data):
     base = last(old)
     candidate = dict(source=checked_sha(env["FORK_SOURCE"]), snapshot=checked_sha(env["FORK_SNAPSHOT"]),
                      pin=checked_sha(row["sha"]))
-    code = str(row["versionCode"])
+    publish_pair(base, candidate, row["versionCode"], token, data)
+
+
+def publish_pair(base, candidate, version, token, data):
+    code = str(version)
     with tempfile.TemporaryDirectory() as directory:
         git = Objects(directory)
         git.fetch(candidate["source"], LEDGER + ":" + LEDGER)
