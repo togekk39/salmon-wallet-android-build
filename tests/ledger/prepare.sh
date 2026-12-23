@@ -4,7 +4,8 @@
 set -euo pipefail
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${SMOKE_RUNNER:-} == github-hosted &&
-   ${DIRECT_LOCAL:-} == true && ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build && ${CODE:-0} -ge 11 ) ) &&
+   ${DIRECT_LOCAL:-} == true && ( ${GITHUB_REF:-} == refs/heads/codex/direct-rpc || ( ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_REPOSITORY:-} == togekk39/salmon-wallet-android-build &&
+       ( ${CODE:-0} -ge 11 || ${GITHUB_WORKFLOW_REF:-} == togekk39/salmon-wallet-android-build/.github/workflows/direct-ledger.yml@refs/heads/main ) ) ) &&
    ${LEDGER_DIR:?} == "${RUNNER_TEMP:?}/local-ledger."* ]]
 if [[ $1 == tls ]]; then
   cd "$LEDGER_DIR"
@@ -32,15 +33,19 @@ device remount 2>&1 | tee "$LEDGER_DIR/mount.log"
 if grep -qi 'reboot' "$LEDGER_DIR/mount.log"; then
   echo "Initializing temporary AOSP system overlay"
   device reboot
-  device wait-for-device
+  # adb reboot can return while the old transport still reports boot_completed=1.
+  # Observe the disconnect before accepting any status from the new boot.
+  device wait-for-disconnect
   deadline=$((SECONDS + 240))
   until [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
-    (( SECONDS < deadline ))
+    (( SECONDS < deadline )) || { echo 'AOSP reboot timeout' >&2; exit 1; }
     sleep 3
   done
+  [[ $(device shell getprop ro.kernel.qemu) == 1 || $(device shell getprop ro.boot.qemu) == 1 ]]
+  [[ $(device shell getprop ro.build.version.sdk) == 33 && $(device shell getprop ro.debuggable) == 1 ]]
   device root
   device wait-for-device
-  [[ $(device shell id -u) == 0 && $(device shell getprop ro.build.version.sdk) == 33 ]]
+  [[ $(device shell id -u) == 0 && $(device shell getprop sys.boot_completed) == 1 ]]
   device remount
 fi
 pem="$LEDGER_DIR/ca.pem"

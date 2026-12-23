@@ -18,6 +18,19 @@ git clone --single-branch --branch mwa-source https://github.com/togekk39/salmon
 
 c10 原始碼 `4d92fc326fea294d7c6c57cb5c3cb9874be4bde4` 來自 [c10 建置](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51039517930) 的上游 `7400656` 和配方 `a2dcf3d`。建置時才產生的 Android 目錄、相依套件和私密資料不進原始碼。首次整合固定使用 [354610f](https://github.com/Salmon-HQ/salmon-wallet-frontend/tree/354610f20ba586876a7b3fe0932eb612f00203e8)，不在驗收中途更換上游。[c11 原始碼差異](https://github.com/togekk39/salmon-wallet-android-build/compare/4d92fc326fea294d7c6c57cb5c3cb9874be4bde4...d440e48fcc6264e16543f07dd1bb76d0088320db)包含共用套件匯入調整、直連網路與本機轉帳的合併，以及 Axios 和 domutils 更新。原生未簽署與 R8 規則仍套用到 Expo 新產生的 Android 專案。歷史版的應用程式補丁只供重建與比對。
 
+## c11 驗收紀錄
+
+[建置 51194952561](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561) 的版本為 1.5.0（11），配方為 `b8b86a1f18f75c0f349f99e450f801bf7c2f4fcc`。同一次工作的 [JSON](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561/artifacts/17607944977) 與 [ZIP](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561/artifacts/17610300144) 都以 `c11-354610f20ba5-2` 結尾。過期後以[當時的版本紀錄](https://github.com/togekk39/salmon-wallet-android-build/blob/dea010abfcb15f5d81b019ecd94de99718b07da9/state.json)為準。
+
+| 實際檢查 | 結果 |
+| --- | --- |
+| 編譯與來源 | Debug 與 Release 成功。84 項配方測試、整合版 1,134 項手機測試、上游對照 1,103 項手機測試通過。共用套件通過 4,220 項，預設跳過 4 項連線案例。獨立 Agave 工作啟用這些案例，5 項通過 |
+| [Android 36 實際覆蓋安裝](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561/job/158142802996) | c10 和 c11 以同一把一次性憑證簽署。UID、原密碼、Devnet MWA 帳戶保留。短暫返回、超時、熄屏、12／24 詞與稍後備份均通過 |
+| 七組裝置測試 | RPC 隔離、設定、帳戶、Keystore、Solana 付款、Bitcoin 付款及升級移轉通過。第一次移轉在安裝前遇到 ADB 斷線，第二次沿用相同 APK [完整通過](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561/job/158153798374)。後續配方會先等待舊連線中斷，再判定新系統啟動完成 |
+| [手機檔案驗證](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/51194952561/job/158159675353) | 以原驗證程式重讀實際 ZIP 和 JSON，驗證 APK 結構與 MWA 宣告、雜湊及版號。重複簽署和降版測試均拒絕 |
+
+ZIP SHA-256 為 `94e7c3506771d16cfec0bd1de50d72a7c52698fdca47ccde2e383ff5dba3178c`。未簽署 APK SHA-256 為 `77a8494965a6e136e5a9e27a864b005940f1d428f3eef307a81ffe0d76becfaf`。靜態掃描保留 c10 原有的七項 debug、localhost、Devnet 和 Testnet 字串提示。流量測試只涵蓋實際執行的操作。
+
 ## 每次排程如何處理衝突
 
 1. [追蹤工作](../.github/workflows/track-upstream.yml)沿用每六小時一次的排程。先核對來源、上游快照及版號紀錄。以已發布的版本為共同起點，將上游增量三方合併到錢包原始碼。沒有更新就跳過建置，手動重建例外。

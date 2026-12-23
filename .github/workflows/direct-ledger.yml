@@ -1,12 +1,16 @@
 name: Local ledger hardware prerequisites
 on:
+  workflow_dispatch:
   push:
-    branches: [codex/direct-rpc]
+    branches: [codex/direct-rpc, main]
     paths: [.github/workflows/direct-ledger.yml, tests/ledger/prepare.sh, tests/ledger/check-image.sh]
 permissions:
   contents: read
 jobs:
   prepare:
+    if: >-
+      github.repository == 'togekk39/salmon-wallet-android-build' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/direct-rpc')
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:

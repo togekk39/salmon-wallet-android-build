@@ -2,7 +2,7 @@
 
 ## MWA 直接連線版
 
-c11 起，[完整原始碼與合併流程](docs/MWA-FORK.md)沿用原建置排程。只有完成驗收並登記在 [mwa-history](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json) 的版本才供[原手機工具簽署](docs/MWA-AUTO.md)。
+[c11 版本與驗收紀錄](docs/MWA-FORK.md#c11-驗收紀錄)已發布。[完整原始碼與合併流程](docs/MWA-FORK.md)沿用原建置排程。只有完成驗收並登記在 [mwa-history](https://github.com/togekk39/salmon-wallet-android-build/blob/mwa-history/state.json) 的版本才供[原手機工具簽署](docs/MWA-AUTO.md)。
 
 [PR #4](https://github.com/togekk39/salmon-wallet-android-build/pull/4) 合併後，原排程已使用上游 `staging` 的 [7400656](https://github.com/Salmon-HQ/salmon-wallet-frontend/tree/7400656b72a9a9bd58364e3165eb5b5c24dd8bcb) 驗證並登記 [c7](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50927378722) 和 [c8](https://github.com/togekk39/salmon-wallet-android-build/actions/runs/50932119680)。錢包改用本機網路目錄、Solana JSON-RPC 和 Bitcoin Esplora。基本收付款不必部署伺服器或填入 API Key。開啟「Settings → Network & privacy → RPC Endpoints」管理節點。只用自有節點時，各條鏈要分別設定，未設定就無法連線。價格、第三方圖像和商家請求預設關閉。
 
