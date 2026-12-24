@@ -20,8 +20,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { useAccountsContext } from '../contexts/AccountsContext';
-import { useDeveloperModeSettings } from '../contexts/DeveloperModeContext';
+import { useAccountsContext, useDeveloperModeSettings } from '../contexts';
 import {
   isVaultKeyCached,
   EncryptionMaterialMissingError,
@@ -33,10 +32,6 @@ import {
   getAccountMnemonic,
   generateAccountId,
   getRandomAvatar,
-  getScanNetworks,
-  getScanNetworksWithMirrors,
-  scanDerivedAccounts,
-  type DerivedAccountInfo,
   SHORT_PHRASE,
   isNetworkChosen,
 } from '../utils';
@@ -45,6 +40,10 @@ import {
   importAccountFromPrivateKey,
   importWatchOnlyAccount,
   importSeedVaultAccount,
+  getScanNetworks,
+  getScanNetworksWithMirrors,
+  scanDerivedAccounts,
+  type DerivedAccountInfo,
 } from '../factories';
 import { trackEvent } from '../analytics';
 import type { Account, AccountAddStep, SeedVaultAccess, SeedVaultListedAccount } from '../types';

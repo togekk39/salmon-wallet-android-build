@@ -8,24 +8,9 @@ export {
   readMinimumVersion,
 } from './store-release';
 export type { StorePlatform } from './store-release';
-export {
-  approveSolanaSignIn,
-  approveSolanaSignMessage,
-  approveSolanaSignOffchainMessage,
-  approveSolanaTransactionRequest,
-  buildTransactionFromEncodedMessage,
-  decodeDAppMessage,
-  getDAppTransactionRequestSummary,
-  isTransactionLookalike,
-  loadSolanaTransactionApprovalDetails,
-  parseOffchainMessageForApproval,
-  previewSolanaApprovalEffects,
-  serializeSignedTransactionFromApproval,
-  TransactionLookalikeMessageError,
-  UnsupportedTransactionVersionError,
-  readSolanaBatch,
-} from './dapp-approval';
-export type { SolanaTransactionApprovalDetails } from './dapp-approval';
+export { decodeDAppMessage, getDAppTransactionRequestSummary } from './dapp-message';
+export { withVaultWriteLock } from './vault-write-lock';
+export type { DecodedDAppMessage } from './dapp-message';
 export {
   encodeMwaAuthToken,
   isMwaAuthorizationValid,
@@ -39,14 +24,9 @@ export {
   mwaNetworkSwitch,
   mwaPrecheck,
   newMwaAuthToken,
-  toSignAllTransactionsRequest,
-  toSignAndSendRequest,
-  withSignature,
   isInsecureOrigin,
 } from './mwa';
-export type { MwaFailReason, MwaPrecheck, MwaSendOptions } from './mwa';
-export { mwaSignAndSend, mwaSignIn, mwaSignMessages, mwaSignTransactions } from './mwa-sign';
-export type { MwaSignInResult } from './mwa-sign';
+export type { MwaFailReason, MwaPrecheck } from './mwa';
 export {
   batchItemReadingText,
   dappTransactionDisplay,
@@ -70,10 +50,6 @@ export {
   isEthereumAccount,
   generateAccountId,
   generateAccountName,
-  createBlockchainAccountForNetwork,
-  createBlockchainAccountFromPrivateKey,
-  createBlockchainAccountForWatchOnly,
-  createBlockchainAccountForSeedVault,
   collectSolanaAddresses,
   buildNetworkListFromAccount,
   getAccountKeysForNetwork,
@@ -351,8 +327,6 @@ export {
 export type { UnlockPenalty } from './unlock-throttle';
 
 // Legacy migration (v2 -> v3)
-export { migrateLegacyWallets } from './legacy-migration';
-export type { MigrationDeps, MigrationResult } from './legacy-migration';
 
 // Price constants & helpers
 export { BLOCKCHAIN_TO_COINGECKO, PERIOD_TO_DAYS, coinInfoToMarketData } from './price-constants';
@@ -361,26 +335,8 @@ export { BLOCKCHAIN_TO_COINGECKO, PERIOD_TO_DAYS, coinInfoToMarketData } from '.
 // Backend `/v1/networks` is the runtime source of truth for enablement.
 export { ENABLED_BLOCKCHAINS, isBlockchainEnabled } from '../config';
 
-export { readNetworkId } from './network-display';
+export { NETWORK_DISPLAY, readNetworkId, type NetworkDisplayInfo } from './network-display';
 
-// Derived-accounts scanning utilities (shared between mobile and extension)
-export {
-  // Constants
-  GAP_LIMIT,
-  NETWORK_DISPLAY,
-  // Types
-  type NetworkDisplayInfo,
-  type DerivedAccountInfo,
-  type ScanDerivedAccountsResult,
-  // Functions
-  getAccountFunds,
-  getScanNetworks,
-  getMirrorNetworks,
-  getScanNetworksWithMirrors,
-  ensureMirrorNetworks,
-  formatDerivedAccountBalance,
-  scanDerivedAccounts,
-} from './derived-accounts';
 export { ACTIVITY_FILTER_KEYS, GROUP_LABEL_KEYS, groupByDay, matchesFilter } from './activity-rows';
 export { balanceCues } from './balance-cues';
 export type { BalanceCue, BalanceCues } from './balance-cues';
@@ -468,5 +424,4 @@ export { stakeAccountsBlocks, stakingSectionBlocks } from './staking-blocks';
 export { powerupBadgeTier } from './powerup-badge-tier';
 export type { PowerupBadgeLook } from './powerup-badge-tier';
 export { createPersistedStore } from './persisted-store';
-export { DuplicateAccountError, findStoredClash } from './stored-clash';
 export type { TokenSelectorToken } from './tokens';
