@@ -187,6 +187,7 @@ export { useAddressBookForm } from './useAddressBookForm';
 export { useAddressAddPanel, useAddressEditPanel } from './useAddressBookPanel';
 export { useValidationDirty } from './useValidationDirty';
 export { useSettledPaymentLink, PAYMENT_LINK_SETTLE_MS } from './useSettledPaymentLink';
+export { useScanClassifier } from './useScanClassifier';
 export {
   solanaPaySheetAction,
   useSolanaPayRequest,
@@ -236,7 +237,7 @@ export { useAnalyticsConsent } from './useAnalyticsConsent';
 export type { UseAnalyticsConsentResult } from './useAnalyticsConsent';
 
 // Currency context (re-export for discoverability)
-export { useCurrencyContext } from '../contexts/CurrencyContext';
+export { useCurrencyContext } from '../contexts';
 export type { CurrencyState, CurrencyActions } from '../contexts';
 
 // Home sub-tab order (persisted arrangement + reconciliation)
@@ -385,3 +386,8 @@ export type { SignatureRequestHost } from './useSignatureRequestHost';
 
 // The Sign-In With Solana message an approval previews, built as it is signed
 export { useSignInMessage } from './useSignInMessage';
+
+// What a dApp approval signs with, and what it reads from a message's bytes
+export { useSolanaDAppSigner } from './useSolanaDAppSigner';
+export type { SolanaDAppSigner } from './useSolanaDAppSigner';
+export { useDAppMessageReading } from './useDAppMessageReading';

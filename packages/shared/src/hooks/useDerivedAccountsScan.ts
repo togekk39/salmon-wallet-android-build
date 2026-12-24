@@ -22,16 +22,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import i18n from 'i18next';
 
-import { useAccountsContext } from '../contexts/AccountsContext';
+import { useAccountsContext } from '../contexts';
 import { useUserConfig } from './useUserConfig';
-import { createAccount } from '../factories';
 import {
-  getAccountMnemonic,
+  createAccount,
   getScanNetworks,
   getScanNetworksWithMirrors,
   scanDerivedAccounts,
-  isNetworkChosen,
-} from '../utils';
+} from '../factories';
+import { getAccountMnemonic, isNetworkChosen } from '../utils';
 import type { Account, DerivedAccountFind } from '../types';
 
 // ============================================================================
