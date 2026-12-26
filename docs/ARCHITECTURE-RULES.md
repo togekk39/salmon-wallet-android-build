@@ -17,6 +17,7 @@ This page is generated from `architecture.yaml` by `pnpm generate:architecture`.
 | `mobile-src` | `apps/mobile/src` | mobile components, contexts and native integrations |
 | `mobile-components` | `apps/mobile/src/components` | the React Native kit, one folder per component |
 | `mobile-contexts` | `apps/mobile/src/contexts` | React contexts only the mobile app needs |
+| `mobile-mwa` | `apps/mobile/src/mwa` | the screens that answer a dApp over Mobile Wallet Adapter |
 | `ui-components` | `packages/ui/src/components` | the DOM kit, one folder per component |
 | `extension-pages` | `apps/extension/src/pages` | the extension's screens |
 | `extension-entrypoints` | `apps/extension/src/entrypoints` | the pages and scripts the browser starts |
@@ -34,6 +35,7 @@ This page is generated from `architecture.yaml` by `pnpm generate:architecture`.
 | `shared-locales` | `packages/shared/src/locales` | English and Spanish copy |
 | `shared-motion` | `packages/shared/src/motion` | motion constants and timing both platforms read |
 | `shared-powerups` | `packages/shared/src/powerups` | the Powerups, reached only through their entry |
+| `shared-providers` | `packages/shared/src/providers` | providers that run a hook to feed a context; a provider that runs no hook of hooks stays beside its context |
 | `shared-query` | `packages/shared/src/query` | the data-fetching cache client |
 | `shared-settings` | `packages/shared/src/settings` | the settings registry |
 | `shared-storage` | `packages/shared/src/storage` | persistence of the vault and the stash |
@@ -61,7 +63,6 @@ A file belongs to every area whose folder holds it; an area marked "the files di
 | `apps/mobile/src/analytics` | the app's analytics wiring |
 | `apps/mobile/src/debug` | development-only tools |
 | `apps/mobile/src/i18n` | the app's language setup |
-| `apps/mobile/src/mwa` | Mobile Wallet Adapter, the Android dApp connection |
 | `apps/mobile/src/polyfills` | runtime shims loaded before the app |
 | `apps/mobile/src/powerups` | the app's Powerups entry and its off twin |
 | `apps/mobile/src/providers` | the app's composition root, which mounts the providers |
@@ -234,29 +235,30 @@ Inside packages/shared a folder never imports a folder above it, and no folder i
 
 Fix: Move the code down to the folder that owns it, or pass the value in from the caller.
 
-Flow: `shared-root` → `shared-kit` → `shared-hooks` / `shared-contexts` / `shared-powerups` → `shared-analytics` / `shared-query` / `shared-settings` / `shared-motion` → `shared-api` / `shared-blockchain` / `shared-config` / `shared-core` / `shared-crypto` / `shared-factories` / `shared-storage` / `shared-theme` / `shared-types` / `shared-utils` / `shared-locales`. A step never imports an earlier step, and may import a later one unless the table below bans it.
+Flow: `shared-root` → `shared-kit` → `shared-providers` → `shared-hooks` / `shared-contexts` / `shared-powerups` → `shared-analytics` / `shared-query` / `shared-settings` / `shared-motion` → `shared-api` / `shared-blockchain` / `shared-config` / `shared-core` / `shared-crypto` / `shared-factories` / `shared-storage` / `shared-theme` / `shared-types` / `shared-utils` / `shared-locales`. A step never imports an earlier step, and may import a later one unless the table below bans it.
 
 | Area | May not import |
 | --- | --- |
-| `shared-analytics` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups` |
-| `shared-api` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-blockchain` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-config` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-contexts` | `shared-root`, `shared-kit` |
-| `shared-core` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-crypto` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-factories` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-hooks` | `shared-root`, `shared-kit` |
+| `shared-analytics` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups`, `shared-providers` |
+| `shared-api` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-blockchain` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-config` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-contexts` | `shared-root`, `shared-kit`, `shared-providers` |
+| `shared-core` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-crypto` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-factories` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-hooks` | `shared-root`, `shared-kit`, `shared-providers` |
 | `shared-kit` | `shared-root` |
-| `shared-locales` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-motion` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups` |
-| `shared-powerups` | `shared-root`, `shared-kit` |
-| `shared-query` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups` |
-| `shared-settings` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups` |
-| `shared-storage` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-theme` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-types` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
-| `shared-utils` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings` |
+| `shared-locales` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-motion` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups`, `shared-providers` |
+| `shared-powerups` | `shared-root`, `shared-kit`, `shared-providers` |
+| `shared-providers` | `shared-root`, `shared-kit` |
+| `shared-query` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups`, `shared-providers` |
+| `shared-settings` | `shared-root`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-powerups`, `shared-providers` |
+| `shared-storage` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-theme` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-types` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
+| `shared-utils` | `shared-root`, `shared-analytics`, `shared-contexts`, `shared-hooks`, `shared-kit`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings` |
 
 Any other area may be imported. An import whose file is itself inside a banned area is not judged by that ban.
 
@@ -340,29 +342,26 @@ None.
 
 ### two-way folder pair
 
-Two folders of packages/shared never import each other, so a reader can tell which one is lower. A pair in the allowed list stays allowed while every import between the two, in both directions, is a type; a value import between them is a finding. The rule sees direct pairs only, so a ring of three folders passes it, and it judges only the folder areas it names.
+Two folders of packages/shared never import each other, so a reader can tell which one is lower. A pair in the allowed list stays allowed while one of its two directions imports types only, so it is one-way once types are erased; when both directions import a value, each value import of the direction with fewer is a finding. The rule sees direct pairs only, so a ring of three folders passes it, and it judges only the folder areas it names.
 
 Fix: Move the code that makes the smaller direction to the lower folder.
 
-Found by the script's `twoWayPairs` finder. It reads `shared-analytics`, `shared-api`, `shared-blockchain`, `shared-config`, `shared-contexts`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-hooks`, `shared-kit`, `shared-locales`, `shared-motion`, `shared-powerups`, `shared-query`, `shared-settings`, `shared-storage`, `shared-theme`, `shared-types`, `shared-utils`.
+Found by the script's `twoWayPairs` finder. It reads `shared-analytics`, `shared-api`, `shared-blockchain`, `shared-config`, `shared-contexts`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-hooks`, `shared-kit`, `shared-locales`, `shared-motion`, `shared-powerups`, `shared-providers`, `shared-query`, `shared-settings`, `shared-storage`, `shared-theme`, `shared-types`, `shared-utils`.
 
-Exceptions (7): Folder pairs that import each other today.
+Exceptions (0): Folder pairs that import each other today.
 
-- `shared-api <-> shared-utils`
-- `shared-blockchain <-> shared-types`
-- `shared-blockchain <-> shared-utils`
-- `shared-contexts <-> shared-hooks`
-- `shared-crypto <-> shared-storage`
-- `shared-factories <-> shared-utils`
-- `shared-hooks <-> shared-powerups`
+None.
 
-Allowed by design (1): the rule's finder reports these and they stay.
+Allowed by design (4): the rule's finder reports these and they stay.
 
+- `shared-blockchain <-> shared-types`: types imports a type only. BlockchainAccount is the union of the four account classes, which blockchain declares; the screen contracts in types name the results of blockchain's parsers and of its simulation.
+- `shared-blockchain <-> shared-utils`: utils imports a type only. The type guards of utils/account.ts narrow to the account classes, and utils/dapp-transaction-display.ts reads the simulation's result types.
+- `shared-hooks <-> shared-powerups`: hooks imports a type only. PowerupId is derived from the registry's manifests so no id is written by hand, and the Home hooks take the registry's records and the catalogue's parameters as arguments.
 - `shared-core <-> shared-types`: It imports a type only. The confirmation types name a network id and core/prepared-transactions.ts names the NFT step types of types/nft; the screen contracts in types name confirmation rows and exchange sides.
 
 ### deep import between shared folders
 
-A folder of packages/shared is reached from another folder through its index, so what is inside can move without rewriting importers. A sub-folder's own index (../blockchain/solana) is a file inside the folder for this rule, so the folder's top index is the door. An entry of the list covers every statement from that file to that target.
+A folder of packages/shared is reached from another folder through its index, so what is inside can move without rewriting importers. A sub-folder's own index (../blockchain/solana) is a file inside the folder for this rule, so the folder's top index is the door. An entry of the list covers every statement from that file to that target. A Powerup is not judged, because its boundary (POWERUP_DOORS in eslint.config.js) closes doors by file path and an import from a folder's index would hide the file from it. So a Powerup may import any file of another shared folder that the boundary leaves open.
 
 Fix: Import from the folder's index (../utils, not ../utils/decimals); export the name there if it is missing.
 
@@ -383,6 +382,7 @@ From outside an area, an import reaches only one of its entries:
 | `shared-locales` | `packages/shared/src/locales/index.ts` |
 | `shared-motion` | `packages/shared/src/motion/index.ts` |
 | `shared-powerups` | `packages/shared/src/powerups/index.ts` |
+| `shared-providers` | `packages/shared/src/providers/index.ts` |
 | `shared-query` | `packages/shared/src/query/index.ts` |
 | `shared-settings` | `packages/shared/src/settings/index.ts` |
 | `shared-storage` | `packages/shared/src/storage/index.ts` |
@@ -392,144 +392,15 @@ From outside an area, an import reaches only one of its entries:
 
 Only files in `shared` are judged.
 
-Exceptions (132): Imports that reach inside another shared folder today.
+Files in `shared-powerups` are not judged.
 
-- `packages/shared/src/api/services/bitcoin.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/api/services/ethereum.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/api/services/ethereum.ts -> packages/shared/src/utils/tokens.ts`
-- `packages/shared/src/api/services/exchange-rates.ts -> packages/shared/src/utils/cache.ts`
-- `packages/shared/src/api/services/solana-nft.ts -> packages/shared/src/utils/url.ts`
-- `packages/shared/src/api/services/solana.ts -> packages/shared/src/utils/balance.ts`
-- `packages/shared/src/api/services/solana.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/api/services/tokens.ts -> packages/shared/src/utils/cache.ts`
-- `packages/shared/src/blockchain/bitcoin/bitcoin-account.ts -> packages/shared/src/utils/address.ts`
-- `packages/shared/src/blockchain/bitcoin/bitcoin-account.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/bitcoin/transfer.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/ethereum/balance.ts -> packages/shared/src/utils/formatting.ts`
-- `packages/shared/src/blockchain/ethereum/balance.ts -> packages/shared/src/utils/tokens.ts`
-- `packages/shared/src/blockchain/ethereum/ethereum-account.ts -> packages/shared/src/utils/address.ts`
-- `packages/shared/src/blockchain/ethereum/ethereum-account.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/ethereum/ethereum-account.ts -> packages/shared/src/utils/tokens.ts`
-- `packages/shared/src/blockchain/ethereum/transfer.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/ethereum/transfer.ts -> packages/shared/src/utils/tokens.ts`
-- `packages/shared/src/blockchain/solana/solana-account.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/solana/solana-read-account.ts -> packages/shared/src/utils/balance.ts`
-- `packages/shared/src/blockchain/solana/transaction-request.ts -> packages/shared/src/utils/platform.ts`
-- `packages/shared/src/blockchain/solana/transactions.ts -> packages/shared/src/utils/date.ts`
-- `packages/shared/src/blockchain/solana/transfer.ts -> packages/shared/src/utils/balance.ts`
-- `packages/shared/src/blockchain/solana/transfer.ts -> packages/shared/src/utils/decimals.ts`
-- `packages/shared/src/blockchain/solana/transfer.ts -> packages/shared/src/utils/tokens.ts`
-- `packages/shared/src/contexts/AccountsContext.tsx -> packages/shared/src/hooks/useAccounts.ts`
-- `packages/shared/src/contexts/DeveloperModeContext.tsx -> packages/shared/src/hooks/useEnsureMirrorNetworks.ts`
-- `packages/shared/src/contexts/DeveloperModeContext.tsx -> packages/shared/src/hooks/useUserConfig.ts`
-- `packages/shared/src/contexts/PhraseBackupContext.tsx -> packages/shared/src/hooks/useAccountsMutationHelpers.ts`
-- `packages/shared/src/core/broadcast/solana.ts -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/core/broadcast/solana.ts -> packages/shared/src/blockchain/solana/signing.ts`
-- `packages/shared/src/core/broadcast/solana.ts -> packages/shared/src/blockchain/solana/transaction-request-checks.ts`
-- `packages/shared/src/core/broadcast/solana.ts -> packages/shared/src/blockchain/solana/transaction-request.ts`
-- `packages/shared/src/core/confirmation/SignatureRequestContext.tsx -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/core/prepared-transactions.ts -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/core/verify/swap-effects.ts -> packages/shared/src/blockchain/solana/simulation.ts`
-- `packages/shared/src/factories/account-factory.ts -> packages/shared/src/utils/account-secret.ts`
-- `packages/shared/src/factories/account-factory.ts -> packages/shared/src/utils/account.ts`
-- `packages/shared/src/factories/account-factory.ts -> packages/shared/src/utils/avatar.ts`
-- `packages/shared/src/hooks/index.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/hooks/useAccountAddFlow.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useAccountAddFlow.ts -> packages/shared/src/contexts/DeveloperModeContext.tsx`
-- `packages/shared/src/hooks/useAccountRemoval.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useCheckDerivables.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useDerivedAccountsScan.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useDeveloperModeToggles.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useDeveloperModeToggles.ts -> packages/shared/src/contexts/DeveloperModeContext.tsx`
-- `packages/shared/src/hooks/useEnsureMirrorNetworks.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useFiatLine.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/hooks/useNftBurn.ts -> packages/shared/src/contexts/PendingTransactionsContext.tsx`
-- `packages/shared/src/hooks/useNftFlowState.ts -> packages/shared/src/contexts/PhraseBackupContext.tsx`
-- `packages/shared/src/hooks/useNftTransfer.ts -> packages/shared/src/contexts/PendingTransactionsContext.tsx`
-- `packages/shared/src/hooks/useNftsGrid.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/usePendingActivity.ts -> packages/shared/src/contexts/PendingTransactionsContext.tsx`
-- `packages/shared/src/hooks/usePhraseBackupSheet.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/usePhraseBackupSheet.ts -> packages/shared/src/contexts/PhraseBackupContext.tsx`
-- `packages/shared/src/hooks/useSendContacts.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useSendFlowState.ts -> packages/shared/src/contexts/PhraseBackupContext.tsx`
-- `packages/shared/src/hooks/useSendTransaction.ts -> packages/shared/src/contexts/PendingTransactionsContext.tsx`
-- `packages/shared/src/hooks/useSolanaPayTransactionRequest.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/hooks/useTokenListPreference.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/hooks/useTokenListPreference.ts -> packages/shared/src/contexts/DeveloperModeContext.tsx`
-- `packages/shared/src/hooks/useTokenSelectList.ts -> packages/shared/src/contexts/DeveloperModeContext.tsx`
-- `packages/shared/src/hooks/useTotalNote.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/powerups/memo/manifest.ts -> packages/shared/src/core/verify/index.ts`
-- `packages/shared/src/powerups/memo/useMemoScreenLogic.ts -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/powerups/memo/useMemoScreenLogic.ts -> packages/shared/src/core/confirmation/SignatureRequestContext.tsx`
-- `packages/shared/src/powerups/memo/useMemoScreenLogic.ts -> packages/shared/src/core/confirmation/types.ts`
-- `packages/shared/src/powerups/payments/requests.ts -> packages/shared/src/blockchain/solana/transfer-request.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/blockchain/solana/known-mints.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/blockchain/solana/networks.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/blockchain/solana/transfer-request-settlement.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/hooks/useBalance.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/hooks/useCopyFeedback.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/hooks/useFiatLine.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/hooks/usePowerupState.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/utils/account.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/utils/address.ts`
-- `packages/shared/src/powerups/payments/usePaymentsScreenLogic.ts -> packages/shared/src/utils/clipboard.ts`
-- `packages/shared/src/powerups/skr/skr-blocks.ts -> packages/shared/src/utils/formatting.ts`
-- `packages/shared/src/powerups/skr/skr-view.ts -> packages/shared/src/utils/address.ts`
-- `packages/shared/src/powerups/skr/skr-view.ts -> packages/shared/src/utils/formatting.ts`
-- `packages/shared/src/powerups/skr/useSkrScreenLogic.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/powerups/skr/useSkrScreenLogic.ts -> packages/shared/src/hooks/useCoinMarketData.ts`
-- `packages/shared/src/powerups/skr/useSkrScreenLogic.ts -> packages/shared/src/hooks/useStaking.ts`
-- `packages/shared/src/powerups/skr/useSkrScreenLogic.ts -> packages/shared/src/utils/formatting.ts`
-- `packages/shared/src/powerups/skr/useSkrScreenLogic.ts -> packages/shared/src/utils/price-constants.ts`
-- `packages/shared/src/powerups/swap/expectation.ts -> packages/shared/src/core/verify/index.ts`
-- `packages/shared/src/powerups/swap/manifest.ts -> packages/shared/src/core/verify/index.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/blockchain/solana/known-mints.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/blockchain/solana/networks.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/blockchain/solana/simulation-decode.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/blockchain/solana/simulation-rpc.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/contexts/AccountsContext.tsx`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/contexts/CurrencyContext.tsx`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/contexts/DeveloperModeContext.tsx`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/core/confirmation/SignatureRequestContext.tsx`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/core/confirmation/types.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/core/verify/index.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/hooks/useAmountShortcuts.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/hooks/useBalance.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/hooks/useFiatLine.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/hooks/useTokenCatalog.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/utils/address.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/utils/balance.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/utils/formatting.ts`
-- `packages/shared/src/powerups/swap/useSwapScreenLogic.ts -> packages/shared/src/utils/sol-fees.ts`
-- `packages/shared/src/storage/stash.ts -> packages/shared/src/crypto/encryption.ts`
-- `packages/shared/src/utils/account.ts -> packages/shared/src/blockchain/bitcoin/index.ts`
-- `packages/shared/src/utils/account.ts -> packages/shared/src/blockchain/ethereum/index.ts`
-- `packages/shared/src/utils/account.ts -> packages/shared/src/blockchain/network-configs.ts`
-- `packages/shared/src/utils/account.ts -> packages/shared/src/blockchain/solana/index.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/network-configs.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/solana/confirm.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/solana/index.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/solana/sign-in.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/solana/signing.ts`
-- `packages/shared/src/utils/dapp-approval.ts -> packages/shared/src/blockchain/solana/transaction-request-checks.ts`
-- `packages/shared/src/utils/derived-accounts.ts -> packages/shared/src/blockchain/bitcoin/index.ts`
-- `packages/shared/src/utils/derived-accounts.ts -> packages/shared/src/blockchain/ethereum/index.ts`
-- `packages/shared/src/utils/derived-accounts.ts -> packages/shared/src/blockchain/network-configs.ts`
-- `packages/shared/src/utils/derived-accounts.ts -> packages/shared/src/blockchain/solana/index.ts`
-- `packages/shared/src/utils/legacy-migration.ts -> packages/shared/src/blockchain/bitcoin/index.ts`
-- `packages/shared/src/utils/legacy-migration.ts -> packages/shared/src/blockchain/ethereum/index.ts`
-- `packages/shared/src/utils/legacy-migration.ts -> packages/shared/src/blockchain/solana/index.ts`
-- `packages/shared/src/utils/scan-payload.ts -> packages/shared/src/blockchain/bitcoin/bitcoin-account.ts`
-- `packages/shared/src/utils/scan-payload.ts -> packages/shared/src/blockchain/ethereum/ethereum-account.ts`
-- `packages/shared/src/utils/scan-payload.ts -> packages/shared/src/blockchain/solana/transaction-request.ts`
-- `packages/shared/src/utils/scan-payload.ts -> packages/shared/src/blockchain/solana/transfer-request.ts`
-- `packages/shared/src/utils/stored-clash.ts -> packages/shared/src/blockchain/solana/factory.ts`
+Exceptions (0): Imports that reach inside another shared folder today.
+
+None.
 
 ### screen reaches below the hooks
 
-A screen, a screen component or a file of the extension's entrypoints (its pages and its background and page scripts) imports no value from shared's api, blockchain, core, crypto, factories or storage folders; it reaches them through a hook or a context. An app's start file (`apps/mobile/index.js`, `apps/extension/src/start.ts`) is where storage and the API client are started, and is not judged. A type import is not judged, since a type carries no behaviour. The check reads named imports; a namespace import of the package, an import built at run time and `require` are not seen.
+A screen, a screen component, a Mobile Wallet Adapter request screen or a file of the extension's entrypoints (its pages and its background and page scripts) imports no value from shared's api, blockchain, core, crypto, factories or storage folders; it reaches them through a hook or a context. An app's start file (`apps/mobile/index.js`, `apps/extension/src/start.ts`) is where storage and the API client are started, and is not judged. A type import is not judged, since a type carries no behaviour. The check reads named imports; a namespace import of the package, an import built at run time and `require` are not seen.
 
 Fix: Reach it through a hook in packages/shared/src/hooks (or a context) that owns the logic, so it is written and tested once.
 
@@ -537,6 +408,7 @@ Fix: Reach it through a hook in packages/shared/src/hooks (or a context) that ow
 | --- | --- |
 | `mobile-routes` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
 | `mobile-components` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
+| `mobile-mwa` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
 | `ui-components` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
 | `extension-pages` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
 | `extension-entrypoints` | `shared-api`, `shared-blockchain`, `shared-core`, `shared-crypto`, `shared-factories`, `shared-storage` |
@@ -545,6 +417,6 @@ Any other area may be imported. An import whose file is itself inside a banned a
 
 Each value name is judged at the file that declares it, through re-exports; a type-only name is not judged.
 
-Exceptions (1): Screens that reach below the hooks today.
+Exceptions (0): Screens that reach below the hooks today.
 
-- `apps/mobile/app/(auth)/seed-vault.tsx -> packages/shared/src/blockchain/solana/seed-vault-signer.ts`
+None.
