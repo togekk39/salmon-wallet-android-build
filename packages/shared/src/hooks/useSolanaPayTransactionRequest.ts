@@ -29,10 +29,10 @@ import {
   useRequestReceivedSignature,
   SignatureRequestCancelledError,
   type ReceivedTransactionProposal,
-} from '../core';
-import {
   loadSolanaTransactionApprovalDetails,
   previewSolanaApprovalEffects,
+} from '../core';
+import {
   dappTransactionDisplay,
   dappTransactionGate,
   formatBaseUnits,
@@ -45,7 +45,7 @@ import type {
   SolanaPayRequestPropsBase,
   SolanaPayRequestSheetPropsBase,
 } from '../types';
-import { useAccountsContext } from '../contexts/AccountsContext';
+import { useAccountsContext } from '../contexts';
 import { applySymbols } from './useSolanaTransactionApproval';
 import { useTokenCatalog, verifiedSymbolsByMint } from './useTokenCatalog';
 
