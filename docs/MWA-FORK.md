@@ -34,7 +34,7 @@ ZIP SHA-256 為 `94e7c3506771d16cfec0bd1de50d72a7c52698fdca47ccde2e383ff5dba3178
 ## 每次排程如何處理衝突
 
 1. [追蹤工作](../.github/workflows/track-upstream.yml)沿用每六小時一次的排程。先核對來源、上游快照及版號紀錄。以已發布的版本為共同起點，將上游增量三方合併到錢包原始碼。沒有更新就跳過建置，手動重建例外。
-2. [整合程式](../scripts/fork_sync.py)只操作 Git 物件。發生衝突或安裝政策等受保護檔案改變時，保留 `mwa-integration/…` 分支並嘗試開 Draft PR。GitHub 若限制機器人開 PR，工作摘要提供比較網址。重複排程不重開同一提案。來源含啟用中的 Actions、符號連結等不受支援項目時也會停止。
+2. [整合程式](../scripts/fork_sync.py)只操作 Git 物件。發生衝突或安裝政策等受保護檔案改變時，保留 `mwa-integration/…` 分支並嘗試開 Draft PR。排程會在 `integrate` 顯示警告和比較連結，並略過 `mwa` 建置。**排程成功只代表檢查完成，待審查期間沒有新版可下載。** 再次遇到同一提案會核對快照內容、父提交及標題，不重開 PR。手動選 `mwa` 仍會回報待審查錯誤。快照遭更動、來源含啟用中的 Actions 或符號連結、Git 操作失敗時，排程與手動執行都會失敗。
 3. 人工處理時，從已發布的 `mwa-source` 切出解決分支，合併提案快照，檢查衝突、敏感程式及鎖定檔。將分支推上同庫，審查後在 `main` 的 `config/mwa-fork.json` 設定 `resolution`。其中 `previous` 是已發布來源、`snapshot` 是提案快照、`source` 是解決後的提交、`pin` 是原上游提交。必要時同步審查相依套件的雜湊。**不要直接合併到已發布分支或手改版號**。重新執行 `mwa`，驗收通過後再關閉提案。
 4. [驗收工作](../.github/workflows/mwa-auto.yml)分別檢驗上游快照及整合來源。上游回歸測試使用已核准的工作區套件清單與鎖定檔。整合來源的測試只在獨立目錄調整測試案例。APK 使用乾淨來源。編譯與測試工作不持有可寫入儲存庫的權杖。
 5. 每次檢查 Debug 和未簽署 Release、共用套件與手機測試、私有測試鏈、網路隔離、帳戶、設定、付款、Bitcoin 移轉和生物辨識。以臨時憑證在模擬器覆蓋前一版，核對 UID、解鎖及 MWA 帳戶。讀回實際 ZIP，用原手機簽署器的驗證程式核對 ZIP 和紀錄。完整步驟見 [來源測試](../.github/workflows/fork-tests.yml)和[裝置測試](../.github/workflows/fork-devices.yml)。

@@ -1,6 +1,7 @@
 // Copied into a clean, pinned checkout after frozen installation. Never echo
 // the worker's environment, RPC responses, test credentials or raw Vitest output.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
@@ -44,7 +45,8 @@ async function execute() {
   const suites=[
     'src/blockchain/solana/simulation.live.test.ts',
     'src/blockchain/solana/transfer.devnet.test.ts',
-    'src/utils/dapp-approval.live.test.ts',
+    existsSync('packages/shared/src/core/dapp-approval.live.test.ts')
+      ? 'src/core/dapp-approval.live.test.ts' : 'src/utils/dapp-approval.live.test.ts',
   ];
   const child=spawnSync(process.execPath, ['../../node_modules/vitest/vitest.mjs', 'run',
     '--maxWorkers=1','--no-file-parallelism', '--reporter=verbose', ...suites], {
@@ -68,7 +70,7 @@ async function execute() {
       'SolanaError','AssertionError','RPC restricted','TypeError','ReferenceError','fetch failed','transport',
       'Transaction version','block height exceeded','direct.simulation','insufficient funds','skipped','failed to load'])
       if(log.includes(s)) console.log('Observed diagnostic',s);
-    for(const f of new Set(log.match(/src\/(?:blockchain\/solana|utils)\/[\w.-]+\.ts:\d+:\d+/g))) console.log('Frame',f);
+    for(const f of new Set(log.match(/src\/(?:blockchain\/solana|core|utils)\/[\w.-]+\.ts:\d+:\d+/g))) console.log('Frame',f);
     throw Error('upstream test');
   }
   console.log('PASS two unsigned previews including v1, a v1 SOL transfer and a >1232-byte v1 dApp approval and network table isolation');

@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
+      ready: ${{ steps.fork.outputs.ready }}
       pin: ${{ steps.fork.outputs.pin }}
       source: ${{ steps.fork.outputs.source }}
       snapshot: ${{ steps.fork.outputs.snapshot }}
@@ -45,6 +46,7 @@ jobs:
   mwa:
     needs: integrate
     if: >-
+      needs.integrate.outputs.ready == 'true' &&
       github.repository == 'togekk39/salmon-wallet-android-build' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || inputs.channel == 'mwa' || inputs.channel == 'mwa-recorded')
     permissions:
