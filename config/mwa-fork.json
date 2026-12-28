@@ -6,14 +6,15 @@
     "snapshot": "852974a4ef43af7483ae9ff8e4122b7890ac8868"
   },
   "resolution": {
-    "pin": "354610f20ba586876a7b3fe0932eb612f00203e8",
-    "source": "d440e48fcc6264e16543f07dd1bb76d0088320db",
-    "snapshot": "145f62a6e4d2679a9f08723422c431abd8e3867e",
-    "previous": "4d92fc326fea294d7c6c57cb5c3cb9874be4bde4"
+    "pin": "35e37ba7df08bddeb44ef64634e8f6e109f89cab",
+    "source": "e766e2107bb6e01209d4c7f787e2d44771139e2c",
+    "previous": "d440e48fcc6264e16543f07dd1bb76d0088320db",
+    "snapshot": "4cea390deba6f764afaa47da82213924cec765e3"
   },
   "dependencies": {
-    "package.json": "73e83ee9bb7ffcc386734eeedb8dcccea950036de5d4070cf757f754d2c5f87e",
-    "pnpm-lock.yaml": "73e4ec111bd96c35f929998f1cd6a4a6d9789bd34cd9b1bc8f84bf539988272d",
-    "packages/shared/package.json": "e15dfddbb2d41675eeb0d123a96d056f5d281d023534c86ec3a96b7cb61b1a1c"
+    "package.json": "daad03ef4e8c67b867663f5b10bbba2e5e7d419cc0d5935d2625553c7bba212e",
+    "pnpm-lock.yaml": "95437c1ec7b61f29632ecab0315342b0a6d3687e5048d5ca247b378d7ce1f35b",
+    "packages/shared/package.json": "ccc7e406131c98054bb3a76382a8f9c39cc26b67b02b9a27a0bb652028375028",
+    "pnpm-workspace.yaml": "1ea9b9869295196b4d1190db3c1f167d23340155f7e4659b77a5a9d3598ab5e9"
   }
 }
