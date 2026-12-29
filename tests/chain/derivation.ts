@@ -9,7 +9,7 @@ import {
 import { entropyToMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { restoreAccount } from '../../work/upstream/packages/shared/src/hooks/useAccounts';
-import { ensureMirrorNetworks } from '../../work/upstream/packages/shared/src/utils/derived-accounts';
+import { ensureMirrorNetworks } from '../../work/upstream/packages/shared/src/index';
 async function check() {
   const dir = await mkdtemp(resolve(tmpdir(), 'avd-btc-'));
   try {

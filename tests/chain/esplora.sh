@@ -51,7 +51,7 @@ if [[ ${DIRECT_BTC:-} == true ]]; then
   [[ $("${cli[@]}" getconnectioncount) == 0 ]]
   exit 0
 fi
-node_modules/.bin/esbuild "$root/tests/chain/esplora.ts" --bundle --platform=node --format=esm --packages=external --outfile="$tmp/run.mjs" --log-level=error
+bash "$root/tests/chain/bundle.sh" "$root/tests/chain/esplora.ts" "$tmp/run.mjs"
 openssl req -nodes -x509 -newkey rsa:2048 -keyout "$tmp/server.key" -out "$tmp/server.crt" -days 1 -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1' >/dev/null 2>&1
 NODE_EXTRA_CA_CERTS="$tmp/server.crt" timeout 200 node "$tmp/run.mjs" "$tmp" "$daemon"
 [[ $("${cli[@]}" getconnectioncount) == 0 ]]

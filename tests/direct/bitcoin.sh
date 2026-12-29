@@ -17,7 +17,7 @@ cleanup() {
   rm -rf -- "$tmp"
 }
 trap cleanup EXIT
-node_modules/.bin/esbuild "$root/tests/direct/bitcoin.ts" --bundle --platform=node --format=esm --packages=external --outfile="$tmp/check.mjs" --log-level=error
+bash "$root/tests/chain/bundle.sh" "$root/tests/direct/bitcoin.ts" "$tmp/check.mjs"
 cd "$tmp"
 curl -fsSL --retry 2 --max-time 90 --proto '=https' --proto-redir '=https' https://bitcoincore.org/bin/bitcoin-core-29.0/bitcoin-29.0-x86_64-linux-gnu.tar.gz -o core.tar.gz
 # Matching noncodesigned.SHA256SUMS from bitcoin-core/guix.sigs 29.0 (Sjors and achow101).

@@ -12,6 +12,7 @@ import mwa_track as track
 from releases import UPSTREAM, checked_sha, github, require
 
 URL = "https://github.com/" + track.REPO + ".git"
+UPSTREAM_URL = "https://github.com/" + UPSTREAM + ".git"
 SOURCE = "refs/heads/mwa-source"
 STAGING = "refs/heads/upstream-staging"
 LEDGER = "refs/heads/mwa-history"
@@ -94,15 +95,37 @@ def last(row):
     return previous
 
 
-def review(git, refname, snapshot, reason, pin):
-    # The proposed diff never goes to recipe main. GitHub may require the owner to enable PR creation.
-    git.push(snapshot + ":refs/heads/" + refname)
+def open_draft(refname, reason, pin):
+    result = subprocess.run(["gh", "pr", "create", "--repo", track.REPO, "--draft", "--base", "mwa-source",
+                             "--head", refname, "--title", "Review upstream " + pin[:12],
+                             "--body", reason + ". Do not merge directly. Pin the reviewed resolution in the build recipe."])
+    if result.returncode:
+        print("::warning::Could not open the draft PR. Use the comparison in the job summary.")
+
+
+def review(env, git, refname, snapshot, reason, pin):
+    branch = "refs/heads/" + refname
+    existing = git.git("ls-remote", "--refs", URL, branch)
+    if existing:
+        # A fresh snapshot may differ in timestamp. Check the proposed contents and ancestry.
+        proposal = checked_sha(existing.split("\t")[0])
+        git.fetch(proposal)
+        fmt = "--format=%T %P %s"
+        require(git.git("log", "-1", fmt, proposal) == git.git("log", "-1", fmt, snapshot),
+                "Pending review branch changed")
+    else:
+        git.push(snapshot + ":" + branch)
+        # GitHub may require the owner to enable PR creation. Always provide a comparison link.
+        open_draft(refname, reason, pin)
     url = f"https://github.com/{track.REPO}/compare/mwa-source...{refname}"
-    track.summary(f"### Review required · {reason}\n\n[Resolve on an integration branch]({url})\n")
-    subprocess.run(["gh", "pr", "create", "--repo", track.REPO, "--draft", "--base", "mwa-source",
-                    "--head", refname, "--title", "Review upstream " + pin[:12],
-                    "--body", reason + ". Do not merge directly. Pin the reviewed resolution in the build recipe."])
-    raise ValueError(reason + ". Update the reviewed fork resolution before retrying.")
+    track.summary(f"### MWA build paused for review · {reason}\n\n"
+                  f"[Review upstream `{pin}`]({url}) and pin the resolution in `config/mwa-fork.json`. "
+                  "The published wallet and version are unchanged.\n")
+    if env["GITHUB_EVENT_NAME"] != "schedule":
+        raise ValueError("Pending review: " + refname)
+    print(f"::warning::MWA build skipped pending review of {refname}")
+    with open(env["GITHUB_OUTPUT"], "a") as f:
+        print("ready=false", file=f)
 
 
 def stage(env, git):
@@ -127,7 +150,7 @@ def stage(env, git):
         if pin != base["pin"]:
             track.resolver.comparison(base["pin"], pin)
             git.fetch(base["source"])
-            git.git("fetch", "--no-tags", "--depth=1", "https://github.com/" + UPSTREAM + ".git", pin)
+            git.git("fetch", "--no-tags", "--depth=1", UPSTREAM_URL, pin)
             snapshot = git.snapshot(pin, base["snapshot"])
             git.inspect(snapshot)
             source = git.merge(base["source"], snapshot)
@@ -136,10 +159,8 @@ def stage(env, git):
             protected = {b"pnpm-lock.yaml", b"package.json", b"pnpm-workspace.yaml", b".npmrc",
                          b"eas.json", b".nvmrc", b"app.json", b".gitattributes"}
             if source is None or any(f.split(b"/")[-1] in protected for f in changes):
-                # An existing proposal is immutable. Do not create repeated PRs every six hours.
-                if git.git("ls-remote", URL, "refs/heads/" + refname):
-                    raise ValueError("Pending review: " + refname)
-                review(git, refname, snapshot, "Merge conflict or installation policy changed", pin)
+                reason = "Merge conflict" if source is None else "Installation policy changed"
+                return review(env, git, refname, snapshot, reason, pin)
             candidate = dict(pin=pin, snapshot=snapshot, source=source)
             git.check_pair(base, candidate)
             git.push(source + ":refs/heads/mwa-candidate/" + source)
@@ -147,6 +168,7 @@ def stage(env, git):
         for prefix, entry in (("", candidate), ("old_", base)):
             for name, value in entry.items():
                 print(prefix + name + "=" + checked_sha(value), file=f)
+        print("ready=true", file=f)
     print("Upstream / fork source", candidate["pin"], candidate["source"])
 
 

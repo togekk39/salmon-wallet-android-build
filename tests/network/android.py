@@ -98,10 +98,22 @@ def configure():
           "PASS API 36 signed release isolated by UID, only loopback and dedicated RPC CONNECT allowed", flush=True)
 
 
-def cold_unlock(password):
+def cold_unlock(password, *, after_mwa=False):
+    if after_mwa:
+        m.require_test_avd()
     adb("shell", "am force-stop " + m.WALLET)
-    check("Status: ok" in adb("shell", "am start -W -n " + m.WALLET + "/.MainActivity"), "cold launch")
-    wait(m.smoke.LOCK, timeout=100)
+    if after_mwa:
+        # The association client has closed. Return the disposable AVD to its
+        # launcher before starting a new task instead of resuming the dApp task.
+        adb("shell", "input keyevent KEYCODE_WAKEUP")
+        adb("shell", "wm dismiss-keyguard")
+        adb("shell", "input keyevent KEYCODE_HOME")
+    launch = ("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "
+              "-n " + m.WALLET + "/.MainActivity")
+    check("Status: ok" in adb("shell", launch), "cold launch")
+    controls = wait(m.smoke.LOCK, m.smoke.CREATE, timeout=100)
+    check(m.smoke.LOCK in controls, "expected retained wallet lock")
+    m.foreground("MainActivity")
     print("Cold wallet lock present", flush=True)
     m.enter(m.smoke.LOCK, password, launcher=True)
     tap("lock-unlock-button")
@@ -468,7 +480,7 @@ def account_flow(password):
 
 
 def local_network(password):
-    cold_unlock(password)
+    cold_unlock(password, after_mwa=not bitcoin)
     rpc_modal()
     tap("only-off")
     wait("only-on")

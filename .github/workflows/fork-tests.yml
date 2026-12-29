@@ -143,9 +143,7 @@ jobs:
       - name: Check offline address derivation and account restoration
         working-directory: work/upstream
         run: |
-          NODE_PATH="$PWD/node_modules" node_modules/.bin/esbuild ../../tests/chain/derivation.ts --bundle --platform=node --format=esm \
-            --banner:js='import {createRequire as _testCreateRequire} from "node:module"; const require=_testCreateRequire(import.meta.url)' \
-            --outfile=.check-derivation.mjs --log-level=error
+          bash ../../tests/chain/bundle.sh ../../tests/chain/derivation.ts .check-derivation.mjs
           node --no-warnings .check-derivation.mjs
       - name: Snapshot deletion and image privacy over TLS
         run: bash tests/chain/privacy.sh
@@ -171,7 +169,7 @@ jobs:
           cd work/upstream
           temp=$(mktemp -d "$PWD/.market.XXXXXXXX")
           trap 'rm -rf -- "$temp"' EXIT
-          node_modules/.bin/esbuild ../../tests/chain/market.ts --bundle --platform=node --format=esm --packages=external --outfile="$temp/read.mjs" --log-level=error
+          bash ../../tests/chain/bundle.sh ../../tests/chain/market.ts "$temp/read.mjs"
           node "$temp/read.mjs" "$temp"
       - name: Verify SKR against public Anchor program data without a signing key
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
@@ -190,20 +188,18 @@ jobs:
       - name: Regression suites with updated transport contracts
         if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |
-          cd work/upstream
-          git apply --whitespace=error ../../tests/direct/upstream-unit.patch
-          git apply --whitespace=error ../../tests/mwa/seed-length-tests.patch
-          git apply --whitespace=error ../../tests/mwa/android-access-tests.patch
-          git apply --whitespace=error ../../tests/mwa/return-grace-tests.patch
-          git apply --include='apps/mobile/__tests__/app/onboarding-grid.test.ts' ../../tests/mobile/direct-contracts.patch
-          cd packages/shared
+          bash scripts/check-fork-tests.sh providers
+          cd work/upstream/packages/shared
           test ! -e src/hooks/recipient.test.tsx
           cp ../../../../tests/chain/recipient.test.tsx src/hooks/recipient.test.tsx
           pnpm exec vitest run src/hooks/recipient.test.tsx src/hooks/useAddressValidation.test.ts
           pnpm exec vitest run src/blockchain/solana/{solana-transfer,confirm,simulation,signature-status}.test.ts \
             src/blockchain/bitcoin/{bitcoin,transfer.golden}.test.ts src/crypto/mnemonic.test.ts
+          mwa=(src/utils/mwa-sign.test.ts)
+          if [[ -f src/core/mwa-sign.test.ts ]]; then mwa=(src/core/{mwa-sign,mwa-wire}.test.ts); fi
+          for suite in "${mwa[@]}"; do test -s "$suite"; done
           pnpm exec vitest run src/blockchain/solana/{transfer-request,transaction-request-checks,transaction-request,transfer-request-settlement}.test.ts \
-            src/utils/{mwa,mwa-sign}.test.ts src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
+            src/utils/mwa.test.ts "${mwa[@]}" src/hooks/{useSendFlowState,useBalance,useSolanaPayTransactionRequest,useAccountActivity,useSendTransaction,useDerivedAccountsScan}.test.tsx \
             src/hooks/{useAvailableNetworks.security,useAvailableNetworks,useDerivedFindRows}.test.ts \
             src/crypto/{biometric-seal,password,public-key,encryption,private-key,mnemonic.property,encrypt-mnemonics}.test.ts
           pnpm exec vitest run src/blockchain/solana/{seed-vault-signer,signing,solana-account}.test.ts \
