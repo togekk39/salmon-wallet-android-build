@@ -5,6 +5,11 @@ packages:
 # A version must be 7 days old before it can be installed: most hijacked
 # releases are pulled within that window.
 minimumReleaseAge: 10080
+# node-forge 1.5.0 is the only release that fixes six high advisories reported
+# against Expo's build tooling, and it was three days old when taken. Remove
+# this entry on or after 2027-01-03.
+minimumReleaseAgeExclude:
+  - 'node-forge@1.5.0'
 
 # Refuse a version published with weaker proof of origin than an earlier one of
 # the same package (the usual mark of a stolen publish token).
@@ -19,7 +24,7 @@ trustPolicyExclude:
   - 'semver@6.3.1'
   # The 1.x line is published by its author without provenance while 2.x has
   # it. react-native-web pulls it in through fbjs.
-  - 'ua-parser-js@1.0.41'
+  - 'ua-parser-js@1.0.42'
 # A dependency of a dependency may only come from the registry, never from a
 # git URL or a tarball.
 blockExoticSubdeps: true
